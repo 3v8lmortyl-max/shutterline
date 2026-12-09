@@ -6,6 +6,11 @@
 <meta name="theme-color" content="#0b0d0e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Shutterline">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="description" content="Shutterline: a bot shooter seen through a helmet camera, with 4v4 team deathmatch, zone control and free-for-all. Runs in the browser on phones and desktops.">
 <title>Shutterline</title>
 <meta name="claude:search" content="A first-person shooter played in the browser against bots, seen through a soldier's helmet camera with a wide lens, film grain and a REC overlay. Pick a loadout and play 4v4 team deathmatch, zone control or free-for-all on a coastal salt plant or a rainy goods yard at night. Plays with touch controls, mouse and keyboard, or a gamepad. Also called an FPS, a bodycam-style shooter or an arena shooter.">
@@ -233,6 +238,7 @@
   }
   @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex !important; } }
   #rotate { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: none; align-items: center; justify-content: center; text-align: center; padding: 30px; color: var(--dim); letter-spacing: 0.1em; }
+  #rotate small { display: block; margin-top: 14px; color: var(--amber); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -282,6 +288,7 @@
   <h1>SHUTTERLINE</h1>
   <div class="tag" id="tagLine">4 v 4 team deathmatch · Saltworks · helmet camera</div>
   <div id="mHome" class="panel">
+    <p id="fullTip" class="muted hide">For full screen on iPhone, tap Share, then <b>Add to Home Screen</b>, and open Shutterline from there.</p>
     <div id="rankBox" data-go="career" title="Career"></div>
     <button class="btn big" data-go="play">Deploy</button>
     <button class="btn" data-go="loadout">Loadout</button>
@@ -304,7 +311,7 @@
   </div>
 </div>
 <div id="boot"><h1>SHUTTERLINE</h1><div id="bootTrack"><div id="bootBar"></div></div><div id="bootMsg">Starting</div><div id="bootNote">Everything you will see and hear is generated on this device.</div></div>
-<div id="rotate">Turn your phone sideways to play.</div>
+<div id="rotate"><div>Turn your phone sideways to play.<small id="rotateTap" class="hide">Tap for full screen.</small></div></div>
 <!--SCRIPTS-->
 </body>
 </html>

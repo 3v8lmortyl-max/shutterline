@@ -15,7 +15,7 @@
   };
   const DEF = {
     name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: touch ? 'low' : 'high', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
-    invertY: false, toggleAds: false, assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, killcam: true,
+    invertY: false, toggleAds: false, assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
   };
   const PREF = Object.assign({}, DEF, store.get('prefs', {}));
@@ -42,6 +42,40 @@
   let ctx = null, t = 0, last = 0, ready = false, state = 'boot', paused = false, endT = 0, fpsN = 0, fpsT = 0, fps = 0;
   const CAM = { eye: [0, 2, 0], yaw: 0, pitch: 0, roll: 0, fov: 70 * DEG, b: null, land: 0, shake: 0, dYaw: 0, dPitch: 0, specT: 0, spec: null, deathYaw: 0, deathPitch: 0, deathInit: false, first: true };
   const SIZE = { w: 0, h: 0 };
+  // ------------------------------------------------ full screen on phones and tablets: hides the browser's tabs and address bar.
+  // Browsers allow it only right after a tap, so the game asks when a tap ends, turns the screen sideways, and asks again
+  // on the next tap if full screen was left (with the back gesture, say). iPhone Safari has no full screen for pages:
+  // there the home menu suggests Add to Home Screen, which starts the game without the browser around it (the manifest
+  // and the apple-mobile-web-app tags in shell.html).
+  const FS = (() => {
+    const el = document.documentElement;
+    const can = () => !!(el.requestFullscreen || el.webkitRequestFullscreen) && document.fullscreenEnabled !== false && document.webkitFullscreenEnabled !== false;
+    const on = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const app = () => navigator.standalone === true || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+    const iOS = () => /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const framed = () => { try { return top !== self; } catch (e) { return true; } };
+    const wanted = () => touch && PREF.fullscreen !== false && can() && !app();
+    let asked = -1e9;
+    function enter() {
+      if (on() || !wanted() || performance.now() - asked < 1500) return;
+      asked = performance.now();
+      const lock = () => { try { const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => { }); } catch (e) { } };
+      try {
+        const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen();
+        if (p && p.then) p.then(lock, () => { }); else lock();
+      } catch (e) { }
+    }
+    function exit() {
+      try { if (!on()) return; const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document); if (p && p.catch) p.catch(() => { }); } catch (e) { }
+    }
+    // an iPhone in Safari, not started from the home screen
+    const tip = () => touch && iOS() && !can() && !app() && !framed();
+    // the turn-sideways notice offers full screen as well: it also turns the screen
+    const hint = () => $('rotateTap').classList.toggle('hide', on() || !wanted());
+    for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, hint);
+    return { can, on, app, enter, exit, tip, hint };
+  })();
+  FS.hint();
 
   function size() {
     const dpr = Math.min(devicePixelRatio || 1, touch ? 2 : 1.5);
@@ -147,6 +181,7 @@
     IN.setEnabled(false); IN.unlock();
     $('menu').classList.remove('over');
     back = 'mHome'; panel('mHome'); rankBox();
+    $('fullTip').classList.toggle('hide', !FS.tip());
     attract();
     AU.music(true); AU.duck(0.35);
   }
@@ -280,6 +315,7 @@
       ${rng('sSfx', 'Effects volume', 0, 1, 0.05, PREF.sfx, x => Math.round(x * 100) + '%')}
       ${rng('sMus', 'Music volume', 0, 1, 0.05, PREF.music, x => Math.round(x * 100) + '%')}
       ${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
+      ${touch && FS.can() ? tog('sFull', 'Full screen (hides the browser bars)', PREF.fullscreen !== false) : ''}
       <p class="muted" id="sNote"></p>
       <div class="row" style="justify-content:flex-start"><button class="btn" data-go="back">Back</button><button class="btn small" data-go="reset">Reset to defaults</button></div>`;
     const bindR = (id, key, after) => { const el = $(id); el.addEventListener('input', () => { PREF[key] = +el.value; $(id + 'V').textContent = el.parentElement.querySelector('.v').textContent = fmtOf(id)(+el.value); save(); applyPrefs(); if (after) after(); }); };
@@ -292,6 +328,7 @@
     bindOpts(P, '#sAssist .opts', v => { PREF.assist = v === '1'; save(); applyPrefs(); });
     bindOpts(P, '#sFps .opts', v => { PREF.showFps = v === '1'; save(); });
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
+    if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
     bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = v === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
   }
   function helpPanel() {
@@ -312,14 +349,14 @@
         <span>${k('pause')}</span><span>Pause</span>
       </div>
       <p class="muted">Gamepad: left stick moves, right stick looks, right trigger fires, left trigger aims, A jump, B crouch, X reload, Y switch, right bumper grenade, left stick click sprint, d-pad lean, Start pause.<br>
-      Touch: drag the left side to move (push the stick up past the ring to run), drag the right side to look, the large button fires (drag it to aim while firing). Aim, crouch, jump, reload, grenade and lean have their own buttons; tap a weapon name to switch and the minimap to open the big map.</p>
+      Touch: drag the left side to move (push the stick up past the ring to run), drag the right side to look, the large button fires (drag it to aim while firing). Aim, crouch, jump, reload, grenade and lean have their own buttons; tap a weapon name to switch and the minimap to open the big map. On phones and tablets the game goes full screen when you tap (switch it off in Settings); on an iPhone, add it to your home screen for full screen.</p>
       <div class="row" style="justify-content:flex-start"><button class="btn" data-go="back">Back</button></div>`;
   }
   // every menu button goes through here
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-go]'); if (!b) return;
     const go = b.dataset.go;
-    AU.unlock(); AU.ui();
+    AU.unlock(); AU.ui(); if (go !== 'reload') FS.enter();
     if (go === 'play') { playPanel(); panel('mPlay'); }
     else if (go === 'start' || go === 'again') startMatch();
     else if (go === 'loadout') { if (state === 'end') back = 'end'; else if (state !== 'play') back = $('mPlay').classList.contains('hide') ? 'mHome' : 'mPlay'; loadoutPanel(); if (state === 'end') { $('end').classList.add('hide'); } panel('mLoadout'); }
@@ -337,6 +374,8 @@
   });
   document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && e.target.closest && e.target.closest('.btn, .opt, .wcard') && !e.target.closest('.btn, .opt, .wcard').contains(e.relatedTarget)) AU.ui('hover'); });
   addEventListener('pointerdown', () => AU.unlock(), { capture: true });
+  // full screen when a tap ends with no finger left on the screen (the setting's own switch is left to its handler)
+  addEventListener('touchend', e => { if (!e.touches.length && !(e.target.closest && e.target.closest('#sFull'))) FS.enter(); }, { capture: true, passive: true });
   addEventListener('keydown', () => AU.unlock(), { capture: true });
 
   // ------------------------------------------------ match flow
@@ -574,7 +613,7 @@
     },
     stats: () => ({ state, ready, draws: GFX.stats.draws, tris: GFX.stats.tris, w: GFX.st.w, h: GFX.st.h, fps, score: Object.assign({}, MT.st.score), phase: MT.phase, time: MT.time, fx: FX.counts, audio: AU.ready }),
     player: () => { const P = MT.player; return P ? { pos: P.pos.slice(), yaw: P.yaw, pitch: P.pitch, hp: P.hp, alive: P.alive, ammo: P.w && P.w.ammo, weapon: P.w && P.w.s.id, k: P.st.k, d: P.st.d } : null; },
-    pause, resume, home, prefs: PREF, CAM,
+    pause, resume, home, prefs: PREF, CAM, fs: FS,
     // the modules themselves, for tests and debugging
     mod: { GFX, TG, W, MAP, SC, MD, AN, WP, FX, AU, IN, SO, NAV, BOT, MT, HUD, EV, RP, CR },
   };

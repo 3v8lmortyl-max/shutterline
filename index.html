@@ -6,6 +6,11 @@
 <meta name="theme-color" content="#0b0d0e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Shutterline">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="description" content="Shutterline: a bot shooter seen through a helmet camera, with 4v4 team deathmatch, zone control and free-for-all. Runs in the browser on phones and desktops.">
 <title>Shutterline</title>
 <meta name="claude:search" content="A first-person shooter played in the browser against bots, seen through a soldier's helmet camera with a wide lens, film grain and a REC overlay. Pick a loadout and play 4v4 team deathmatch, zone control or free-for-all on a coastal salt plant or a rainy goods yard at night. Plays with touch controls, mouse and keyboard, or a gamepad. Also called an FPS, a bodycam-style shooter or an arena shooter.">
@@ -233,6 +238,7 @@
   }
   @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex !important; } }
   #rotate { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: none; align-items: center; justify-content: center; text-align: center; padding: 30px; color: var(--dim); letter-spacing: 0.1em; }
+  #rotate small { display: block; margin-top: 14px; color: var(--amber); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -282,6 +288,7 @@
   <h1>SHUTTERLINE</h1>
   <div class="tag" id="tagLine">4 v 4 team deathmatch · Saltworks · helmet camera</div>
   <div id="mHome" class="panel">
+    <p id="fullTip" class="muted hide">For full screen on iPhone, tap Share, then <b>Add to Home Screen</b>, and open Shutterline from there.</p>
     <div id="rankBox" data-go="career" title="Career"></div>
     <button class="btn big" data-go="play">Deploy</button>
     <button class="btn" data-go="loadout">Loadout</button>
@@ -304,7 +311,7 @@
   </div>
 </div>
 <div id="boot"><h1>SHUTTERLINE</h1><div id="bootTrack"><div id="bootBar"></div></div><div id="bootMsg">Starting</div><div id="bootNote">Everything you will see and hear is generated on this device.</div></div>
-<div id="rotate">Turn your phone sideways to play.</div>
+<div id="rotate"><div>Turn your phone sideways to play.<small id="rotateTap" class="hide">Tap for full screen.</small></div></div>
 <script>
 'use strict';
 {
@@ -10076,7 +10083,7 @@ const HUD = (() => {
   };
   const DEF = {
     name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: touch ? 'low' : 'high', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
-    invertY: false, toggleAds: false, assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, killcam: true,
+    invertY: false, toggleAds: false, assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
   };
   const PREF = Object.assign({}, DEF, store.get('prefs', {}));
@@ -10103,6 +10110,40 @@ const HUD = (() => {
   let ctx = null, t = 0, last = 0, ready = false, state = 'boot', paused = false, endT = 0, fpsN = 0, fpsT = 0, fps = 0;
   const CAM = { eye: [0, 2, 0], yaw: 0, pitch: 0, roll: 0, fov: 70 * DEG, b: null, land: 0, shake: 0, dYaw: 0, dPitch: 0, specT: 0, spec: null, deathYaw: 0, deathPitch: 0, deathInit: false, first: true };
   const SIZE = { w: 0, h: 0 };
+  // ------------------------------------------------ full screen on phones and tablets: hides the browser's tabs and address bar.
+  // Browsers allow it only right after a tap, so the game asks when a tap ends, turns the screen sideways, and asks again
+  // on the next tap if full screen was left (with the back gesture, say). iPhone Safari has no full screen for pages:
+  // there the home menu suggests Add to Home Screen, which starts the game without the browser around it (the manifest
+  // and the apple-mobile-web-app tags in shell.html).
+  const FS = (() => {
+    const el = document.documentElement;
+    const can = () => !!(el.requestFullscreen || el.webkitRequestFullscreen) && document.fullscreenEnabled !== false && document.webkitFullscreenEnabled !== false;
+    const on = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const app = () => navigator.standalone === true || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+    const iOS = () => /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const framed = () => { try { return top !== self; } catch (e) { return true; } };
+    const wanted = () => touch && PREF.fullscreen !== false && can() && !app();
+    let asked = -1e9;
+    function enter() {
+      if (on() || !wanted() || performance.now() - asked < 1500) return;
+      asked = performance.now();
+      const lock = () => { try { const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => { }); } catch (e) { } };
+      try {
+        const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen();
+        if (p && p.then) p.then(lock, () => { }); else lock();
+      } catch (e) { }
+    }
+    function exit() {
+      try { if (!on()) return; const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document); if (p && p.catch) p.catch(() => { }); } catch (e) { }
+    }
+    // an iPhone in Safari, not started from the home screen
+    const tip = () => touch && iOS() && !can() && !app() && !framed();
+    // the turn-sideways notice offers full screen as well: it also turns the screen
+    const hint = () => $('rotateTap').classList.toggle('hide', on() || !wanted());
+    for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, hint);
+    return { can, on, app, enter, exit, tip, hint };
+  })();
+  FS.hint();
 
   function size() {
     const dpr = Math.min(devicePixelRatio || 1, touch ? 2 : 1.5);
@@ -10208,6 +10249,7 @@ const HUD = (() => {
     IN.setEnabled(false); IN.unlock();
     $('menu').classList.remove('over');
     back = 'mHome'; panel('mHome'); rankBox();
+    $('fullTip').classList.toggle('hide', !FS.tip());
     attract();
     AU.music(true); AU.duck(0.35);
   }
@@ -10341,6 +10383,7 @@ const HUD = (() => {
       ${rng('sSfx', 'Effects volume', 0, 1, 0.05, PREF.sfx, x => Math.round(x * 100) + '%')}
       ${rng('sMus', 'Music volume', 0, 1, 0.05, PREF.music, x => Math.round(x * 100) + '%')}
       ${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
+      ${touch && FS.can() ? tog('sFull', 'Full screen (hides the browser bars)', PREF.fullscreen !== false) : ''}
       <p class="muted" id="sNote"></p>
       <div class="row" style="justify-content:flex-start"><button class="btn" data-go="back">Back</button><button class="btn small" data-go="reset">Reset to defaults</button></div>`;
     const bindR = (id, key, after) => { const el = $(id); el.addEventListener('input', () => { PREF[key] = +el.value; $(id + 'V').textContent = el.parentElement.querySelector('.v').textContent = fmtOf(id)(+el.value); save(); applyPrefs(); if (after) after(); }); };
@@ -10353,6 +10396,7 @@ const HUD = (() => {
     bindOpts(P, '#sAssist .opts', v => { PREF.assist = v === '1'; save(); applyPrefs(); });
     bindOpts(P, '#sFps .opts', v => { PREF.showFps = v === '1'; save(); });
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
+    if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
     bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = v === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
   }
   function helpPanel() {
@@ -10373,14 +10417,14 @@ const HUD = (() => {
         <span>${k('pause')}</span><span>Pause</span>
       </div>
       <p class="muted">Gamepad: left stick moves, right stick looks, right trigger fires, left trigger aims, A jump, B crouch, X reload, Y switch, right bumper grenade, left stick click sprint, d-pad lean, Start pause.<br>
-      Touch: drag the left side to move (push the stick up past the ring to run), drag the right side to look, the large button fires (drag it to aim while firing). Aim, crouch, jump, reload, grenade and lean have their own buttons; tap a weapon name to switch and the minimap to open the big map.</p>
+      Touch: drag the left side to move (push the stick up past the ring to run), drag the right side to look, the large button fires (drag it to aim while firing). Aim, crouch, jump, reload, grenade and lean have their own buttons; tap a weapon name to switch and the minimap to open the big map. On phones and tablets the game goes full screen when you tap (switch it off in Settings); on an iPhone, add it to your home screen for full screen.</p>
       <div class="row" style="justify-content:flex-start"><button class="btn" data-go="back">Back</button></div>`;
   }
   // every menu button goes through here
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-go]'); if (!b) return;
     const go = b.dataset.go;
-    AU.unlock(); AU.ui();
+    AU.unlock(); AU.ui(); if (go !== 'reload') FS.enter();
     if (go === 'play') { playPanel(); panel('mPlay'); }
     else if (go === 'start' || go === 'again') startMatch();
     else if (go === 'loadout') { if (state === 'end') back = 'end'; else if (state !== 'play') back = $('mPlay').classList.contains('hide') ? 'mHome' : 'mPlay'; loadoutPanel(); if (state === 'end') { $('end').classList.add('hide'); } panel('mLoadout'); }
@@ -10398,6 +10442,8 @@ const HUD = (() => {
   });
   document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && e.target.closest && e.target.closest('.btn, .opt, .wcard') && !e.target.closest('.btn, .opt, .wcard').contains(e.relatedTarget)) AU.ui('hover'); });
   addEventListener('pointerdown', () => AU.unlock(), { capture: true });
+  // full screen when a tap ends with no finger left on the screen (the setting's own switch is left to its handler)
+  addEventListener('touchend', e => { if (!e.touches.length && !(e.target.closest && e.target.closest('#sFull'))) FS.enter(); }, { capture: true, passive: true });
   addEventListener('keydown', () => AU.unlock(), { capture: true });
 
   // ------------------------------------------------ match flow
@@ -10635,7 +10681,7 @@ const HUD = (() => {
     },
     stats: () => ({ state, ready, draws: GFX.stats.draws, tris: GFX.stats.tris, w: GFX.st.w, h: GFX.st.h, fps, score: Object.assign({}, MT.st.score), phase: MT.phase, time: MT.time, fx: FX.counts, audio: AU.ready }),
     player: () => { const P = MT.player; return P ? { pos: P.pos.slice(), yaw: P.yaw, pitch: P.pitch, hp: P.hp, alive: P.alive, ammo: P.w && P.w.ammo, weapon: P.w && P.w.s.id, k: P.st.k, d: P.st.d } : null; },
-    pause, resume, home, prefs: PREF, CAM,
+    pause, resume, home, prefs: PREF, CAM, fs: FS,
     // the modules themselves, for tests and debugging
     mod: { GFX, TG, W, MAP, SC, MD, AN, WP, FX, AU, IN, SO, NAV, BOT, MT, HUD, EV, RP, CR },
   };

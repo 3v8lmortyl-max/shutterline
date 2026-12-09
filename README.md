@@ -8,14 +8,18 @@ sound and music.
 - **Content:** two maps, three modes, eleven weapons, a killcam, and a career with levels and weapon finishes.
 - **Controls:** keyboard and mouse, a gamepad, or touch.
 - **Play online:** https://3v8lmortyl-max.github.io/shutterline/ works on phones and desktops. On a phone, turn it
-  sideways and tap **Deploy**.
+  sideways and tap **Deploy**. The first tap puts the game in full screen, which hides the browser's tabs and address
+  bar (switch it off in Settings). iPhone Safari doesn't offer full screen to web pages: on an iPhone, tap Share, then
+  **Add to Home Screen**, and start Shutterline from the home screen icon instead. Android can add it to the home
+  screen too.
 - **Download:** get `Shutterline.html` from the
   [latest release](https://github.com/3v8lmortyl-max/shutterline/releases/latest). It is the whole game in one file and
   plays offline. On Android, open it from Chrome's Downloads list. On iPhone, use the online link instead: iOS only
   previews downloaded HTML files and doesn't run them.
-- **Play locally:** open `index.html` in a browser, or run `npm run serve` and open http://localhost:8642/. It loads no
-  other files and makes no network requests.
-- **Size:** `index.html` is 663 KB (199 KB gzipped).
+- **Play locally:** open `index.html` in a browser, or run `npm run serve` and open http://localhost:8642/. The game
+  is that one file and makes no network requests. `manifest.webmanifest` and the icons next to it only give the
+  browser tab its icon and let a phone add the game to its home screen.
+- **Size:** `index.html` is 667 KB (199 KB gzipped).
 
 It takes cues from three places, as inspiration only:
 
@@ -128,6 +132,7 @@ node build.mjs --min    # minified with esbuild via npx (needs network the first
 
 `build.mjs` joins the modules in a fixed order inside one `'use strict'` block, then inlines the result at
 `<!--SCRIPTS-->` in `shell.html`. The order and what each module does are in [DESIGN.md](DESIGN.md#modules-build-order).
+It also writes `manifest.webmanifest` and the home screen icons, which `icons.mjs` draws.
 
 ## Debugging
 
@@ -180,4 +185,6 @@ Not checked in this round:
 
 - The Playwright tests, because Playwright is not installed here.
 - Frame rate on real phones.
+- Full screen and Add to Home Screen on real phones. In a desktop preview with phone emulation, taps asked for full
+  screen and the landscape lock as intended.
 - The audio by ear.

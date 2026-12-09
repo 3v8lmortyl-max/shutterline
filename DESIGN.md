@@ -102,7 +102,7 @@ the signal box, Engine shed on the shed floor.
 | career | `CR` | experience, levels and ranks, lifetime and per-weapon records, weapon finish unlocks, rank badges |
 | scene | `SC` | per-frame drawing: camera (helmet-cam bob, lean, ADS), shadows, world, soldiers, view model, post |
 | hud | `HUD` | DOM HUD: score, timer, kill feed, health, ammo, hit markers, damage arcs, minimap, zones, scoreboard, killcam plate, end screen with experience |
-| main | - | boot stages, menus (deploy, loadout with finish pickers, career, settings), main loop, debug hook `window.__sl` |
+| main | - | boot stages, menus (deploy, loadout with finish pickers, career, settings), full screen on phones (`FS`), main loop, debug hook `window.__sl` |
 
 ## Vertex format (40 bytes, all meshes)
 
@@ -198,3 +198,17 @@ uniforms are `uCamo0..2` = colour + pattern id, colour + scale, colour + metalne
 
 Metallic finishes lower the roughness. The bots' finishes come from `Math.random`, so seeded matches play out the same
 whatever the bots wear.
+
+## Full screen on phones
+
+- Browsers allow full screen only right after a tap. `FS.enter()` runs when a touch ends with no finger left on the
+  screen (`touchend` counts as a user activation) and on every menu button. It calls
+  `requestFullscreen({ navigationUI: 'hide' })`, then locks the screen to landscape, so a tap on the portrait notice
+  also turns the game sideways.
+- It does nothing on desktop (no coarse pointer), when the Settings switch is off, when the game already runs from
+  the home screen, or within 1.5 s of the last request. A touch that ends on the switch itself is left to the switch.
+- iPhone Safari has no full screen for pages. There the home menu shows a tip to use Add to Home Screen:
+  `apple-mobile-web-app-capable` and the manifest open the game from the home screen without browser bars.
+- `build.mjs` writes `manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`) and three PNG icons
+  drawn by `icons.mjs`: 192 px, 512 px and the 180 px Apple touch icon. The 512 px icon is also the maskable one:
+  the artwork stays inside the central circle that Android masks keep.
