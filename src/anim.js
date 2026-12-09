@@ -1,0 +1,440 @@
+// ---------- skeleton, procedural poses (locomotion, aim, lean, reload), two-bone IK, hit boxes, ragdoll, first-person view model ----------
+const AN = (() => {
+  // bones: name, parent, joint offset from the parent joint in the rest pose (model space: faces -z, +x right, +y up)
+  // torso bones extend up (+y) from their joint, limbs extend down (-y)
+  const BONES = [
+    ['pelvis', -1, [0, 0.96, 0]], ['spine', 0, [0, 0.11, 0]], ['chest', 1, [0, 0.21, 0]], ['neck', 2, [0, 0.22, 0]], ['head', 3, [0, 0.08, 0]],
+    ['armL', 2, [-0.18, 0.17, 0]], ['foreL', 5, [0, -0.3, 0]], ['handL', 6, [0, -0.27, 0]],
+    ['armR', 2, [0.18, 0.17, 0]], ['foreR', 8, [0, -0.3, 0]], ['handR', 9, [0, -0.27, 0]],
+    ['thighL', 0, [-0.1, -0.05, 0]], ['shinL', 11, [0, -0.43, 0]], ['footL', 12, [0, -0.42, 0]],
+    ['thighR', 0, [0.1, -0.05, 0]], ['shinR', 14, [0, -0.43, 0]], ['footR', 15, [0, -0.42, 0]],
+  ];
+  const NB = BONES.length, B = {};
+  BONES.forEach((b, i) => { B[b[0]] = i; });
+  const UPPER = 0.3, FORE = 0.27, THIGH = 0.43, SHIN = 0.42;
+  const VM_UPPER = 0.33, VM_FORE = 0.32; // first-person arms are a little longer so the hands reach the hand guard
+  const EYE = [0, 0.07, -0.1]; // eye in head-bone space
+  // hit boxes in bone space: [bone, x0, y0, z0, x1, y1, z1, damage multiplier, zone]
+  const HIT = [
+    [B.head, -0.105, -0.015, -0.125, 0.105, 0.24, 0.11, 2.0, 'head'],
+    [B.neck, -0.07, -0.02, -0.08, 0.07, 0.09, 0.07, 1.25, 'neck'],
+    [B.chest, -0.2, -0.02, -0.14, 0.2, 0.25, 0.13, 1.0, 'chest'],
+    [B.spine, -0.17, -0.02, -0.13, 0.17, 0.22, 0.12, 1.0, 'chest'],
+    [B.pelvis, -0.18, -0.12, -0.12, 0.18, 0.12, 0.12, 0.9, 'stomach'],
+    [B.armL, -0.065, -0.3, -0.065, 0.065, 0.03, 0.065, 0.8, 'arm'], [B.armR, -0.065, -0.3, -0.065, 0.065, 0.03, 0.065, 0.8, 'arm'],
+    [B.foreL, -0.055, -0.27, -0.055, 0.055, 0.0, 0.055, 0.75, 'arm'], [B.foreR, -0.055, -0.27, -0.055, 0.055, 0.0, 0.055, 0.75, 'arm'],
+    [B.handL, -0.05, -0.13, -0.05, 0.05, 0.0, 0.05, 0.7, 'arm'], [B.handR, -0.05, -0.13, -0.05, 0.05, 0.0, 0.05, 0.7, 'arm'],
+    [B.thighL, -0.085, -0.43, -0.085, 0.085, 0.04, 0.085, 0.8, 'leg'], [B.thighR, -0.085, -0.43, -0.085, 0.085, 0.04, 0.085, 0.8, 'leg'],
+    [B.shinL, -0.065, -0.42, -0.075, 0.065, 0.0, 0.075, 0.75, 'leg'], [B.shinR, -0.065, -0.42, -0.075, 0.065, 0.0, 0.075, 0.75, 'leg'],
+    [B.footL, -0.065, -0.08, -0.21, 0.065, 0.03, 0.07, 0.7, 'leg'], [B.footR, -0.065, -0.08, -0.21, 0.065, 0.03, 0.07, 0.7, 'leg'],
+  ];
+
+  // ------------------------------------------------ small matrix helpers (column-major, rigid)
+  const tA = [0, 0, 0], tB = [0, 0, 0], tC = [0, 0, 0], tD = [0, 0, 0];
+  const TM = new Float32Array(16), TM2 = new Float32Array(16);
+  function setCols(o, off, x, y, z, p) {
+    o[off] = x[0]; o[off + 1] = x[1]; o[off + 2] = x[2]; o[off + 3] = 0;
+    o[off + 4] = y[0]; o[off + 5] = y[1]; o[off + 6] = y[2]; o[off + 7] = 0;
+    o[off + 8] = z[0]; o[off + 9] = z[1]; o[off + 10] = z[2]; o[off + 11] = 0;
+    o[off + 12] = p[0]; o[off + 13] = p[1]; o[off + 14] = p[2]; o[off + 15] = 1;
+  }
+  // point / direction through the matrix stored at m[off]
+  function mp(o, m, off, x, y, z) { o[0] = m[off] * x + m[off + 4] * y + m[off + 8] * z + m[off + 12]; o[1] = m[off + 1] * x + m[off + 5] * y + m[off + 9] * z + m[off + 13]; o[2] = m[off + 2] * x + m[off + 6] * y + m[off + 10] * z + m[off + 14]; return o; }
+  function mv(o, m, off, x, y, z) { o[0] = m[off] * x + m[off + 4] * y + m[off + 8] * z; o[1] = m[off + 1] * x + m[off + 5] * y + m[off + 9] * z; o[2] = m[off + 2] * x + m[off + 6] * y + m[off + 10] * z; return o; }
+  // o[off] = parent[poff] * T(offset) * Ry Rx Rz
+  function child(o, off, parent, poff, ox, oy, oz, yaw, pitch, roll) {
+    M4.trs(TM, ox, oy, oz, yaw, pitch, roll);
+    const a = parent, r = TM2;
+    for (let c = 0; c < 4; c++) for (let w = 0; w < 4; w++) r[c * 4 + w] = a[poff + w] * TM[c * 4] + a[poff + 4 + w] * TM[c * 4 + 1] + a[poff + 8 + w] * TM[c * 4 + 2] + a[poff + 12 + w] * TM[c * 4 + 3];
+    o.set(r, off);
+  }
+  const nrm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; v[0] /= l; v[1] /= l; v[2] /= l; return v; };
+  const crs = (o, a, b) => { const x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0]; o[0] = x; o[1] = y; o[2] = z; return o; };
+  // limb frame: the bone runs along -y toward dir; zHint gives the local +z side
+  const fx = [0, 0, 0], fy = [0, 0, 0], fz = [0, 0, 0];
+  function limb(o, off, p, dir, zHint) {
+    fy[0] = -dir[0]; fy[1] = -dir[1]; fy[2] = -dir[2]; nrm(fy);
+    const d = zHint[0] * fy[0] + zHint[1] * fy[1] + zHint[2] * fy[2];
+    fz[0] = zHint[0] - fy[0] * d; fz[1] = zHint[1] - fy[1] * d; fz[2] = zHint[2] - fy[2] * d;
+    if (Math.hypot(fz[0], fz[1], fz[2]) < 1e-4) { fz[0] = 0; fz[1] = 0; fz[2] = 1; }
+    nrm(fz); crs(fx, fy, fz);
+    setCols(o, off, fx, fy, fz, p);
+  }
+  // upright frame: y = up, x = right (both perpendicularised)
+  function upright(o, off, p, up, right) {
+    fy[0] = up[0]; fy[1] = up[1]; fy[2] = up[2]; nrm(fy);
+    const d = right[0] * fy[0] + right[1] * fy[1] + right[2] * fy[2];
+    fx[0] = right[0] - fy[0] * d; fx[1] = right[1] - fy[1] * d; fx[2] = right[2] - fy[2] * d; nrm(fx);
+    crs(fz, fx, fy);
+    setCols(o, off, fx, fy, fz, p);
+  }
+  // two-bone IK: root a, target t, lengths l1 l2, pole direction; writes the middle joint and the reached end
+  function ik2(a, t, l1, l2, pole, mid, end) {
+    let dx = t[0] - a[0], dy = t[1] - a[1], dz = t[2] - a[2];
+    let L = Math.hypot(dx, dy, dz) || 1e-4;
+    dx /= L; dy /= L; dz /= L;
+    L = clamp(L, Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.002);
+    const ca = clamp((l1 * l1 + L * L - l2 * l2) / (2 * l1 * L), -1, 1), sa = Math.sqrt(1 - ca * ca);
+    const pd = pole[0] * dx + pole[1] * dy + pole[2] * dz;
+    let px = pole[0] - dx * pd, py = pole[1] - dy * pd, pz = pole[2] - dz * pd;
+    const pl = Math.hypot(px, py, pz) || 1; px /= pl; py /= pl; pz /= pl;
+    mid[0] = a[0] + dx * l1 * ca + px * l1 * sa; mid[1] = a[1] + dy * l1 * ca + py * l1 * sa; mid[2] = a[2] + dz * l1 * ca + pz * l1 * sa;
+    end[0] = a[0] + dx * L; end[1] = a[1] + dy * L; end[2] = a[2] + dz * L;
+  }
+  const sub = (o, a, b) => { o[0] = a[0] - b[0]; o[1] = a[1] - b[1]; o[2] = a[2] - b[2]; return o; };
+
+  // ------------------------------------------------ pose state
+  class Pose {
+    constructor() {
+      this.m = new Float32Array(24 * 16);
+      this.w = new Float32Array(16); // weapon (third person)
+      this.phase = 0; this.moveAmt = 0; this.bob = 0; this.vx = 0; this.vz = 0; this.crouch = 0; this.lean = 0; this.land = 0;
+      this.foot = [[0, 0, 0], [0, 0, 0]]; this.first = true;
+      this.rag = null; this.eye = [0, 0, 0];
+      for (let i = 0; i < 24; i++) M4.id(this.m.subarray(i * 16, i * 16 + 16));
+    }
+  }
+  const sh = [0, 0, 0], el = [0, 0, 0], hd = [0, 0, 0], tg = [0, 0, 0], pole = [0, 0, 0], hip = [0, 0, 0], kn = [0, 0, 0], an = [0, 0, 0];
+  const wf = [0, 0, 0], wr = [0, 0, 0], wu = [0, 0, 0], tmp = [0, 0, 0], tmp2 = [0, 0, 0], fwd = [0, 0, 0], rgt = [0, 0, 0];
+  const WM = new Float32Array(16), ROOT = new Float32Array(16);
+
+  // s: { pos, yaw, pitch, vel, ground, crouch, lean, sprint, ads, wk ('rifle' | 'pistol'), pts (weapon points), reload (-1 | 0..1), throwT (-1 | 0..1), equip (0..1), flinch, fire }
+  function pose(P, s, dt) {
+    if (P.rag) return ragPose(P);
+    const m = P.m, yaw = s.yaw, cy = Math.cos(yaw), sy = Math.sin(yaw);
+    fwd[0] = -sy; fwd[1] = 0; fwd[2] = -cy; rgt[0] = cy; rgt[1] = 0; rgt[2] = -sy;
+    // local velocity and gait
+    const vx = s.vel[0] * cy - s.vel[2] * sy, vz = s.vel[0] * sy + s.vel[2] * cy; // right / back components
+    P.vx = damp(P.vx, vx, 10, dt); P.vz = damp(P.vz, vz, 10, dt);
+    const sp = s.ground ? Math.hypot(s.vel[0], s.vel[2]) : 0;
+    P.moveAmt = damp(P.moveAmt, clamp(sp / 1.2, 0, 1), 8, dt);
+    const stride = clamp(0.55 + sp * 0.13, 0.6, 1.45) * (1 - s.crouch * 0.25);
+    P.phase = (P.phase + (sp > 0.05 ? PI * sp / stride : 0) * dt) % TAU;
+    P.crouch = damp(P.crouch, s.crouch, 12, dt); P.lean = damp(P.lean, s.lean, 12, dt);
+    P.land = Math.max(0, P.land - dt * 3);
+    const cr = P.crouch, lean = P.lean, spr = s.sprint || 0, ph = P.phase, ma = P.moveAmt;
+    // root
+    M4.trs(ROOT, s.pos[0], s.pos[1], s.pos[2], yaw, 0, 0);
+    // pelvis: height, bob, forward tilt, sideways shift for lean
+    const bob = -Math.abs(Math.sin(ph)) * 0.035 * ma - P.land * 0.12;
+    const tilt = -cr * 0.32 - spr * 0.18 - ma * 0.05;
+    const pelY = 0.96 - cr * 0.4 + bob;
+    child(m, 0, ROOT, 0, lean * 0.08, pelY, cr * 0.06, Math.sin(ph) * 0.12 * ma, tilt, -lean * 0.05);
+    // spine and chest: pitch follows the aim, the chest twists right when holding a rifle (left shoulder forward)
+    const pitch = s.pitch, rifle = s.wk !== 'pistol';
+    const twist = rifle ? -0.32 : -0.08;
+    const comp = -tilt; // straighten the back over a tilted pelvis
+    child(m, 16, m, 0, 0, 0.11, 0, twist * 0.4 - Math.sin(ph) * 0.1 * ma, comp * 0.6 + pitch * 0.2, -lean * 0.2);
+    child(m, 32, m, 16, 0, 0.21, 0, twist * 0.6, comp * 0.4 + pitch * 0.3 - (s.flinch || 0) * 0.25, -lean * 0.22);
+    child(m, 48, m, 32, 0, 0.22, 0, -twist * 0.55, pitch * 0.2, lean * 0.12);
+    child(m, 64, m, 48, 0, 0.08, 0, -twist * 0.45, pitch * 0.3 - (s.flinch || 0) * 0.15, lean * 0.1);
+    // eye in world space
+    mp(P.eye, m, 64, EYE[0], EYE[1], EYE[2]);
+    // ---- weapon in world space: stock in the right shoulder pocket, pointing along the aim
+    const pts = s.pts;
+    let wyaw = yaw, wp = pitch;
+    const low = Math.max(spr, s.throwT >= 0 ? 1 : 0, 1 - (s.equip === undefined ? 1 : s.equip));
+    wp -= low * 0.85; wyaw += low * 0.55;
+    const rl = s.reload >= 0 ? bump(s.reload, 0.02, 0.98) : 0;
+    wp += rl * 0.25;
+    M4.trs(WM, 0, 0, 0, wyaw, wp, -rl * 0.45 - lean * 0.15);
+    if (rifle) mp(tmp, m, 32, 0.11, 0.15 + rl * -0.05, -0.08 - rl * 0.05);
+    else mp(tmp, m, 32, 0.05, 0.06 - low * 0.1, -0.12);
+    const reach = rifle ? pts.stock : 0.4 - low * 0.18;
+    mv(wf, WM, 0, 0, 0, -1);
+    WM[12] = tmp[0] + wf[0] * reach; WM[13] = tmp[1] + wf[1] * reach; WM[14] = tmp[2] + wf[2] * reach;
+    P.w.set(WM);
+    // ---- arms: IK to the grip and the hand guard
+    const g = pts.grip, f = pts.fore;
+    mp(sh, m, 32, 0.18, 0.17, 0);
+    mp(tg, WM, 0, g[0] + 0.01, g[1] - 0.02, g[2] + 0.02);
+    mv(tmp2, m, 32, 0.5, -1.0, 0.45); pole[0] = tmp2[0]; pole[1] = tmp2[1]; pole[2] = tmp2[2];
+    if (s.throwT >= 0) { // right arm swings back, then forward to release
+      const t = s.throwT, k = t < 0.5 ? t / 0.5 : 1;
+      mp(tg, m, 32, 0.28 - t * 0.2, 0.35 - t * 0.1, lerp(0.25, -0.55, k * k));
+    }
+    arm(m, 8, sh, tg, UPPER, FORE, pole, WM, 1);
+    mp(sh, m, 32, -0.18, 0.17, -0.02);
+    if (s.reload >= 0) reloadHand(tg, m, WM, pts, s.reload);
+    else if (rifle) mp(tg, WM, 0, f[0] - 0.02, f[1] - 0.03, f[2]);
+    else mp(tg, WM, 0, g[0] - 0.035, g[1] - 0.01, g[2] + 0.0);
+    mv(tmp2, m, 32, -0.6, -1.0, 0.25); pole[0] = tmp2[0]; pole[1] = tmp2[1]; pole[2] = tmp2[2];
+    arm(m, 5, sh, tg, UPPER, FORE, pole, WM, -1);
+    // ---- legs: feet follow a gait cycle in world space and keep to the ground
+    for (let k = 0; k < 2; k++) {
+      const bi = k === 0 ? 11 : 14, side = k === 0 ? -1 : 1;
+      mp(hip, m, 0, side * 0.1, -0.05, 0);
+      const fph = ph + (k ? PI : 0);
+      const stance = Math.cos(fph), lift = Math.max(0, -Math.sin(fph)) * (0.11 + spr * 0.05) * ma;
+      // stride along the local velocity, spread for crouch
+      const lx = side * (0.11 + cr * 0.05), mvx = P.vx, mvz = P.vz, ml = Math.hypot(mvx, mvz) || 1;
+      const half = stride * 0.5 * ma;
+      const ox = lx + (mvx / ml) * stance * half, oz = (mvz / ml) * stance * half + cr * (k ? 0.18 : -0.12);
+      const wx = s.pos[0] + cy * ox + sy * oz, wz = s.pos[2] - sy * ox + cy * oz;
+      let gy = s.pos[1];
+      if (s.ground && typeof W !== 'undefined') { const g2 = W.groundAt(wx, wz, s.pos[1] + 0.45, 0.05); if (g2 > s.pos[1] - 0.5) gy = g2; }
+      an[0] = wx; an[1] = gy + 0.075 + lift + (s.ground ? 0 : 0.15); an[2] = wz;
+      pole[0] = fwd[0] + rgt[0] * side * 0.15; pole[1] = 0; pole[2] = fwd[2] + rgt[2] * side * 0.15;
+      ik2(hip, an, THIGH, SHIN, pole, kn, an);
+      tmp[0] = -fwd[0]; tmp[1] = 0; tmp[2] = -fwd[2];
+      limb(m, bi * 16, hip, sub(tmp2, kn, hip), tmp);
+      limb(m, (bi + 1) * 16, kn, sub(tmp2, an, kn), tmp);
+      // foot flat, toes along the body yaw (slightly out)
+      M4.trs(TM, an[0], an[1], an[2], yaw - side * 0.12, -lift * 1.5, 0);
+      m.set(TM, (bi + 2) * 16);
+    }
+    P.first = false;
+  }
+  // arm from shoulder to target; hand aligned with the weapon
+  function arm(m, bi, shoulder, target, l1, l2, pl, WM, side) {
+    ik2(shoulder, target, l1, l2, pl, el, hd);
+    // the elbow points toward the pole, which is the local +z side of both arm bones
+    limb(m, bi * 16, shoulder, sub(tA, el, shoulder), pl);
+    limb(m, (bi + 1) * 16, el, sub(tA, hd, el), pl);
+    // hand: fingers forward along the weapon, palm toward the grip
+    mv(wf, WM, 0, 0, 0, -1); mv(wu, WM, 0, 0, 1, 0);
+    tB[0] = -wu[0] * 0.6 + wf[0] * 0.8; tB[1] = -wu[1] * 0.6 + wf[1] * 0.8; tB[2] = -wu[2] * 0.6 + wf[2] * 0.8;
+    mv(wr, WM, 0, 1, 0, 0);
+    tC[0] = -wr[0] * side; tC[1] = -wr[1] * side; tC[2] = -wr[2] * side;
+    limb(m, (bi + 2) * 16, hd, tB, tC);
+  }
+  // left hand path during a reload: hand guard -> magazine -> vest pouch -> magazine -> hand guard
+  function reloadHand(o, m, WM, pts, t) {
+    const f = pts.fore, g = pts.mag;
+    mp(tC, WM, 0, f[0], f[1] - 0.03, f[2]);
+    mp(tD, WM, 0, g[0], g[1] - 0.06, g[2]);
+    mp(tB, m, 32, -0.06, 0.02, -0.17);
+    let a = tC, b = tD, k = 0;
+    if (t < 0.15) { a = tC; b = tD; k = t / 0.15; }
+    else if (t < 0.4) { a = tD; b = tB; k = (t - 0.15) / 0.25; }
+    else if (t < 0.6) { a = tB; b = tD; k = (t - 0.4) / 0.2; }
+    else if (t < 0.85) { a = tD; b = tD; k = 0; }
+    else { a = tD; b = tC; k = (t - 0.85) / 0.15; }
+    k = easeInOut(clamp(k, 0, 1));
+    o[0] = lerp(a[0], b[0], k); o[1] = lerp(a[1], b[1], k); o[2] = lerp(a[2], b[2], k);
+  }
+
+  // ------------------------------------------------ hit boxes
+  const ro = [0, 0, 0], rd = [0, 0, 0];
+  // ray against one soldier's boxes; returns {t, bone, mult, zone} or null
+  function rayHit(P, ox, oy, oz, dx, dy, dz, maxT) {
+    const m = P.m;
+    let best = maxT, hit = null;
+    for (const h of HIT) {
+      const o = h[0] * 16;
+      // inverse of a rigid transform: R^T (p - t)
+      const px = ox - m[o + 12], py = oy - m[o + 13], pz = oz - m[o + 14];
+      ro[0] = m[o] * px + m[o + 1] * py + m[o + 2] * pz; ro[1] = m[o + 4] * px + m[o + 5] * py + m[o + 6] * pz; ro[2] = m[o + 8] * px + m[o + 9] * py + m[o + 10] * pz;
+      rd[0] = m[o] * dx + m[o + 1] * dy + m[o + 2] * dz; rd[1] = m[o + 4] * dx + m[o + 5] * dy + m[o + 6] * dz; rd[2] = m[o + 8] * dx + m[o + 9] * dy + m[o + 10] * dz;
+      let t0 = 0, t1 = best;
+      for (let a = 0; a < 3 && t0 <= t1; a++) {
+        const lo = h[1 + a], hi = h[4 + a];
+        if (Math.abs(rd[a]) < 1e-9) { if (ro[a] < lo || ro[a] > hi) { t0 = 2; t1 = 1; } continue; }
+        let ta = (lo - ro[a]) / rd[a], tb = (hi - ro[a]) / rd[a];
+        if (ta > tb) { const q = ta; ta = tb; tb = q; }
+        if (ta > t0) t0 = ta; if (tb < t1) t1 = tb;
+      }
+      if (t0 <= t1 && t0 < best) { best = t0; hit = h; }
+    }
+    return hit ? { t: best, bone: hit[0], mult: hit[7], zone: hit[8] } : null;
+  }
+  // world-space centre of a bone's hit box (for bots aiming at a body part)
+  function boneCentre(P, bone, o = [0, 0, 0]) {
+    const h = HIT.find(x => x[0] === bone);
+    return mp(o, P.m, bone * 16, (h[1] + h[4]) / 2, (h[2] + h[5]) / 2, (h[3] + h[6]) / 2);
+  }
+
+  // ------------------------------------------------ ragdoll (Verlet points + distance constraints)
+  // points: 0 pelvis, 1 neck, 2 head, 3 shL, 4 elL, 5 wrL, 6 shR, 7 elR, 8 wrR, 9 hipL, 10 knL, 11 anL, 12 hipR, 13 knR, 14 anR
+  const RP = 15;
+  const LINKS = [[0, 1], [1, 2], [1, 3], [1, 6], [3, 6], [3, 4], [4, 5], [6, 7], [7, 8], [0, 9], [0, 12], [9, 12], [9, 10], [10, 11], [12, 13], [13, 14],
+    [3, 9], [6, 12], [3, 12], [6, 9], [3, 0], [6, 0], [2, 3], [2, 6]];
+  const MINL = [[9, 11, 0.3], [12, 14, 0.3], [3, 5, 0.2], [6, 8, 0.2], [2, 0, 0.45], [11, 14, 0.12], [5, 0, 0.12], [8, 0, 0.12]];
+  function ragStart(P, vel, impulse, at) {
+    const m = P.m, p = new Float32Array(RP * 3), q = new Float32Array(RP * 3);
+    const put = (i, b, x, y, z) => { mp(tA, m, b * 16, x, y, z); p[i * 3] = tA[0]; p[i * 3 + 1] = tA[1]; p[i * 3 + 2] = tA[2]; };
+    put(0, 0, 0, 0, 0); put(1, 3, 0, 0, 0); put(2, 4, 0, 0.1, 0);
+    put(3, 5, 0, 0, 0); put(4, 6, 0, 0, 0); put(5, 7, 0, 0, 0); put(6, 8, 0, 0, 0); put(7, 9, 0, 0, 0); put(8, 10, 0, 0, 0);
+    put(9, 11, 0, 0, 0); put(10, 12, 0, 0, 0); put(11, 13, 0, 0, 0); put(12, 14, 0, 0, 0); put(13, 15, 0, 0, 0); put(14, 16, 0, 0, 0);
+    const dt = 1 / 60;
+    for (let i = 0; i < RP; i++) for (let a = 0; a < 3; a++) q[i * 3 + a] = p[i * 3 + a] - vel[a] * dt;
+    // the shot pushes the hit point and its neighbours
+    if (impulse && at !== undefined) {
+      const near = { 4: [2, 1], 3: [1, 2], 2: [1, 3, 6], 1: [0, 1], 0: [0, 9, 12], 5: [3, 4], 6: [4, 5], 7: [5], 8: [6, 7], 9: [7, 8], 10: [8], 11: [9, 10], 12: [10, 11], 13: [11], 14: [12, 13], 15: [13, 14], 16: [14] }[at] || [0];
+      for (const i of near) for (let a = 0; a < 3; a++) q[i * 3 + a] -= impulse[a] * dt;
+      for (let a = 0; a < 3; a++) q[a] -= impulse[a] * dt * 0.3;
+    }
+    const L = LINKS.map(([a, b]) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]));
+    P.rag = { p, q, L, t: 0, rest: 0 };
+  }
+  function ragStep(P, dt) {
+    const R = P.rag; if (!R) return;
+    const p = R.p, q = R.q, g = (typeof W !== 'undefined' ? W.G : 17) * dt * dt;
+    R.t += dt;
+    let motion = 0;
+    for (let i = 0; i < RP; i++) {
+      const o = i * 3;
+      for (let a = 0; a < 3; a++) {
+        const v = (p[o + a] - q[o + a]) * 0.985;
+        q[o + a] = p[o + a]; p[o + a] += v - (a === 1 ? g : 0);
+        motion += Math.abs(v);
+      }
+    }
+    for (let it = 0; it < 6; it++) {
+      for (let k = 0; k < LINKS.length; k++) {
+        const [a, b] = LINKS[k], ao = a * 3, bo = b * 3;
+        const dx = p[bo] - p[ao], dy = p[bo + 1] - p[ao + 1], dz = p[bo + 2] - p[ao + 2], d = Math.hypot(dx, dy, dz) || 1e-4;
+        const s = (d - R.L[k]) / d * 0.5 * (k >= 16 ? 0.6 : 1);
+        p[ao] += dx * s; p[ao + 1] += dy * s; p[ao + 2] += dz * s; p[bo] -= dx * s; p[bo + 1] -= dy * s; p[bo + 2] -= dz * s;
+      }
+      for (const [a, b, mn] of MINL) {
+        const ao = a * 3, bo = b * 3, dx = p[bo] - p[ao], dy = p[bo + 1] - p[ao + 1], dz = p[bo + 2] - p[ao + 2], d = Math.hypot(dx, dy, dz) || 1e-4;
+        if (d >= mn) continue;
+        const s = (d - mn) / d * 0.5;
+        p[ao] += dx * s; p[ao + 1] += dy * s; p[ao + 2] += dz * s; p[bo] -= dx * s; p[bo + 1] -= dy * s; p[bo + 2] -= dz * s;
+      }
+      if (typeof W !== 'undefined') for (let i = 0; i < RP; i++) collide(p, q, i * 3, i === 2 ? 0.13 : 0.07);
+    }
+    R.rest = motion < 0.004 ? R.rest + dt : 0;
+  }
+  // push a point out of the collision boxes along the shallowest axis, with friction
+  function collide(p, q, o, r) {
+    const x = p[o], y = p[o + 1], z = p[o + 2];
+    const near = W.gather(x - r, y - r, z - r, x + r, y + r, z + r, W.SOLID);
+    if (!near.length) return;
+    const raw = W.raw();
+    for (const b of near) {
+      const px = p[o], py = p[o + 1], pz = p[o + 2];
+      const dx0 = px + r - raw.X0[b], dx1 = raw.X1[b] - (px - r), dy0 = py + r - raw.Y0[b], dy1 = raw.Y1[b] - (py - r), dz0 = pz + r - raw.Z0[b], dz1 = raw.Z1[b] - (pz - r);
+      if (dx0 <= 0 || dx1 <= 0 || dy0 <= 0 || dy1 <= 0 || dz0 <= 0 || dz1 <= 0) continue;
+      const mn = Math.min(dx0, dx1, dy0, dy1, dz0, dz1);
+      if (mn === dy1) { p[o + 1] += dy1; q[o] = lerp(q[o], p[o], 0.6); q[o + 2] = lerp(q[o + 2], p[o + 2], 0.6); q[o + 1] = p[o + 1]; }
+      else if (mn === dy0) p[o + 1] -= dy0;
+      else if (mn === dx0) p[o] -= dx0; else if (mn === dx1) p[o] += dx1;
+      else if (mn === dz0) p[o + 2] -= dz0; else p[o + 2] += dz1;
+    }
+  }
+  const pa = [0, 0, 0], pb = [0, 0, 0], up = [0, 0, 0], rt = [0, 0, 0], bk = [0, 0, 0];
+  function rp(o, R, i) { o[0] = R.p[i * 3]; o[1] = R.p[i * 3 + 1]; o[2] = R.p[i * 3 + 2]; return o; }
+  function ragPose(P) {
+    const R = P.rag, m = P.m;
+    // pelvis and torso from the hips and shoulders
+    rp(pa, R, 0); rp(pb, R, 1); sub(up, pb, pa);
+    rp(tA, R, 12); rp(tB, R, 9); sub(rt, tA, tB);
+    upright(m, 0, pa, up, rt);
+    mp(tC, m, 0, 0, 0.11, 0); upright(m, 16, tC, up, rt);
+    rp(tA, R, 6); rp(tB, R, 3); sub(rt, tA, tB);
+    mp(tC, m, 16, 0, 0.21, 0); upright(m, 32, tC, up, rt);
+    rp(tA, R, 2); sub(up, tA, pb); upright(m, 48, pb, up, rt);
+    mp(tC, m, 48, 0, 0.08, 0); upright(m, 64, tC, up, rt);
+    mv(bk, m, 32, 0, 0, 1);
+    const limbs = [[5, 3, 4, 5], [8, 6, 7, 8], [11, 9, 10, 11], [14, 12, 13, 14]];
+    for (const [bi, a, b, c] of limbs) {
+      rp(pa, R, a); rp(pb, R, b); rp(tC, R, c);
+      const hint = bi >= 11 ? (mv(tD, m, 0, 0, 0, 1), tD) : bk;
+      limb(m, bi * 16, pa, sub(tA, pb, pa), hint);
+      limb(m, (bi + 1) * 16, pb, sub(tA, tC, pb), hint);
+      // hand / foot continue the last segment
+      if (bi < 11) limb(m, (bi + 2) * 16, tC, sub(tA, tC, pb), hint);
+      else { mv(tB, m, (bi + 1) * 16, 0, 0, -1); M4.trs(TM, tC[0], tC[1], tC[2], Math.atan2(-tB[0], -tB[2]), 0, 0); m.set(TM, (bi + 2) * 16); }
+    }
+    mp(P.eye, m, 64, EYE[0], EYE[1], EYE[2]);
+  }
+
+  // ------------------------------------------------ first-person view model
+  // v: { eye, b (camera basis), pts, ads, adsPos (sight point), sprint, bob, swayX, swayY, kick, kickR, reload, equip, throwT, lean, walk, time, inspect }
+  // writes arm bone matrices (5..10) into vmBones and the weapon matrix into vmW
+  const vmBones = new Float32Array(24 * 16), vmW = new Float32Array(16), CAM = new Float32Array(16), LOC = new Float32Array(16);
+  for (let i = 0; i < 24; i++) M4.id(vmBones.subarray(i * 16, i * 16 + 16));
+  const vT = [0, 0, 0];
+  function viewModel(v) {
+    const b = v.b, e = v.eye;
+    // camera frame (columns right, up, back)
+    M4.basis(CAM, b.r, b.u, b.f, e);
+    const pts = v.pts, ads = easeInOut(clamp(v.ads, 0, 1)), spr = v.sprint, rl = v.reload >= 0 ? v.reload : -1;
+    // hip and aimed positions of the weapon origin in camera space
+    const sx = v.sight[0], sy = v.sight[1], sz = v.sight[2];
+    // the pistol sits further out, toed in and canted so its slide reads from the side
+    const hipP = v.pistol ? [0.12, -0.135, -0.43] : [0.13, -0.15, -0.3];
+    const adsP = [-sx, -sy, -(v.relief || 0.16) - sz];
+    let px = lerp(hipP[0], adsP[0], ads), py = lerp(hipP[1], adsP[1], ads), pz = lerp(hipP[2], adsP[2], ads);
+    let yw = lerp(v.pistol ? 0.13 : 0.04, 0, ads), pt = 0, rl2 = lerp(v.pistol ? -0.12 : -0.03, 0, ads);
+    // walk bob and idle breathing, reduced when aiming
+    const bobA = (1 - ads * 0.8);
+    px += Math.sin(v.walk) * 0.012 * bobA * v.move; py += -Math.abs(Math.cos(v.walk)) * 0.014 * bobA * v.move + Math.sin(v.time * 1.7) * 0.002;
+    // sway from looking around
+    px += v.swayX * 0.03 * (1 - ads * 0.7); py += v.swayY * 0.03 * (1 - ads * 0.7); yw += v.swayX * 0.08 * (1 - ads * 0.5); pt += v.swayY * 0.06;
+    // recoil: back and up, snapping home
+    pz += v.kick * 0.055; py += v.kick * 0.01; pt += v.kick * 0.09; yw += v.kickR * 0.03; rl2 += v.kickR * 0.04;
+    // sprint: weapon swung across the chest
+    const sp = easeInOut(clamp(spr, 0, 1));
+    px += sp * -0.03; py += sp * -0.05; pz += sp * 0.04; yw += sp * 0.75; pt += sp * -0.35; rl2 += sp * 0.45;
+    // reload: tilt and lift
+    if (rl >= 0) { const k = bump(rl, 0.0, 1.0); px += k * -0.03; py += k * 0.03; rl2 += k * 0.6; pt += k * 0.22; yw += k * -0.15; }
+    // working a bolt: the gun cants over and comes up a little so the right hand on the handle stays in view
+    if (v.bolt > 0) { const k = v.bolt * (1 - ads * 0.8); px += k * -0.035; py += k * 0.02; rl2 += k * 0.42; pt += k * 0.06; yw += k * 0.1; }
+    // equip: rises from below
+    const eq = 1 - easeOut(clamp(v.equip, 0, 1));
+    py -= eq * 0.3; pt -= eq * 0.8;
+    // grenade throw: weapon drops away
+    if (v.throwT >= 0) { const k = bump(v.throwT, 0, 1); py -= k * 0.35; pt -= k * 0.6; }
+    // lean rolls the gun a little against the camera roll
+    rl2 += v.lean * 0.05;
+    M4.trs(LOC, px, py, pz, yw, pt, rl2);
+    M4.mul(vmW, CAM, LOC);
+    // shoulders sit below and behind the eye; the left one is pulled in so the hand reaches the hand guard
+    const S = (x, y, z, o) => mp(o, CAM, 0, x, y, z);
+    // right arm to the grip
+    const g = pts.grip;
+    S(0.19, -0.3, 0.1, sh);
+    mp(tg, vmW, 0, g[0] + 0.01, g[1] - 0.025, g[2] + 0.02);
+    if (v.throwT >= 0) { const t = v.throwT, k = t < 0.45 ? t / 0.45 : 1; S(lerp(0.25, 0.1, k), lerp(-0.05, -0.12, k), lerp(0.05, -0.55, k * k), tg); }
+    S(0.6, -0.9, 0.5, tmp); pole[0] = tmp[0] - e[0]; pole[1] = tmp[1] - e[1]; pole[2] = tmp[2] - e[2];
+    vmArm(8, sh, tg, pole, 1);
+    // left arm to the hand guard or the magazine
+    S(-0.15, -0.3, 0.02, sh);
+    if (rl >= 0) reloadHandVM(tg, vmW, pts, rl, CAM);
+    else if (v.pistol) mp(tg, vmW, 0, g[0] - 0.035, g[1] - 0.015, g[2]);
+    else { const f = pts.fore; mp(tg, vmW, 0, f[0] - 0.015, f[1] - 0.03, f[2]); }
+    S(-0.7, -0.9, 0.35, tmp); pole[0] = tmp[0] - e[0]; pole[1] = tmp[1] - e[1]; pole[2] = tmp[2] - e[2];
+    // keep the hand in reach: slide the shoulder toward the target when needed
+    sub(vT, tg, sh); const L = Math.hypot(vT[0], vT[1], vT[2]), mx = VM_UPPER + VM_FORE - 0.02;
+    if (L > mx) { const k = (L - mx) / L; sh[0] += vT[0] * k; sh[1] += vT[1] * k; sh[2] += vT[2] * k; }
+    vmArm(5, sh, tg, pole, -1);
+    return { bones: vmBones, w: vmW };
+  }
+  function vmArm(bi, s, t, pl, side) {
+    sub(vT, t, s); const L = Math.hypot(vT[0], vT[1], vT[2]), mx = VM_UPPER + VM_FORE - 0.02;
+    if (L > mx) { const k = (L - mx) / L; s[0] += vT[0] * k; s[1] += vT[1] * k; s[2] += vT[2] * k; }
+    ik2(s, t, VM_UPPER, VM_FORE, pl, el, hd);
+    limb(vmBones, bi * 16, s, sub(tA, el, s), pl);
+    limb(vmBones, (bi + 1) * 16, el, sub(tA, hd, el), pl);
+    mv(wf, vmW, 0, 0, 0, -1); mv(wu, vmW, 0, 0, 1, 0); mv(wr, vmW, 0, 1, 0, 0);
+    tB[0] = -wu[0] * 0.55 + wf[0] * 0.85; tB[1] = -wu[1] * 0.55 + wf[1] * 0.85; tB[2] = -wu[2] * 0.55 + wf[2] * 0.85;
+    tC[0] = -wr[0] * side; tC[1] = -wr[1] * side; tC[2] = -wr[2] * side;
+    limb(vmBones, (bi + 2) * 16, hd, tB, tC);
+  }
+  function reloadHandVM(o, Wm, pts, t, C) {
+    const f = pts.fore, g = pts.mag;
+    mp(tC, Wm, 0, f[0], f[1] - 0.03, f[2]);
+    mp(tD, Wm, 0, g[0], g[1] - 0.07, g[2]);
+    mp(tB, C, 0, -0.12, -0.42, -0.2);
+    let a = tC, b = tD, k = 0;
+    if (t < 0.15) { k = t / 0.15; }
+    else if (t < 0.4) { a = tD; b = tB; k = (t - 0.15) / 0.25; }
+    else if (t < 0.6) { a = tB; b = tD; k = (t - 0.4) / 0.2; }
+    else if (t < 0.85) { a = tD; b = tD; }
+    else { a = tD; b = tC; k = (t - 0.85) / 0.15; }
+    k = easeInOut(clamp(k, 0, 1));
+    o[0] = lerp(a[0], b[0], k); o[1] = lerp(a[1], b[1], k); o[2] = lerp(a[2], b[2], k);
+  }
+  // where the magazine is during a reload (weapon space offset), for drawing it in the hand
+  function magOffset(t) {
+    if (t < 0.15 || t > 0.85) return null;
+    if (t < 0.4) return { out: true, k: (t - 0.15) / 0.25 };
+    if (t < 0.6) return { out: true, k: 1 - (t - 0.4) / 0.2, fresh: true };
+    return { out: false };
+  }
+
+  return { BONES, B, NB, HIT, EYE, UPPER, FORE, THIGH, SHIN, VM_UPPER, VM_FORE, Pose, pose, rayHit, boneCentre, ragStart, ragStep, viewModel, magOffset, ik2, limb, mp };
+})();

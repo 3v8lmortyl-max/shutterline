@@ -1,0 +1,752 @@
+// ---------- prop and architecture generators (geometry + collision + lamps) ----------
+// Every generator receives the build context from MAP:
+//   ctx.lm   lightmapped opaque builder      ctx.cut  lightmapped alpha-tested builder (two sided)
+//   ctx.obj  probe-lit static builder        ctx.gnd  lightmapped ground (left out of downward bake views)
+//   ctx.at(x, y, z, yaw) / ctx.end()  place local geometry; ctx.col(...) adds a local box to the collision world
+const PROP = (() => {
+  const C = {
+    white: [0.92, 0.92, 0.9], grey: [0.62, 0.62, 0.6], dark: [0.25, 0.25, 0.25], black: [0.08, 0.08, 0.08],
+    red: [0.62, 0.13, 0.08], oxide: [0.45, 0.16, 0.09], blue: [0.13, 0.27, 0.55], navy: [0.1, 0.15, 0.3], green: [0.17, 0.33, 0.2],
+    teal: [0.12, 0.38, 0.4], orange: [0.95, 0.38, 0.07], yellow: [0.95, 0.72, 0.12], cream: [0.85, 0.8, 0.66], tan: [0.62, 0.5, 0.33],
+    brown: [0.4, 0.27, 0.16], olive: [0.35, 0.36, 0.2], sky: [0.4, 0.6, 0.8], teamB: [0.12, 0.3, 0.85], teamR: [0.85, 0.14, 0.1],
+  };
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dt3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  function axesFor(n) {
+    if (Math.abs(n[1]) > 0.9) return [[1, 0, 0], n[1] > 0 ? [0, 0, -1] : [0, 0, 1]];
+    const l = Math.hypot(n[2], n[0]) || 1;
+    return [[n[2] / l, 0, -n[0] / l], [0, 1, 0]];
+  }
+  // quad (or polygon) with automatic winding and texture axes from its normal
+  function qd(b, pts, n, opt) {
+    const c = crs(sub(pts[1], pts[0]), sub(pts[2], pts[0]));
+    if (dt3(c, n) < 0) pts = pts.slice().reverse();
+    const [U, V] = axesFor(n);
+    b.face(pts, n, U, V, opt);
+  }
+
+  // ------------------------------------------------ architecture
+  // wall along 'x' (spans x a0..a1, centred on z = c) or 'z' (spans z, centred on x = c); holes: [[a0, a1, y0, y1], ...]
+  function wall(ctx, axis, c, t, a0, a1, y0, y1, holes = [], o = {}) {
+    const b = o.b || ctx.lm; b.mat(o.mat || 'concreteWall', o.tint);
+    const P = axis === 'x' ? (a, y, s) => [a, y, c + s] : (a, y, s) => [c + s, y, a];
+    const acr = axis === 'x' ? [0, 0, 1] : [1, 0, 0], alo = axis === 'x' ? [1, 0, 0] : [0, 0, 1];
+    const neg = v => [-v[0], -v[1], -v[2]], h = t / 2;
+    let rects = [[a0, y0, a1, y1]];
+    for (const q of holes) rects = GEO.rectSub(rects, [q[0], q[2], q[1], q[3]]);
+    for (const [p0, q0, p1, q1] of rects) {
+      if (!o.noFront) qd(b, [P(p0, q0, h), P(p1, q0, h), P(p1, q1, h), P(p0, q1, h)], acr);
+      if (!o.noBack) qd(b, [P(p0, q0, -h), P(p1, q0, -h), P(p1, q1, -h), P(p0, q1, -h)], neg(acr));
+      if (!o.noCol) ctx.W.add(...P(p0, q0, -h), ...P(p1, q1, h), o.cmat || 'concrete', o.flags || W.BLOCK);
+    }
+    if (o.inner) { b.mat(o.inner.mat, o.inner.tint); }
+    for (const q of holes) {
+      const ha = Math.max(q[0], a0), hb = Math.min(q[1], a1), hy0 = Math.max(q[2], y0), hy1 = Math.min(q[3], y1);
+      if (ha > a0) qd(b, [P(ha, hy0, -h), P(ha, hy0, h), P(ha, hy1, h), P(ha, hy1, -h)], alo);
+      if (hb < a1) qd(b, [P(hb, hy0, -h), P(hb, hy0, h), P(hb, hy1, h), P(hb, hy1, -h)], neg(alo));
+      if (hy1 < y1) qd(b, [P(ha, hy1, -h), P(hb, hy1, -h), P(hb, hy1, h), P(ha, hy1, h)], [0, -1, 0]);
+      if (hy0 > y0) qd(b, [P(ha, hy0, -h), P(hb, hy0, -h), P(hb, hy0, h), P(ha, hy0, h)], [0, 1, 0]);
+    }
+    if (!o.noEnds) {
+      qd(b, [P(a0, y0, -h), P(a0, y0, h), P(a0, y1, h), P(a0, y1, -h)], neg(alo));
+      qd(b, [P(a1, y0, -h), P(a1, y0, h), P(a1, y1, h), P(a1, y1, -h)], alo);
+    }
+    if (!o.noTop) qd(b, [P(a0, y1, -h), P(a1, y1, -h), P(a1, y1, h), P(a0, y1, h)], [0, 1, 0]);
+    return rects;
+  }
+  // horizontal slab x0..x1, z0..z1, y0..y1 with rectangular holes [[x0, z0, x1, z1], ...]
+  function slab(ctx, x0, z0, x1, z1, y0, y1, holes = [], o = {}) {
+    const b = o.b || ctx.lm;
+    let rects = [[x0, z0, x1, z1]];
+    for (const q of holes) rects = GEO.rectSub(rects, q);
+    for (const [a, c, d, e] of rects) {
+      b.mat(o.top || o.mat || 'concrete', o.tint);
+      if (!o.noTop) qd(b, [[a, y1, c], [d, y1, c], [d, y1, e], [a, y1, e]], [0, 1, 0]);
+      b.mat(o.bot || o.mat || 'concrete', o.botTint || o.tint);
+      if (!o.noBot) qd(b, [[a, y0, c], [d, y0, c], [d, y0, e], [a, y0, e]], [0, -1, 0]);
+      if (!o.noCol) ctx.W.add(a, y0, c, d, y1, e, o.cmat || 'concrete', o.flags || W.BLOCK);
+    }
+    b.mat(o.edge || o.mat || 'concrete', o.tint);
+    if (!o.noEdge) {
+      qd(b, [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], [0, 0, -1]);
+      qd(b, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1]);
+      qd(b, [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0]);
+      qd(b, [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]], [1, 0, 0]);
+    }
+    for (const [hx0, hz0, hx1, hz1] of holes) {
+      qd(b, [[hx0, y0, hz0], [hx1, y0, hz0], [hx1, y1, hz0], [hx0, y1, hz0]], [0, 0, 1]);
+      qd(b, [[hx0, y0, hz1], [hx1, y0, hz1], [hx1, y1, hz1], [hx0, y1, hz1]], [0, 0, -1]);
+      qd(b, [[hx0, y0, hz0], [hx0, y0, hz1], [hx0, y1, hz1], [hx0, y1, hz0]], [1, 0, 0]);
+      qd(b, [[hx1, y0, hz0], [hx1, y0, hz1], [hx1, y1, hz1], [hx1, y1, hz0]], [-1, 0, 0]);
+    }
+    return rects;
+  }
+  // straight stair run from (x0, z0) at y0 to (x1, z1) at y1 along x or z, width w (centre line given)
+  function stairs(ctx, axis, a0, a1, c, w, y0, y1, o = {}) {
+    const rise = 0.2, nst = Math.max(1, Math.round((y1 - y0) / rise)), rh = (y1 - y0) / nst, run = (a1 - a0) / nst;
+    const P = axis === 'x' ? (a, y, s) => [a, y, c + s] : (a, y, s) => [c + s, y, a];
+    const hw = w / 2, dir = Math.sign(run);
+    const b = ctx.lm;
+    for (let i = 0; i < nst; i++) {
+      const sa = a0 + run * i, sb = sa + run, ty = y0 + rh * (i + 1);
+      // tread: steel checker plate; risers open (only the tread slab is drawn)
+      b.mat(o.mat || 'tread', o.tint || C.grey);
+      const lo = Math.min(sa, sb) - (dir > 0 ? 0.02 : 0), hi = Math.max(sa, sb) + (dir < 0 ? 0.02 : 0);
+      const p0 = P(lo, ty - 0.05, -hw), p1 = P(hi, ty, hw);
+      b.box(Math.min(p0[0], p1[0]), ty - 0.05, Math.min(p0[2], p1[2]), Math.max(p0[0], p1[0]), ty, Math.max(p0[2], p1[2]));
+      // collision: solid step down to the floor so nothing slips underneath
+      const q0 = P(Math.min(sa, sb), y0, -hw), q1 = P(Math.max(sa, sb), ty, hw);
+      ctx.W.add(Math.min(q0[0], q1[0]), y0 - 0.05, Math.min(q0[2], q1[2]), Math.max(q0[0], q1[0]), ty, Math.max(q0[2], q1[2]), 'metal', W.BLOCK, 'stair');
+    }
+    // stringers
+    const ob = ctx.obj; ob.mat('paint', o.str || C.dark);
+    for (const s of [-hw - 0.04, hw + 0.04]) {
+      const pa = P(a0, y0, s), pb = P(a1, y1, s);
+      ob.tube([[pa[0], pa[1] + 0.05, pa[2]], [pb[0], pb[1] + 0.05, pb[2]]], 0.06, 4);
+    }
+    // handrails
+    if (!o.noRail) {
+      ob.mat('galv', C.grey);
+      for (const s of (o.rails || [-hw - 0.04, hw + 0.04])) {
+        const pa = P(a0, y0 + 0.95, s), pb = P(a1, y1 + 0.95, s);
+        ob.tube([pa, pb], 0.022, 6);
+        for (let k = 0; k <= 3; k++) {
+          const t = k / 3, a = lerp(a0, a1, t), y = lerp(y0, y1, t);
+          const q = P(a, y, s); ob.tube([q, [q[0], q[1] + 0.95, q[2]]], 0.018, 5);
+        }
+        const r0 = P(a0, y0, s), r1 = P(a1, y1, s);
+        // thin clip so you cannot fall off the side
+        ctx.W.add(Math.min(r0[0], r1[0]) - 0.02, Math.min(r0[1], r1[1]), Math.min(r0[2], r1[2]) - 0.02, Math.max(r0[0], r1[0]) + 0.02, Math.max(r0[1], r1[1]) + 1.0, Math.max(r0[2], r1[2]) + 0.02, 'metal', W.CLIP);
+      }
+    }
+  }
+  // railing along a polyline at height y (posts + two rails); clip box for movement only
+  function railing(ctx, pts, y, h = 1.05, o = {}) {
+    const b = ctx.obj; b.mat('galv', o.tint || C.yellow);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], c = pts[i + 1];
+      const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      b.tube([[a[0], y + h, a[1]], [c[0], y + h, c[1]]], 0.025, 6);
+      b.tube([[a[0], y + h * 0.5, a[1]], [c[0], y + h * 0.5, c[1]]], 0.02, 5);
+      const np = Math.max(1, Math.round(len / 1.6));
+      for (let k = 0; k <= np; k++) {
+        if (k === np && i + 2 < pts.length) continue;
+        const x = lerp(a[0], c[0], k / np), z = lerp(a[1], c[1], k / np);
+        b.tube([[x, y, z], [x, y + h, z]], 0.022, 5);
+      }
+      b.mat('paint', C.yellow).box(Math.min(a[0], c[0]) - 0.01, y, Math.min(a[1], c[1]) - 0.01, Math.max(a[0], c[0]) + 0.01, y + 0.1, Math.max(a[1], c[1]) + 0.01);
+      b.mat('galv', o.tint || C.yellow);
+      ctx.W.add(Math.min(a[0], c[0]) - 0.03, y, Math.min(a[1], c[1]) - 0.03, Math.max(a[0], c[0]) + 0.03, y + h, Math.max(a[1], c[1]) + 0.03, 'metal', W.CLIP);
+    }
+  }
+  // steel grate walkway deck with edge beams
+  function catwalk(ctx, x0, z0, x1, z1, y, o = {}) {
+    const c = ctx.cut; c.mat('grate', o.tint || C.grey);
+    qd(c, [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], [0, 1, 0]);
+    ctx.W.add(x0, y - 0.06, z0, x1, y, z1, 'grate', W.SOLID | W.CLIP | W.THIN, 'catwalk');
+    const b = ctx.lm; b.mat('paint', o.beam || C.dark);
+    const along = (x1 - x0) > (z1 - z0);
+    if (along) { b.box(x0, y - 0.3, z0, x1, y - 0.02, z0 + 0.12); b.box(x0, y - 0.3, z1 - 0.12, x1, y - 0.02, z1); }
+    else { b.box(x0, y - 0.3, z0, x0 + 0.12, y - 0.02, z1); b.box(x1 - 0.12, y - 0.3, z0, x1, y - 0.02, z1); }
+    ctx.W.add(x0, y - 0.3, z0, x1, y - 0.06, z1, 'metal', W.SHOT | W.SIGHT | W.THIN);
+    // cross beams
+    const n = Math.max(1, Math.round((along ? x1 - x0 : z1 - z0) / 2));
+    for (let k = 0; k <= n; k++) {
+      if (along) { const x = lerp(x0 + 0.06, x1 - 0.06, k / n); b.box(x - 0.06, y - 0.28, z0, x + 0.06, y - 0.02, z1); }
+      else { const z = lerp(z0 + 0.06, z1 - 0.06, k / n); b.box(x0, y - 0.28, z - 0.06, x1, y - 0.02, z + 0.06); }
+    }
+  }
+  // I-beam column
+  function column(ctx, x, z, y0, y1, o = {}) {
+    const b = ctx.lm; b.mat('paint', o.tint || C.blue);
+    const f = 0.18, w = 0.012 * 10;
+    b.box(x - f, y0, z - f, x + f, y1, z - f + 0.04);
+    b.box(x - f, y0, z + f - 0.04, x + f, y1, z + f);
+    b.box(x - w / 2, y0, z - f + 0.04, x + w / 2, y1, z + f - 0.04);
+    b.mat('concrete', C.grey).box(x - 0.32, y0, z - 0.32, x + 0.32, y0 + 0.3, z + 0.32);
+    ctx.W.add(x - f, y0, z - f, x + f, y1, z + f, 'metal');
+    ctx.W.add(x - 0.32, y0, z - 0.32, x + 0.32, y0 + 0.3, z + 0.32, 'concrete');
+  }
+  // horizontal I-beam between two points (truss member) - visual
+  function beam(ctx, a, c, d = 0.3, w = 0.18, tint = C.dark) {
+    const b = ctx.obj; b.mat('paint', tint);
+    const dx = c[0] - a[0], dy = c[1] - a[1], dz = c[2] - a[2], len = Math.hypot(dx, dy, dz);
+    const yaw = Math.atan2(-dx, -dz), pitch = Math.asin(dy / len);
+    b.pushT(a[0], a[1], a[2], yaw, pitch, 0);
+    b.box(-w / 2, -d / 2, -len, w / 2, -d / 2 + 0.03, 0); b.box(-w / 2, d / 2 - 0.03, -len, w / 2, d / 2, 0); b.box(-0.012, -d / 2, -len, 0.012, d / 2, 0);
+    b.pop();
+  }
+
+  // ------------------------------------------------ industrial props
+  function container(ctx, x, y, z, yaw, o = {}) {
+    const L = 6.06, Wd = 2.44, H = 2.59, hl = L / 2, hw = Wd / 2;
+    const tint = o.tint || C.red, b = ctx.lm;
+    ctx.at(x, y, z, yaw);
+    const open = o.open, inset = 0.035;
+    b.mat('container', tint);
+    // long sides
+    b.uv(o.u || 0, 0);
+    qd(b, [[-hl + 0.12, 0.15, hw - inset], [hl - 0.12, 0.15, hw - inset], [hl - 0.12, H - 0.15, hw - inset], [-hl + 0.12, H - 0.15, hw - inset]], [0, 0, 1]);
+    qd(b, [[-hl + 0.12, 0.15, -hw + inset], [hl - 0.12, 0.15, -hw + inset], [hl - 0.12, H - 0.15, -hw + inset], [-hl + 0.12, H - 0.15, -hw + inset]], [0, 0, -1]);
+    // closed end (+x) and door end (-x)
+    qd(b, [[hl - inset, 0.15, -hw + 0.12], [hl - inset, 0.15, hw - 0.12], [hl - inset, H - 0.15, hw - 0.12], [hl - inset, H - 0.15, -hw + 0.12]], [1, 0, 0]);
+    if (!open) qd(b, [[-hl + inset, 0.15, -hw + 0.12], [-hl + inset, 0.15, hw - 0.12], [-hl + inset, H - 0.15, hw - 0.12], [-hl + inset, H - 0.15, -hw + 0.12]], [-1, 0, 0]);
+    b.uv();
+    // roof plate and frame rails
+    b.mat('plate', tint);
+    if (!o.noRoof) qd(b, [[-hl, H - 0.02, -hw], [hl, H - 0.02, -hw], [hl, H - 0.02, hw], [-hl, H - 0.02, hw]], [0, 1, 0]);
+    b.mat('paint', tint);
+    for (const s of [-1, 1]) {
+      b.box(-hl, 0, s * hw - (s > 0 ? 0.16 : 0), hl, 0.16, s * hw + (s < 0 ? 0.16 : 0), 0);
+      b.box(-hl, H - 0.16, s * hw - (s > 0 ? 0.13 : 0), hl, H - 0.02, s * hw + (s < 0 ? 0.13 : 0), 0);
+      for (const e of [-1, 1]) b.box(e * hl - (e > 0 ? 0.16 : 0), 0, s * hw - (s > 0 ? 0.16 : 0), e * hl + (e < 0 ? 0.16 : 0), H, s * hw + (s < 0 ? 0.16 : 0));
+    }
+    for (const e of [-1, 1]) { b.box(e * hl - (e > 0 ? 0.14 : 0), 0, -hw, e * hl + (e < 0 ? 0.14 : 0), 0.22, hw); b.box(e * hl - (e > 0 ? 0.14 : 0), H - 0.24, -hw, e * hl + (e < 0 ? 0.14 : 0), H, hw); }
+    const ob = ctx.obj;
+    if (!open) {
+      // door hardware: four locking bars and handles
+      ob.mat('galv', [0.7, 0.7, 0.7]);
+      for (const zz of [-0.85, -0.3, 0.3, 0.85]) {
+        ob.tube([[-hl - 0.03, 0.3, zz], [-hl - 0.03, H - 0.3, zz]], 0.022, 5);
+        ob.box(-hl - 0.07, 1.0, zz - 0.02, -hl, 1.06, zz + 0.2);
+      }
+      ob.mat('paint', [0.35, 0.35, 0.35]).box(-hl - 0.01, 0.2, -0.012, -hl + 0.02, H - 0.2, 0.012);
+      // code plate
+      ctx.lm.mat('signCode'); qd(ctx.lm, [[-hl - 0.004, 1.65, 0.38], [-hl - 0.004, 1.65, 1.0], [-hl - 0.004, 2.27, 1.0], [-hl - 0.004, 2.27, 0.38]], [-1, 0, 0]);
+    } else {
+      // open container: inner walls and floor, door leaves swung open
+      b.mat('container', [tint[0] * 0.8, tint[1] * 0.8, tint[2] * 0.8]);
+      qd(b, [[-hl, 0.16, hw - inset - 0.02], [hl - 0.05, 0.16, hw - inset - 0.02], [hl - 0.05, H - 0.16, hw - inset - 0.02], [-hl, H - 0.16, hw - inset - 0.02]], [0, 0, -1]);
+      qd(b, [[-hl, 0.16, -hw + inset + 0.02], [hl - 0.05, 0.16, -hw + inset + 0.02], [hl - 0.05, H - 0.16, -hw + inset + 0.02], [-hl, H - 0.16, -hw + inset + 0.02]], [0, 0, 1]);
+      qd(b, [[hl - inset - 0.02, 0.16, -hw], [hl - inset - 0.02, 0.16, hw], [hl - inset - 0.02, H - 0.16, hw], [hl - inset - 0.02, H - 0.16, -hw]], [-1, 0, 0]);
+      b.mat('plywood', [0.8, 0.75, 0.7]); qd(b, [[-hl, 0.16, -hw], [hl, 0.16, -hw], [hl, 0.16, hw], [-hl, 0.16, hw]], [0, 1, 0]);
+      b.mat('plate', tint); qd(b, [[-hl, H - 0.18, -hw], [hl, H - 0.18, -hw], [hl, H - 0.18, hw], [-hl, H - 0.18, hw]], [0, -1, 0]);
+      b.mat('container', tint);
+      for (const s of [-1, 1]) {
+        b.pushT(-hl, 0, s * hw, s * (o.doorAng || 1.95), 0, 0);
+        b.box(-0.06, 0.15, s > 0 ? -1.2 : 0, 0.0, H - 0.15, s > 0 ? 0 : 1.2);
+        b.pop();
+      }
+    }
+    // collision
+    if (!open) ctx.col(-hl, 0, -hw, hl, H, hw, 'metal', W.BLOCK, 'container');
+    else {
+      ctx.col(-hl, 0, -hw, hl, 0.16, hw, 'metal');
+      ctx.col(-hl, H - 0.18, -hw, hl, H, hw, 'metal');
+      ctx.col(-hl, 0, hw - 0.08, hl, H, hw, 'metal');
+      ctx.col(-hl, 0, -hw, hl, H, -hw + 0.08, 'metal');
+      ctx.col(hl - 0.08, 0, -hw, hl, H, hw, 'metal');
+      for (const s of [-1, 1]) {
+        const D = o.doorAng || 1.95, dx = -1.2 * Math.sin(D), dz = -1.2 * s * Math.cos(D);
+        ctx.col(Math.min(-hl, -hl + dx) - 0.04, 0, Math.min(s * hw, s * hw + dz) - 0.04, Math.max(-hl, -hl + dx) + 0.04, H, Math.max(s * hw, s * hw + dz) + 0.04, 'metal', W.BLOCK | W.THIN);
+      }
+    }
+    ctx.end();
+  }
+  function crate(ctx, x, y, z, yaw, w = 1.2, h = 1.0, d = 1.0, o = {}) {
+    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    b.mat(o.ply ? 'plywood' : 'wood', o.tint || [1, 1, 1]);
+    b.box(-w / 2 + 0.03, 0.02, -d / 2 + 0.03, w / 2 - 0.03, h - 0.03, d / 2 - 0.03);
+    // frame boards
+    b.mat('wood', o.frame || [0.85, 0.8, 0.75]);
+    const t = 0.05, f = 0.09;
+    for (const s of [-1, 1]) {
+      b.box(-w / 2, 0, s * d / 2 - (s > 0 ? t : 0), w / 2, f, s * d / 2 + (s < 0 ? t : 0));
+      b.box(-w / 2, h - f, s * d / 2 - (s > 0 ? t : 0), w / 2, h, s * d / 2 + (s < 0 ? t : 0));
+      b.box(s * w / 2 - (s > 0 ? t : 0), 0, -d / 2, s * w / 2 + (s < 0 ? t : 0), f, d / 2);
+      b.box(s * w / 2 - (s > 0 ? t : 0), h - f, -d / 2, s * w / 2 + (s < 0 ? t : 0), h, d / 2);
+      for (const e of [-1, 1]) b.box(e * w / 2 - (e > 0 ? f : 0), 0, s * d / 2 - (s > 0 ? t : 0), e * w / 2 + (e < 0 ? f : 0), h, s * d / 2 + (s < 0 ? t : 0));
+    }
+    ctx.col(-w / 2, 0, -d / 2, w / 2, h, d / 2, 'wood', W.BLOCK, 'crate');
+    ctx.end();
+  }
+  function pallet(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('wood', o.tint || [0.9, 0.82, 0.7]);
+    for (let i = 0; i < 7; i++) { const zz = -0.5 + 0.08 + i * (0.84 / 6); b.box(-0.6, 0.1, zz - 0.045, 0.6, 0.13, zz + 0.045); }
+    for (const zz of [-0.45, 0, 0.45]) b.box(-0.6, 0.0, zz - 0.05, 0.6, 0.1, zz + 0.05);
+    ctx.end();
+  }
+  function palletStack(ctx, x, y, z, yaw, n) {
+    for (let i = 0; i < n; i++) pallet(ctx, x + Math.sin(i * 7.3) * 0.04, y + i * 0.135, z + Math.cos(i * 5.1) * 0.04, yaw + Math.sin(i * 3.1) * 0.05);
+    ctx.at(x, y, z, yaw); ctx.col(-0.6, 0, -0.5, 0.6, n * 0.135, 0.5, 'wood', W.BLOCK); ctx.end();
+  }
+  // bulk salt bag (soft box with lifting loops)
+  function bigBag(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    const s = 0.47, h = o.h || 1.05;
+    b.mat('bag', o.tint || [0.95, 0.95, 0.92]);
+    // bulged sides as lathe-like quad strips: 4 sides x 3 rows
+    const R = (u, v) => { const bul = Math.sin(v * PI) * 0.06 * (1 - Math.abs(u) * 0.6); return s + bul; };
+    for (let side = 0; side < 4; side++) {
+      const yawS = side * PI / 2;
+      const rings = [];
+      for (let r = 0; r <= 4; r++) {
+        const v = r / 4, yy = v * h, ring = [];
+        for (let c = 0; c <= 4; c++) {
+          const u = c / 2 - 1, rr = R(u, v), lx = u * s, lz = rr;
+          const cs = Math.cos(yawS), sn = Math.sin(yawS);
+          const px = cs * lx + sn * lz, pz = -sn * lx + cs * lz;
+          const nx = sn, nz = cs;
+          ring.push({ p: [px, yy, pz], n: [nx * 0.9 + px * 0.2, Math.cos(v * PI) * 0.25, nz * 0.9 + pz * 0.2], t: [cs, 0, -sn], u: u * s + side, v: yy, s: 0, l: 0, ao: 0.75 + 0.25 * Math.min(1, v * 3) });
+        }
+        rings.push(ring);
+      }
+      b.grid(rings, false);
+    }
+    b.box(-s, h - 0.02, -s, s, h, s, 0b110111);
+    b.mat('webbing', [0.85, 0.85, 0.8]);
+    for (const [lx, lz] of [[-s * 0.8, -s * 0.8], [s * 0.8, -s * 0.8], [-s * 0.8, s * 0.8], [s * 0.8, s * 0.8]]) {
+      const a = Math.atan2(lz, lx);
+      b.tube([[lx, h, lz], [lx + Math.cos(a) * 0.04, h + 0.18, lz + Math.sin(a) * 0.04], [lx + Math.cos(a + 1.2) * 0.12, h + 0.2, lz + Math.sin(a + 1.2) * 0.12], [lx + Math.cos(a + 2) * 0.1, h, lz + Math.sin(a + 2) * 0.1]], 0.02, 4);
+    }
+    ctx.col(-s - 0.04, 0, -s - 0.04, s + 0.04, h, s + 0.04, 'salt', W.BLOCK, 'bag');
+    ctx.end();
+  }
+  function barrel(ctx, x, y, z, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, o.yaw || 0);
+    const r = 0.29, h = 0.88;
+    b.mat('paint', o.tint || C.blue);
+    const prof = [[r - 0.01, 0], [r, 0.03], [r, 0.28], [r + 0.012, 0.29], [r + 0.012, 0.31], [r, 0.32], [r, 0.56], [r + 0.012, 0.57], [r + 0.012, 0.59], [r, 0.6], [r, h - 0.03], [r - 0.012, h]];
+    b.lathe(prof, 14);
+    b.mat('rust', [0.8, 0.8, 0.8]);
+    b.disc(h - 0.015, r - 0.012, 14, 1);
+    b.mat('galv').pushT(0.12, h - 0.01, 0.08).can(0.03, 0, 0.012, 6).pop();
+    ctx.col(-r, 0, -r, r, h, r, 'metal', W.BLOCK, 'barrel');
+    ctx.end();
+  }
+  function jersey(ctx, x, y, z, yaw, len = 3, o = {}) {
+    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    b.mat('concrete', o.tint || [0.95, 0.93, 0.88]);
+    const prof = [[-0.3, 0], [0.3, 0], [0.3, 0.08], [0.17, 0.33], [0.1, 0.85], [-0.1, 0.85], [-0.17, 0.33], [-0.3, 0.08]];
+    // profile is in (z, y); extrude along x
+    b.prism(prof, -len / 2, len / 2);
+    ctx.col(-len / 2, 0, -0.26, len / 2, 0.85, 0.26, 'concrete', W.BLOCK, 'barrier');
+    ctx.end();
+  }
+  function sandbags(ctx, x, y, z, yaw, len = 2.4, rows = 3) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('sandbag', [1, 1, 1]);
+    const bw = 0.55, bh = 0.16, n = Math.max(1, Math.round(len / bw));
+    for (let r = 0; r < rows; r++) for (let i = 0; i < n - (r & 1); i++) {
+      const xx = -len / 2 + bw / 2 + i * (len - bw) / Math.max(1, n - 1) + (r & 1) * bw / 2;
+      b.push(M4.trs(new Float32Array(16), xx, r * bh * 0.92, Math.sin(i * 3.7 + r) * 0.02, Math.sin(i * 1.3 + r * 2) * 0.08, 0, 0, 1, 1, 0.55));
+      b.lathe([[0.001, 0], [0.24, 0.015], [0.27, 0.07], [0.24, bh - 0.02], [0.001, bh]], 8, { a0: 0 });
+      b.pop();
+    }
+    ctx.col(-len / 2, 0, -0.3, len / 2, rows * bh * 0.92 + 0.04, 0.3, 'sand', W.BLOCK, 'sandbags');
+    ctx.end();
+  }
+  function dumpster(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    b.mat('paint', o.tint || C.green);
+    b.prism([[-0.9, 0.15], [0.9, 0.15], [1.0, 1.25], [-1.0, 1.25]].map(([zz, yy]) => [zz, yy]), -0.9, 0.9);
+    b.mat('rubber').box(-0.95, 1.2, -1.02, 0.95, 1.28, 1.02);
+    const ob = ctx.obj; ob.mat('rubber');
+    for (const [xx, zz] of [[-0.75, -0.7], [0.75, -0.7], [-0.75, 0.7], [0.75, 0.7]]) ob.pushT(xx, 0.08, zz, 0, 0, PI / 2).can(0.08, -0.04, 0.04, 8).pop();
+    ctx.col(-0.92, 0, -1.0, 0.92, 1.28, 1.0, 'metal', W.BLOCK, 'dumpster');
+    ctx.end();
+  }
+  function cabinet(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    const w = o.w || 0.9, h = o.h || 1.9, d = o.d || 0.45;
+    b.mat('paint', o.tint || [0.55, 0.6, 0.55]);
+    b.box(-w / 2, 0, -d / 2, w / 2, h, d / 2);
+    const ob = ctx.obj; ob.mat('galv');
+    ob.box(-w / 2 + 0.04, 0.05, -d / 2 - 0.01, -0.01, h - 0.05, -d / 2);
+    ob.box(0.01, 0.05, -d / 2 - 0.01, w / 2 - 0.04, h - 0.05, -d / 2);
+    ob.mat('rubber').box(-0.06, h * 0.5, -d / 2 - 0.04, -0.03, h * 0.5 + 0.15, -d / 2);
+    if (o.sign) { ctx.lm.mat('signHazard'); qd(ctx.lm, [[-0.2, h * 0.72, -d / 2 - 0.012], [0.2, h * 0.72, -d / 2 - 0.012], [0.2, h * 0.72 + 0.4, -d / 2 - 0.012], [-0.2, h * 0.72 + 0.4, -d / 2 - 0.012]], [0, 0, -1]); }
+    ctx.col(-w / 2, 0, -d / 2, w / 2, h, d / 2, 'metal', W.BLOCK, 'cabinet');
+    ctx.end();
+  }
+  function acUnit(ctx, x, y, z, yaw) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('paint', [0.8, 0.8, 0.76]).box(-0.5, 0, -0.35, 0.5, 0.75, 0.35);
+    b.mat('grate', [0.4, 0.4, 0.4]).pushT(0.1, 0.38, -0.351).can(0.26, 0, 0.004, 14).pop();
+    b.mat('rust', [0.7, 0.7, 0.7]).box(-0.52, 0, -0.37, 0.52, 0.05, 0.37);
+    ctx.col(-0.5, 0, -0.35, 0.5, 0.75, 0.35, 'metal');
+    ctx.end();
+  }
+  function tires(ctx, x, y, z, n = 4) {
+    const b = ctx.obj; ctx.at(x, y, z, 0);
+    b.mat('rubber');
+    for (let i = 0; i < n; i++) {
+      b.pushT(Math.sin(i * 2.1) * 0.05, i * 0.24, Math.cos(i * 1.7) * 0.05, i * 0.7);
+      b.lathe([[0.25, 0], [0.38, 0.01], [0.42, 0.12], [0.38, 0.23], [0.25, 0.24], [0.24, 0.12], [0.25, 0]], 14);
+      b.pop();
+    }
+    ctx.col(-0.42, 0, -0.42, 0.42, n * 0.24, 0.42, 'rubber');
+    ctx.end();
+  }
+  function cableReel(ctx, x, y, z, yaw) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.pushT(0, 0.7, 0, 0, 0, PI / 2);
+    b.mat('plywood', [0.85, 0.75, 0.6]);
+    b.can(0.7, -0.5, -0.44, 16); b.can(0.7, 0.44, 0.5, 16);
+    b.mat('rubber', [0.4, 0.4, 0.42]).cyl(0.5, -0.44, 0.44, 14);
+    b.pop();
+    ctx.col(-0.5, 0, -0.7, 0.5, 1.4, 0.7, 'wood');
+    ctx.end();
+  }
+  function gasBottles(ctx, x, y, z, yaw) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('paint', C.dark).box(-0.6, 0, -0.25, 0.6, 0.05, 0.25);
+    b.mat('galv').tube([[-0.6, 1.2, 0.25], [0.6, 1.2, 0.25]], 0.02, 5);
+    const cols = [C.orange, C.dark, C.green, C.orange];
+    for (let i = 0; i < 4; i++) {
+      b.mat('paint', cols[i]).pushT(-0.45 + i * 0.3, 0.05, 0);
+      b.lathe([[0.12, 0], [0.12, 1.15], [0.07, 1.3], [0.03, 1.34], [0.001, 1.35]], 10);
+      b.pop();
+    }
+    ctx.col(-0.6, 0, -0.25, 0.6, 1.35, 0.25, 'metal');
+    ctx.end();
+  }
+  function lockers(ctx, x, y, z, yaw, n = 4) {
+    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    const w = 0.4 * n;
+    b.mat('paint', [0.45, 0.5, 0.55]).box(-w / 2, 0, -0.25, w / 2, 1.85, 0.25);
+    const ob = ctx.obj; ob.mat('paint', [0.38, 0.43, 0.48]);
+    for (let i = 0; i < n; i++) {
+      const xx = -w / 2 + 0.2 + i * 0.4;
+      ob.box(xx - 0.18, 0.08, -0.262, xx + 0.18, 1.8, -0.25);
+      ob.mat('rubber').box(xx + 0.1, 0.9, -0.28, xx + 0.13, 1.0, -0.262).mat('paint', [0.38, 0.43, 0.48]);
+      ob.mat('grate', [0.3, 0.3, 0.3]).box(xx - 0.1, 1.55, -0.265, xx + 0.1, 1.7, -0.262).mat('paint', [0.38, 0.43, 0.48]);
+    }
+    ctx.col(-w / 2, 0, -0.25, w / 2, 1.85, 0.25, 'metal');
+    ctx.end();
+  }
+  function bench(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    const w = o.w || 2.0;
+    b.mat('wood', [0.8, 0.7, 0.6]).box(-w / 2, 0.86, -0.4, w / 2, 0.92, 0.4);
+    b.mat('paint', C.dark);
+    for (const [xx, zz] of [[-w / 2 + 0.06, -0.34], [w / 2 - 0.06, -0.34], [-w / 2 + 0.06, 0.34], [w / 2 - 0.06, 0.34]]) b.box(xx - 0.03, 0, zz - 0.03, xx + 0.03, 0.86, zz + 0.03);
+    b.box(-w / 2, 0.25, -0.38, w / 2, 0.28, 0.38);
+    if (o.vice) { b.mat('paint', C.blue).box(w / 2 - 0.35, 0.92, -0.3, w / 2 - 0.15, 1.05, -0.15); }
+    if (o.tools) {
+      b.mat('paint', C.red).box(-w / 2 + 0.2, 0.92, -0.2, -w / 2 + 0.75, 1.16, 0.1);
+      b.mat('galv').box(-0.2, 0.92, 0.0, 0.25, 0.95, 0.3);
+    }
+    ctx.col(-w / 2, 0, -0.4, w / 2, 0.92, 0.4, 'wood', W.BLOCK, 'bench');
+    ctx.end();
+  }
+  function desk(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('plywood', [0.75, 0.7, 0.65]).box(-0.8, 0.72, -0.4, 0.8, 0.76, 0.4);
+    b.mat('paint', [0.4, 0.42, 0.45]);
+    b.box(-0.78, 0, -0.38, -0.72, 0.72, 0.38); b.box(0.72, 0, -0.38, 0.78, 0.72, 0.38); b.box(-0.72, 0.4, 0.3, 0.72, 0.72, 0.34);
+    if (o.monitor !== false) {
+      b.mat('polymer').box(-0.25, 0.76, -0.05, 0.25, 1.1, 0.0);
+      b.em = 60; b.mat('lamp', [0.35, 0.65, 0.55]).box(-0.22, 0.79, -0.06, 0.22, 1.07, -0.05); b.em = 0;
+      b.mat('polymer').box(-0.04, 0.76, 0.0, 0.04, 0.85, 0.1);
+      b.mat('polymer').box(-0.25, 0.76, -0.3, 0.2, 0.78, -0.15);
+    }
+    ctx.col(-0.8, 0, -0.4, 0.8, 0.76, 0.4, 'wood', W.BLOCK, 'desk');
+    ctx.end();
+  }
+  function chair(ctx, x, y, z, yaw) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('fabric', [0.25, 0.25, 0.28]).box(-0.24, 0.45, -0.22, 0.24, 0.52, 0.22).box(-0.22, 0.52, 0.18, 0.22, 0.95, 0.24);
+    b.mat('polymer').can(0.025, 0.08, 0.45, 6);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; b.tube([[0, 0.08, 0], [Math.cos(a) * 0.28, 0.04, Math.sin(a) * 0.28]], 0.018, 4); }
+    ctx.end();
+  }
+  // control console: slanted desk with lit buttons and screens
+  function console_(ctx, x, y, z, yaw, w = 2.4) {
+    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    b.mat('paint', [0.55, 0.57, 0.52]);
+    b.prism([[-0.4, 0], [0.4, 0], [0.4, 0.8], [0.05, 1.05], [-0.4, 0.95]], -w / 2, w / 2);
+    const ob = ctx.obj;
+    for (let i = 0; i < 10; i++) {
+      const xx = -w / 2 + 0.2 + i * (w - 0.4) / 9;
+      ob.em = 90 + (i * 37 % 60); ob.mat('lamp', [[0.9, 0.2, 0.1], [0.2, 0.9, 0.3], [0.95, 0.7, 0.1]][i % 3]);
+      ob.pushT(xx, 0.93, -0.05, 0, -0.62, 0).can(0.025, 0, 0.015, 6).pop();
+    }
+    ob.em = 45; ob.mat('lamp', [0.3, 0.55, 0.6]);
+    for (const xx of [-w / 4, w / 4]) ob.pushT(xx, 1.0, 0.15, 0, -0.35).box(-0.3, 0.0, -0.01, 0.3, 0.32, 0.0).pop();
+    ob.em = 0;
+    ctx.col(-w / 2, 0, -0.4, w / 2, 1.0, 0.4, 'metal', W.BLOCK, 'console');
+    ctx.end();
+  }
+  // ceiling fluorescent fixture; registers a baked lamp in the room
+  function fluoro(ctx, x, y, z, yaw, room, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('paint', [0.75, 0.75, 0.72]).box(-0.65, -0.08, -0.12, 0.65, 0, 0.12);
+    b.em = o.off ? 0 : 160; b.mat('lamp', [1, 0.97, 0.9]);
+    for (const zz of [-0.05, 0.05]) b.pushT(0, -0.1, zz, 0, 0, PI / 2).cyl(0.018, -0.6, 0.6, 6).pop();
+    b.em = 0;
+    if (o.hang) { b.mat('galv'); b.tube([[-0.5, 0, 0], [-0.5, o.hang, 0]], 0.006, 3); b.tube([[0.5, 0, 0], [0.5, o.hang, 0]], 0.006, 3); }
+    ctx.end();
+    if (!o.off) ctx.lamp(x, y - 0.15, z, o.c || [3.2, 3.05, 2.8], o.r || 9, room);
+  }
+  function bulkhead(ctx, x, y, z, yaw, room, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('paint', [0.3, 0.3, 0.3]).box(-0.14, -0.1, -0.1, 0.14, 0.1, 0);
+    b.em = 140; b.mat('lamp', o.tint || [1, 0.85, 0.6]).pushT(0, 0, -0.1, 0, PI / 2).lathe([[0.1, 0], [0.11, 0.03], [0.06, 0.07], [0.001, 0.075]], 10).pop(); b.em = 0;
+    ctx.end();
+    ctx.lamp(x - Math.sin(yaw) * 0.3, y - 0.1, z - Math.cos(yaw) * 0.3, o.c || [2.2, 1.7, 1.1], o.r || 6, room);
+  }
+  function lampPost(ctx, x, z, h = 7, yaw = 0) {
+    const b = ctx.obj; ctx.at(x, 0, z, yaw);
+    b.mat('galv', [0.75, 0.75, 0.72]);
+    b.lathe([[0.11, 0], [0.09, h * 0.5], [0.06, h]], 8);
+    b.tube([[0, h - 0.1, 0], [0, h + 0.15, -0.5], [0, h + 0.1, -1.2]], 0.05, 6);
+    b.mat('paint', [0.3, 0.3, 0.3]).pushT(0, h + 0.05, -1.35).box(-0.18, -0.06, -0.3, 0.18, 0.08, 0.15).pop();
+    b.em = 20; b.mat('lamp', [1, 0.8, 0.5]).pushT(0, h - 0.015, -1.35).box(-0.15, -0.012, -0.25, 0.15, 0.0, 0.12).pop(); b.em = 0;
+    b.mat('concrete').box(-0.3, 0, -0.3, 0.3, 0.35, 0.3);
+    ctx.col(-0.3, 0, -0.3, 0.3, 0.35, 0.3, 'concrete');
+    ctx.col(-0.1, 0, -0.1, 0.1, h, 0.1, 'metal');
+    ctx.end();
+  }
+  function bollard(ctx, x, z, o = {}) {
+    const b = ctx.obj; ctx.at(x, o.y || 0, z, 0);
+    b.mat('paint', o.tint || C.yellow).lathe([[0.1, 0], [0.1, 0.9], [0.08, 1.0], [0.001, 1.02]], 10);
+    b.mat('paint', C.black).pushT(0, 0.7, 0).cyl(0.102, 0, 0.08, 10).pop();
+    ctx.col(-0.1, 0, -0.1, 0.1, 1.0, 0.1, 'metal');
+    ctx.end();
+  }
+  // chain-link fence between two points with posts and barbed wire on top
+  function fence(ctx, a, c, h = 2.6, o = {}) {
+    const cb = ctx.cut; cb.mat('chain', [0.85, 0.85, 0.85]);
+    const dx = c[0] - a[0], dz = c[1] - a[1], len = Math.hypot(dx, dz);
+    const n = [dz / len, 0, -dx / len];
+    qd(cb, [[a[0], 0.05, a[1]], [c[0], 0.05, c[1]], [c[0], h, c[1]], [a[0], h, a[1]]], n);
+    const ob = ctx.obj; ob.mat('galv', [0.7, 0.7, 0.7]);
+    const np = Math.max(1, Math.round(len / 3));
+    for (let k = 0; k <= np; k++) { const x = lerp(a[0], c[0], k / np), z = lerp(a[1], c[1], k / np); ob.tube([[x, 0, z], [x, h + 0.35, z]], 0.035, 6); }
+    ob.tube([[a[0], h, a[1]], [c[0], h, c[1]]], 0.025, 5);
+    if (o.wire !== false) {
+      ob.mat('galv', [0.55, 0.55, 0.55]);
+      for (const yy of [h + 0.12, h + 0.24, h + 0.34]) ob.tube([[a[0], yy, a[1]], [c[0], yy, c[1]]], 0.006, 3);
+      // coil
+      const coil = [];
+      const steps = Math.round(len * 8);
+      for (let k = 0; k <= steps; k++) { const t = k / steps, ang = t * len * 9; coil.push([lerp(a[0], c[0], t) + n[0] * Math.cos(ang) * 0.18, h + 0.25 + Math.sin(ang) * 0.18, lerp(a[1], c[1], t) + n[2] * Math.cos(ang) * 0.18]); }
+      ob.tube(coil, 0.005, 3);
+    }
+    ctx.W.add(Math.min(a[0], c[0]) - 0.05, 0, Math.min(a[1], c[1]) - 0.05, Math.max(a[0], c[0]) + 0.05, h + 0.4, Math.max(a[1], c[1]) + 0.05, 'grate', W.SOLID | W.SHOT | W.THIN, 'fence');
+  }
+  function sign(ctx, x, y, z, yaw, name, w, h, o = {}) {
+    const b = o.b || ctx.lm; ctx.at(x, y, z, yaw);
+    b.mat(name);
+    qd(b, [[-w / 2, 0, -0.012], [w / 2, 0, -0.012], [w / 2, h, -0.012], [-w / 2, h, -0.012]], [0, 0, -1]);
+    b.mat('paint', [0.4, 0.4, 0.4]); b.box(-w / 2, 0, -0.01, w / 2, h, 0, 0b010000 /* front face skipped */);
+    ctx.end();
+  }
+  // pipe run (visual) with clamps; collision optional
+  function pipe(ctx, pts, r, o = {}) {
+    const b = ctx.obj; b.mat(o.mat || 'paint', o.tint || C.grey);
+    b.tube(pts, r, o.seg || 10);
+    b.mat('galv', [0.6, 0.6, 0.6]);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], c = pts[i + 1], len = V3.dist(a, c);
+      const nf = Math.floor(len / 3);
+      for (let k = 1; k <= nf; k++) {
+        const t = k / (nf + 1), p = [lerp(a[0], c[0], t), lerp(a[1], c[1], t), lerp(a[2], c[2], t)];
+        const d = V3.norm([0, 0, 0], sub(c, a));
+        b.tube([[p[0] - d[0] * 0.04, p[1] - d[1] * 0.04, p[2] - d[2] * 0.04], [p[0] + d[0] * 0.04, p[1] + d[1] * 0.04, p[2] + d[2] * 0.04]], r * 1.15, o.seg || 10);
+      }
+      if (o.col) {
+        const lo = [Math.min(a[0], c[0]) - r, Math.min(a[1], c[1]) - r, Math.min(a[2], c[2]) - r], hi = [Math.max(a[0], c[0]) + r, Math.max(a[1], c[1]) + r, Math.max(a[2], c[2]) + r];
+        ctx.W.add(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], 'metal', W.BLOCK, 'pipe');
+      }
+    }
+  }
+  // pipe rack along x with T stands
+  function pipeRack(ctx, x0, x1, z, h = 1.1) {
+    const n = Math.max(1, Math.round((x1 - x0) / 3.5));
+    const b = ctx.obj;
+    for (let k = 0; k <= n; k++) {
+      const x = lerp(x0, x1, k / n);
+      b.mat('paint', C.dark);
+      b.box(x - 0.06, 0, z - 0.06, x + 0.06, h, z + 0.06);
+      b.box(x - 0.08, h - 0.08, z - 0.7, x + 0.08, h, z + 0.7);
+      b.mat('concrete').box(x - 0.25, 0, z - 0.25, x + 0.25, 0.12, z + 0.25);
+      ctx.W.add(x - 0.08, 0, z - 0.06, x + 0.08, h, z + 0.06, 'metal');
+    }
+    pipe(ctx, [[x0, h + 0.18, z - 0.4], [x1, h + 0.18, z - 0.4]], 0.18, { tint: [0.55, 0.62, 0.66] });
+    pipe(ctx, [[x0, h + 0.13, z + 0.05], [x1, h + 0.13, z + 0.05]], 0.13, { tint: C.oxide });
+    pipe(ctx, [[x0, h + 0.09, z + 0.45], [x1, h + 0.09, z + 0.45]], 0.09, { tint: [0.75, 0.75, 0.7] });
+    ctx.W.add(x0, h - 0.08, z - 0.6, x1, h + 0.36, z + 0.6, 'metal', W.BLOCK, 'pipes');
+  }
+  function conveyor(ctx, x0, x1, z, h = 1.0, o = {}) {
+    const b = ctx.lm, ob = ctx.obj;
+    const hw = 0.5;
+    b.mat('paint', o.tint || C.yellow);
+    b.box(x0, h - 0.25, z - hw - 0.08, x1, h + 0.05, z - hw);
+    b.box(x0, h - 0.25, z + hw, x1, h + 0.05, z + hw + 0.08);
+    b.mat('rubber', [0.5, 0.5, 0.5]); qd(b, [[x0, h - 0.02, z - hw], [x1, h - 0.02, z - hw], [x1, h - 0.02, z + hw], [x0, h - 0.02, z + hw]], [0, 1, 0]);
+    b.mat('rubber', [0.4, 0.4, 0.4]); qd(b, [[x0, h - 0.2, z - hw], [x1, h - 0.2, z - hw], [x1, h - 0.2, z + hw], [x0, h - 0.2, z + hw]], [0, -1, 0]);
+    // spilled salt on the belt
+    b.mat('salt', [1, 1, 1]);
+    const r = RNG(Math.round(x0 * 31 + z * 7));
+    for (let x = x0 + 0.4; x < x1 - 0.4; x += r.r(0.5, 1.4)) b.box(x - 0.15, h - 0.02, z - 0.3 + r.r(0, 0.2), x + r.r(0.1, 0.3), h + r.r(0.03, 0.08), z + 0.3 - r.r(0, 0.2));
+    ob.mat('paint', o.tint || C.yellow);
+    const n = Math.max(1, Math.round((x1 - x0) / 2.2));
+    for (let k = 0; k <= n; k++) {
+      const x = lerp(x0 + 0.1, x1 - 0.1, k / n);
+      for (const s of [-1, 1]) ob.box(x - 0.05, 0, z + s * (hw + 0.04) - 0.04, x + 0.05, h - 0.25, z + s * (hw + 0.04) + 0.04);
+      ob.box(x - 0.04, 0.35, z - hw, x + 0.04, 0.42, z + hw);
+    }
+    ob.mat('galv');
+    for (let x = x0 + 0.3; x < x1; x += 1.2) ob.pushT(x, h - 0.12, z, 0, 0, 0).pushT(0, 0, 0, 0, PI / 2, 0).cyl(0.05, -hw, hw, 8).pop().pop();
+    // motor box
+    ob.mat('paint', C.blue).box(x1 - 0.6, 0.2, z + hw + 0.08, x1 - 0.1, 0.65, z + hw + 0.5);
+    ctx.W.add(x0, 0, z - hw - 0.08, x1, h + 0.05, z + hw + 0.08, 'metal', W.BLOCK, 'conveyor');
+  }
+  function hopper(ctx, x, z, o = {}) {
+    const b = ctx.lm, ob = ctx.obj, s = 1.5, y0 = 2.3, y1 = 3.7, y2 = 5.0;
+    b.mat('plate', o.tint || [0.55, 0.6, 0.62]);
+    // funnel: four trapezoids from the outlet to the top
+    const o_ = 0.35;
+    const quads = [
+      [[x - o_, y0, z + o_], [x + o_, y0, z + o_], [x + s, y1, z + s], [x - s, y1, z + s]],
+      [[x + o_, y0, z - o_], [x - o_, y0, z - o_], [x - s, y1, z - s], [x + s, y1, z - s]],
+      [[x + o_, y0, z + o_], [x + o_, y0, z - o_], [x + s, y1, z - s], [x + s, y1, z + s]],
+      [[x - o_, y0, z - o_], [x - o_, y0, z + o_], [x - s, y1, z + s], [x - s, y1, z - s]],
+    ];
+    const nrms = [[0, -0.7, 0.7], [0, -0.7, -0.7], [0.7, -0.7, 0], [-0.7, -0.7, 0]];
+    quads.forEach((q, i) => qd(b, q, V3.norm([0, 0, 0], nrms[i])));
+    b.box(x - s, y1, z - s, x + s, y2, z + s, 0b000100);
+    b.mat('paint', C.dark).box(x - o_ - 0.05, y0 - 0.5, z - o_ - 0.05, x + o_ + 0.05, y0, z + o_ + 0.05);
+    ob.mat('paint', o.leg || C.blue);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const lx = x + sx * (s - 0.1), lz = z + sz * (s - 0.1);
+      ob.box(lx - 0.1, 0, lz - 0.1, lx + 0.1, y1 + 0.2, lz + 0.1);
+      ctx.W.add(lx - 0.1, 0, lz - 0.1, lx + 0.1, y1, lz + 0.1, 'metal');
+    }
+    ob.box(x - s, 1.4, z - s - 0.06, x + s, 1.5, z - s + 0.06); ob.box(x - s, 1.4, z + s - 0.06, x + s, 1.5, z + s + 0.06);
+    ctx.W.add(x - s, y1, z - s, x + s, y2, z + s, 'metal', W.BLOCK, 'hopper');
+    ctx.W.add(x - 0.8, y0 - 0.5, z - 0.8, x + 0.8, y1, z + 0.8, 'metal', W.BLOCK, 'hopper');
+  }
+  // noisy salt or gravel heap; collision is a short stack of boxes
+  function heap(ctx, x, z, r, h, seed = 1, o = {}) {
+    const b = ctx.obj; b.mat(o.mat || 'salt', o.tint || [1, 1, 1]);
+    const R = 14, S = 28, rng = RNG(seed);
+    const off = []; for (let i = 0; i < 6; i++) off.push([rng.r(0, TAU), rng.r(0.04, 0.12), rng.i(3) + 2]);
+    const H = (rr, a) => {
+      const t = rr / r;
+      let w = 1; for (const [ph, amp, f] of off) w += Math.sin(a * f + ph) * amp;
+      const base = h * Math.pow(Math.max(0, 1 - Math.pow(t * w * 0.98, 1.6)), 0.9);
+      return Math.max(0, base + (vnoise(x + Math.cos(a) * rr * 1.7, z + Math.sin(a) * rr * 1.7, seed) - 0.5) * 0.18 * Math.min(1, t * 3));
+    };
+    const rings = [];
+    for (let i = 0; i <= R; i++) {
+      const rr = r * 1.08 * i / R, ring = [];
+      for (let j = 0; j <= S; j++) {
+        const a = j / S * TAU, ca = Math.cos(a), sa = Math.sin(a);
+        const y = H(rr, a);
+        const e = 0.05, dr = (H(rr + e, a) - H(Math.max(0, rr - e), a)) / (2 * e), da = (H(rr, a + 0.02) - H(rr, a - 0.02)) / (0.04 * Math.max(rr, 0.05));
+        const n = V3.norm([0, 0, 0], [-dr * ca + da * sa, 1, -dr * sa - da * ca]);
+        ring.push({ p: [x + ca * rr, y, z + sa * rr], n, t: [1, 0, 0], h: -1, u: x + ca * rr, v: z + sa * rr, s: 0, l: 0, ao: 0.55 + 0.45 * clamp(y / (h * 0.5) + 0.2, 0, 1) });
+      }
+      rings.push(ring);
+    }
+    b.grid(rings, false);
+    for (let k = 0; k < 3; k++) {
+      const yy = h * (k + 1) / 3.6, rr = r * Math.pow(1 - (yy / h), 1 / 1.6) * 0.85;
+      ctx.W.add(x - rr, h * k / 3.6, z - rr, x + rr, yy, z + rr, o.cmat || 'salt', W.BLOCK, 'heap');
+    }
+  }
+
+  // ------------------------------------------------ vehicles (probe lit)
+  function wheel(b, x, y, z, r, w) {
+    b.pushT(x, y, z, 0, 0, PI / 2);
+    b.mat('rubber'); b.lathe([[r * 0.62, -w / 2], [r * 0.95, -w / 2], [r, -w * 0.3], [r, w * 0.3], [r * 0.95, w / 2], [r * 0.62, w / 2]], 16);
+    b.mat('paint', [0.55, 0.55, 0.52]); b.disc(w / 2 - 0.02, r * 0.62, 12, 1); b.disc(-w / 2 + 0.02, r * 0.62, 12, -1);
+    b.pop();
+  }
+  function boxTruck(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    const cab = o.tint || C.white, body = o.body || [0.85, 0.85, 0.82];
+    // chassis
+    b.mat('paint', C.dark).box(-0.5, 0.45, -3.4, 0.5, 0.75, 4.2);
+    // cab (front at -z): side profile in (z, y)
+    b.mat('paint', cab);
+    b.prism([[-4.3, 0.75], [-1.95, 0.75], [-1.95, 2.95], [-3.5, 2.95], [-4.15, 2.0], [-4.35, 1.85]], -1.2, 1.2);
+    b.mat('glass'); qd(b, [[-1.05, 2.1, -4.15], [1.05, 2.1, -4.15], [1.05, 2.85, -3.53], [-1.05, 2.85, -3.53]], V3.norm([0, 0, 0], [0, 0.64, -0.77]));
+    for (const s of [-1, 1]) qd(b, [[s * 1.205, 1.9, -3.4], [s * 1.205, 1.9, -2.3], [s * 1.205, 2.75, -2.3], [s * 1.205, 2.75, -3.35]], [s, 0, 0]);
+    b.mat('rubber').box(-1.2, 0.7, -4.45, 1.2, 1.05, -4.25);
+    b.mat('galv', [0.8, 0.8, 0.8]).box(-0.9, 1.15, -4.37, 0.9, 1.6, -4.3);
+    b.em = 0; b.mat('lamp', [0.9, 0.9, 0.85]); for (const s of [-1, 1]) b.box(s * 0.95 - 0.15, 1.2, -4.38, s * 0.95 + 0.15, 1.35, -4.33);
+    b.mat('paint', C.dark); for (const s of [-1, 1]) b.box(s * 1.3 - 0.03, 2.2, -3.5, s * 1.3 + 0.03, 2.55, -3.3);
+    // box body
+    ctx.lm.mat('container', body);
+    ctx.lm.box(-1.25, 1.0, -1.85, 1.25, 3.65, 4.4);
+    if (o.sign) { ctx.lm.mat(o.sign); for (const s of [-1, 1]) qd(ctx.lm, [[s * 1.256, 2.0, -0.2], [s * 1.256, 2.0, 2.6], [s * 1.256, 3.3, 2.6], [s * 1.256, 3.3, -0.2]], [s, 0, 0]); }
+    b.mat('paint', C.dark).box(-1.25, 0.85, 4.3, 1.25, 1.0, 4.45);
+    for (const [zz, r] of [[-3.3, 0.5], [2.4, 0.5], [3.4, 0.5]]) for (const s of [-1, 1]) wheel(b, s * 1.0, r, zz, r, 0.32);
+    ctx.col(-1.25, 0, -4.4, 1.25, 3.0, -1.9, 'metal', W.BLOCK, 'truck');
+    ctx.col(-1.25, 0.3, -1.9, 1.25, 3.65, 4.45, 'metal', W.BLOCK, 'truck');
+    ctx.end();
+  }
+  function pickup(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('paint', o.tint || C.cream);
+    b.prism([[-2.6, 0.5], [2.5, 0.5], [2.55, 1.1], [0.4, 1.1], [0.35, 1.75], [-0.9, 1.8], [-1.55, 1.15], [-2.55, 1.05], [-2.65, 0.75]], -0.92, 0.92);
+    b.mat('glass'); qd(b, [[-0.85, 1.18, -1.5], [0.85, 1.18, -1.5], [0.85, 1.76, -0.92], [-0.85, 1.76, -0.92]], V3.norm([0, 0, 0], [0, 0.7, -0.7]));
+    for (const s of [-1, 1]) qd(b, [[s * 0.925, 1.17, -1.3], [s * 0.925, 1.17, 0.25], [s * 0.925, 1.68, 0.25], [s * 0.925, 1.72, -0.85]], [s, 0, 0]);
+    b.mat('rust', [0.7, 0.7, 0.7]).box(-0.85, 1.1, 0.42, 0.85, 1.12, 2.45);
+    b.mat('rubber').box(-0.95, 0.45, -2.75, 0.95, 0.7, -2.6).box(-0.95, 0.45, 2.5, 0.95, 0.65, 2.62);
+    for (const zz of [-1.65, 1.6]) for (const s of [-1, 1]) wheel(b, s * 0.82, 0.38, zz, 0.38, 0.26);
+    ctx.col(-0.95, 0, -2.7, 0.95, 1.8, 2.6, 'metal', W.BLOCK, 'pickup');
+    ctx.end();
+  }
+  function forklift(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('paint', o.tint || C.orange);
+    b.prism([[-0.9, 0.25], [1.35, 0.25], [1.4, 1.15], [0.9, 1.2], [0.1, 0.95], [-0.95, 0.95]], -0.55, 0.55);
+    b.mat('paint', C.dark).box(-0.5, 0.95, 0.6, 0.5, 1.25, 1.35);
+    b.mat('fabric', [0.2, 0.2, 0.2]).box(-0.25, 0.95, 0.2, 0.25, 1.05, 0.6).box(-0.25, 1.05, 0.55, 0.25, 1.5, 0.65);
+    b.mat('paint', C.dark);
+    for (const [xx, zz] of [[-0.5, -0.65], [0.5, -0.65], [-0.5, 0.95], [0.5, 0.95]]) b.tube([[xx, 0.95, zz], [xx, 2.15, zz * 0.95]], 0.035, 5);
+    b.box(-0.55, 2.12, -0.7, 0.55, 2.18, 1.0);
+    // mast and forks at -z
+    b.mat('paint', [0.25, 0.25, 0.25]).box(-0.4, 0.15, -1.05, -0.32, 2.3, -0.95).box(0.32, 0.15, -1.05, 0.4, 2.3, -0.95);
+    b.box(-0.4, 0.3, -1.12, 0.4, 0.75, -1.05);
+    b.mat('galv', [0.5, 0.5, 0.5]).box(-0.32, 0.08, -2.25, -0.2, 0.13, -1.1).box(0.2, 0.08, -2.25, 0.32, 0.13, -1.1);
+    for (const [zz, r] of [[-0.6, 0.32], [0.95, 0.27]]) for (const s of [-1, 1]) wheel(b, s * 0.5, r, zz, r, 0.22);
+    ctx.col(-0.6, 0, -1.1, 0.6, 2.2, 1.4, 'metal', W.BLOCK, 'forklift');
+    ctx.end();
+  }
+  function loader(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.obj; ctx.at(x, y, z, yaw);
+    b.mat('paint', o.tint || C.yellow);
+    b.box(-1.1, 0.8, -1.2, 1.1, 1.8, 2.6);
+    b.box(-0.9, 1.8, 1.4, 0.9, 2.4, 2.8);
+    b.mat('paint', C.dark).box(-1.0, 1.8, -0.4, 1.0, 1.9, 1.2);
+    b.mat('paint', o.tint || C.yellow);
+    for (const [xx, zz] of [[-0.95, -0.3], [0.95, -0.3], [-0.95, 1.1], [0.95, 1.1]]) b.box(xx - 0.05, 1.9, zz - 0.05, xx + 0.05, 3.4, zz + 0.05);
+    b.box(-1.0, 3.35, -0.35, 1.0, 3.5, 1.15);
+    b.mat('glass'); b.box(-0.9, 2.0, -0.32, 0.9, 3.3, 1.1, 0b001100);
+    b.mat('paint', o.tint || C.yellow);
+    for (const s of [-1, 1]) b.tube([[s * 0.8, 1.3, -1.0], [s * 0.8, 1.7, -2.4], [s * 0.8, 1.2, -3.1]], 0.12, 6);
+    b.mat('rust', [0.85, 0.8, 0.7]);
+    b.prism([[-3.6, 0.15], [-2.6, 0.15], [-2.4, 0.5], [-2.65, 1.4], [-3.1, 1.25], [-3.65, 0.35]], -1.35, 1.35);
+    for (const zz of [-0.9, 2.1]) for (const s of [-1, 1]) wheel(b, s * 1.12, 0.8, zz, 0.8, 0.55);
+    ctx.col(-1.4, 0, -1.8, 1.4, 3.5, 2.9, 'metal', W.BLOCK, 'loader');
+    ctx.col(-1.35, 0, -3.65, 1.35, 1.4, -1.8, 'metal', W.BLOCK, 'bucket');
+    ctx.end();
+  }
+  // simple tree-less shrubs and weeds patch (cut geometry)
+  function weeds(ctx, x, z, r, n, seed) {
+    const cb = ctx.cut, rng = RNG(seed);
+    cb.mat('weeds', [rng.r(0.8, 1), rng.r(0.85, 1), rng.r(0.7, 0.9)]);
+    for (let i = 0; i < n; i++) {
+      const a = rng.r(0, TAU), d = Math.sqrt(rng.f()) * r, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      const yaw = rng.r(0, PI), s = rng.r(0.35, 0.7), h = s * rng.r(0.6, 1.1);
+      const cx = Math.cos(yaw) * s / 2, cz = Math.sin(yaw) * s / 2;
+      cb.uv(rng.r(0, 1), 0, 1);
+      cb.face([[px - cx, 0, pz - cz], [px + cx, 0, pz + cz], [px + cx, h, pz + cz], [px - cx, h, pz - cz]], [0, 1, 0], [Math.cos(yaw), 0, Math.sin(yaw)], [0, 1, 0], { tile: s });
+    }
+    cb.uv();
+  }
+
+  return {
+    C, qd, axesFor, wall, slab, stairs, railing, catwalk, column, beam, container, crate, pallet, palletStack, bigBag, barrel, jersey, sandbags, dumpster,
+    cabinet, acUnit, tires, cableReel, gasBottles, lockers, bench, desk, chair, console: console_, fluoro, bulkhead, lampPost, bollard, fence, sign, pipe,
+    pipeRack, conveyor, hopper, heap, wheel, boxTruck, pickup, forklift, loader, weeds,
+  };
+})();
