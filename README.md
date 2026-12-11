@@ -19,7 +19,7 @@ sound and music.
 - **Play locally:** open `index.html` in a browser, or run `npm run serve` and open http://localhost:8642/. The game
   is that one file and makes no network requests. `manifest.webmanifest` and the icons next to it only give the
   browser tab its icon and let a phone add the game to its home screen.
-- **Size:** `index.html` is 667 KB (199 KB gzipped).
+- **Size:** `node build.mjs` prints the current generated size.
 
 It takes cues from three places, as inspiration only:
 
@@ -52,7 +52,8 @@ Maps are mirrored across the middle, so both teams get equivalent routes. Each m
 | Map | Setting | Lanes | Zones |
 |---|---|---|---|
 | Saltworks | An abandoned coastal salt plant, late afternoon haze | Brine ponds (north), wash hall (middle), truck yard and salt barn (south) | West yard, Wash hall, East yard |
-| Ferrous Sidings | A goods yard at night in light rain, lit by sodium and halide lamps | Covered goods platform (north), sidings around the signal box (middle), engine shed and fuel depot (south) | West junction, Engine shed, East junction |\n| Distribution Centre | An overcast high-bay logistics warehouse | Pallet storage (north), sortation hall (middle), loading docks and dispatch (south) | West picking, Sortation, East picking |
+| Ferrous Sidings | A goods yard at night in light rain, lit by sodium and halide lamps | Covered goods platform (north), sidings around the signal box (middle), engine shed and fuel depot (south) | West junction, Engine shed, East junction |
+| Distribution Centre | An overcast high-bay logistics warehouse | Pallet storage (north), sortation hall (middle), loading docks and dispatch (south) | West picking, Sortation, East picking |
 
 ## Weapons
 
