@@ -90,7 +90,7 @@ An overcast high-bay logistics warehouse with a central sortation hall. Four tal
 | geo | `GEO` | mesh builder (40-byte vertex), primitives, lightmap charts |
 | world | `W` | collision boxes, ramps, water, grid broadphase, ray casts, soldier movement |
 | props | `PROP` | prop generators: containers, trucks, pallets, crates, barrels, conveyors, stairs, railings... |
-| map | `MAP` | map registry and the Saltworks layout: builds collision and render geometry, spawns, lanes, lamps, zones |
+| map | `MAP` | map registry, shared build context and map lifecycle |\n| yard | — | Ferrous Sidings layout: freight yard, rolling stock, signal box and fuel depot |\n| warehouse | `WH` | Distribution Centre layout: high-bay shell, pallet racks, cargo, docks, collision, lights, spawns and zones |
 | bake | `BK` | lightmap atlas, GPU sky-visibility bake, ground bounce, lamps, probe grid, static shadow map |
 | models | `MD` | procedural operators (rigid-skinned), weapons, attachments, grenades, first-person arms |
 | anim | `AN` | skeleton, procedural locomotion and aim, two-bone IK, ragdoll, hitboxes, first-person view model |
