@@ -8,7 +8,7 @@ const GFX = { mesh: () => ({}) };
 const FX = { V: { time: 0 }, modes: [], replayMode(on, since) { this.modes.push(on); this.since = since; } };
 const SC = { resetVM() {} };
 const AU = { play() {} };`;
-const G = load(['util', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'anim', 'weapons', 'soldier', 'nav', 'bots', 'match', 'replay'],
+const G = load(['util', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'warehouse', 'anim', 'weapons', 'soldier', 'nav', 'bots', 'match', 'replay'],
   ['MAP', 'W', 'NAV', 'MT', 'EV', 'WP', 'RP', 'FX', 'V3'], stubs);
 const secs = +(process.argv[2] || 150), seed = +(process.argv[3] || 5), mapId = process.argv[4] || 'saltworks';
 const ctx = G.MAP.build(mapId); G.NAV.build();
