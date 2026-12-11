@@ -1,7 +1,7 @@
 # Shutterline design notes
 
 Shutterline is an original bot shooter for phone and desktop browsers: 4v4 team deathmatch, 4v4 zone control and an
-eight-operator free-for-all, on two maps. Every match is seen through
+eight-operator free-for-all, on three maps. Every match is seen through
 the helmet camera each operator wears, so the picture has a wide lens, sensor noise and a REC overlay. It takes cues
 from three places, as inspiration only: the 4v4 first-to-40 team deathmatch format of mobile battle royale games,
 the lens-and-motion realism of bodycam shooters, and the fast aim-down-sights gunplay of arcade military shooters.
@@ -74,6 +74,11 @@ mirrored across `x = 0`, like Saltworks.
 Spawns are crew rooms at each end (`BLUE` west, `RED` east). Zones: West junction and East junction either side of
 the signal box, Engine shed on the shed floor.
 
+### Distribution Centre
+
+An overcast high-bay logistics warehouse with a central sortation hall. Four tall pallet-rack aisles carry mixed cartons and wrapped freight; conveyors, packing islands and recessed loading docks break up the floor. Two cross partitions protect the centre while north/south bypasses preserve flanking routes. Teams deploy from mirrored receiving bays.
+
+
 ## Modules (build order)
 
 | Module | Global | Role |
@@ -85,7 +90,9 @@ the signal box, Engine shed on the shed floor.
 | geo | `GEO` | mesh builder (40-byte vertex), primitives, lightmap charts |
 | world | `W` | collision boxes, ramps, water, grid broadphase, ray casts, soldier movement |
 | props | `PROP` | prop generators: containers, trucks, pallets, crates, barrels, conveyors, stairs, railings... |
-| map | `MAP` | map registry and the Saltworks layout: builds collision and render geometry, spawns, lanes, lamps, zones |
+| map | `MAP` | map registry, shared build context and map lifecycle |
+| yard | — | Ferrous Sidings layout: freight yard, rolling stock, signal box and fuel depot |
+| warehouse | `WH` | Distribution Centre layout: high-bay shell, pallet racks, cargo, docks, collision, lights, spawns and zones |
 | bake | `BK` | lightmap atlas, GPU sky-visibility bake, ground bounce, lamps, probe grid, static shadow map |
 | models | `MD` | procedural operators (rigid-skinned), weapons, attachments, grenades, first-person arms |
 | anim | `AN` | skeleton, procedural locomotion and aim, two-bone IK, ragdoll, hitboxes, first-person view model |

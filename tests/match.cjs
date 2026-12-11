@@ -1,7 +1,7 @@
 // Headless bot match: eight bots play a map for a few simulated minutes; checks that the simulation stays sane.
 // usage: node tests/match.cjs [seconds=240] [seed=7] [map=saltworks] [mode=tdm|ffa|zone]
 const { load } = require('./load.cjs');
-const G = load(['util', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'anim', 'weapons', 'soldier', 'nav', 'bots', 'match'],
+const G = load(['util', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'warehouse', 'anim', 'weapons', 'soldier', 'nav', 'bots', 'match'],
   ['MAP', 'W', 'NAV', 'MT', 'EV', 'WP', 'SO', 'BOT', 'AN'], 'const GFX = { mesh: () => ({}) };');
 const secs = +(process.argv[2] || 240), seed = +(process.argv[3] || 7);
 const mapId = process.argv[4] || 'saltworks', mode = process.argv[5] || 'tdm';
