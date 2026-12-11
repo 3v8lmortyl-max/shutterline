@@ -75,7 +75,7 @@ const WH = (() => {
       [[-3.8, 3.8, 0, 4.1]], wall);
 
     // Structural columns and impact guards.
-    for (const x of [-31, -23, -15, -7, 1, 9, 17, 25, 33]) {
+    for (const x of [-31, -23, -15, -7, 7, 15, 23, 31]) {
       for (const z of [-21, -12, 12, 21]) {
         PROP.column(ctx, x, z, 0, 10.25, { tint: [0.18, 0.22, 0.23] });
         const ob = ctx.obj;
@@ -111,7 +111,7 @@ const WH = (() => {
     // Two cross partitions form a defensible central sortation hall; north/south bypasses remain open.
     for (const x of [-7.5, 7.5]) {
       PROP.wall(ctx, 'z', x, 0.32, -23.8, 23.8, 0, 8.4,
-        [[-20.2, -11.1, 0, 4.8], [11.1, 20.2, 0, 4.8]],
+        [[-22, -10, 0, 4.8], [10, 22, 0, 4.8]],
         { mat: 'plaster', tint: [0.66, 0.68, 0.66], cmat: 'concrete' });
       const b = ctx.obj;
       b.mat('paint', [0.9, 0.62, 0.12]);
@@ -214,7 +214,7 @@ const WH = (() => {
       // Pallet staging.
       PROP.palletStack(ctx, x, 0, -16.1, 0, 2);
       PROP.pallet(ctx, x, 0, 16.5, 0.05);
-      PROP.barrel(ctx, x + s * 3.0, 0, 16.0, { tint: [0.22, 0.32, 0.35] });
+      PROP.barrel(ctx, x + s * 3.0, 0, 16.0, 0, { tint: [0.22, 0.32, 0.35] });
     }
     // Central gravity roller line, with a safety cage and a hanging indicator board.
     const b = ctx.obj;
@@ -297,7 +297,7 @@ const WH = (() => {
     floor(ctx);
     perimeter(ctx);
     shell(ctx);
-    racking(ctx, -28.2, -18.5, -12.0, [0.12, 0.28, 0.42], 211);
+    racking(ctx, -28.2, -18.5, 18.5, [0.12, 0.28, 0.42], 211);
     racking(ctx, -20.2, -18.5, 18.5, [0.88, 0.52, 0.12], 212);
     racking(ctx, 20.2, -18.5, 18.5, [0.88, 0.52, 0.12], 213);
     racking(ctx, 28.2, -18.5, 18.5, [0.12, 0.28, 0.42], 214);
