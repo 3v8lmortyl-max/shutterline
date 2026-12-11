@@ -1,0 +1,48 @@
+name: Deploy warehouse preview
+
+on:
+  push:
+    branches:
+      - feature/distribution-warehouse
+    paths:
+      - 'preview/index.html'
+      - '.github/workflows/warehouse-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: warehouse-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/distribution-warehouse
+
+      - name: Prepare static site
+        run: |
+          mkdir -p site
+          cp preview/index.html site/index.html
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy site
+        id: deployment
+        uses: actions/deploy-pages@v4
