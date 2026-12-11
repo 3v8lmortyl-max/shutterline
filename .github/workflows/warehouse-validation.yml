@@ -1,0 +1,30 @@
+name: Shutterline validation
+
+on:
+  push:
+    branches:
+      - feature/distribution-warehouse
+
+jobs:
+  node-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install test dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Build single-file game
+        run: npm run build
+      - name: Validate map geometry and navigation
+        run: npm run test:map
+      - name: Simulate bot matches
+        run: npm run test:match
+      - name: Validate killcam replays
+        run: npm run test:replay
+      - name: Validate career progression
+        run: npm run test:career
