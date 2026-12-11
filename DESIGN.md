@@ -46,13 +46,38 @@ Zone control has three zones of radius 3.5-4 m: A west, B middle, C east.
 
 ## Maps
 
-Three maps use the same collision, navigation, procedural material and light-bake pipeline:
+### Saltworks
 
-- **Saltworks** — abandoned coastal salt plant, late-afternoon haze.
-- **Ferrous Sidings** — freight yard at night in light rain.
-- **Distribution Centre** — overcast high-bay warehouse with pallet racking, carton stock, sortation conveyors, loading docks and dispatch bays.
+An abandoned coastal salt plant in late-afternoon haze. Footprint x -42..42, z -32..32, three lanes:
 
-The Distribution Centre is built entirely from Shutterline's native geometry and PBR texture generators; it adds no external model or texture dependency.
+| Lane | z range | Character |
+|---|---|---|
+| North, "Brine ponds" | -30..-13 | Long sight lines over shallow evaporation ponds, concrete berms, a pump house in the middle, sea wall to the north |
+| Middle, "Wash hall" | -10..10 | Two-storey processing hall: conveyors, hoppers, pillars, mezzanine catwalks, a control room on top |
+| South, "Truck yard" | 13..30 | Loading docks, parked trucks, containers, salt heaps, forklifts, pallets |
+
+Spawns are garages at each end (`x = +-37`) with three exits. Flank routes connect the lanes near each base and
+through side doors of the hall. Zones: West yard and East yard in the truck yards, Wash hall on the hall floor.
+
+### Ferrous Sidings
+
+A goods yard on the edge of a town at night, in light rain (`src/yard.js`). Moonlight comes through broken cloud,
+and the town glows warm on the horizon. Sodium and halide lamps do most of the work, and the ground is wet. It is
+mirrored across `x = 0`, like Saltworks.
+
+| Lane | Character |
+|---|---|
+| North, goods platform | A long canopied platform with an office, closed goods doors and cargo; a lot with containers and a forklift beside it |
+| Middle, sidings | Four tracks of boxcars, hoppers, tank and flat wagons, staggered so the lanes open and close, around a two-storey signal box and a weighbridge |
+| South, engine shed and fuel depots | Two shed roads through a long engine shed, with a locomotive, tank wagons and a mezzanine catwalk; fuel depots outside each end |
+
+Spawns are crew rooms at each end (`BLUE` west, `RED` east). Zones: West junction and East junction either side of
+the signal box, Engine shed on the shed floor.
+
+### Distribution Centre
+
+An overcast high-bay logistics warehouse with a central sortation hall. Four tall pallet-rack aisles carry mixed cartons and wrapped freight; conveyors, packing islands and recessed loading docks break up the floor. Two cross partitions protect the centre while north/south bypasses preserve flanking routes. Teams deploy from mirrored receiving bays.
+
 
 ## Modules (build order)
 
