@@ -5,7 +5,7 @@ everything through a helmet camera: wide lens, sensor noise and a REC overlay. E
 page loads, so the game ships as one HTML file. That includes textures, meshes, baked lighting, weapons, operators,
 sound and music.
 
-- **Content:** two maps, three modes, eleven weapons, a killcam, and a career with levels and weapon finishes.
+- **Content:** three maps, three modes, eleven weapons, a killcam, and a career with levels and weapon finishes.
 - **Controls:** keyboard and mouse, a gamepad, or touch.
 - **Play online:** https://3v8lmortyl-max.github.io/shutterline/ works on phones and desktops. On a phone, turn it
   sideways and tap **Deploy**. The first tap puts the game in full screen, which hides the browser's tabs and address
@@ -47,12 +47,12 @@ The Deploy menu sets the following:
 
 ## Maps
 
-Both maps are mirrored across the middle, so the two teams see the same layout. Each has three lanes.
+Maps are mirrored across the middle, so both teams get equivalent routes. Each map has three lanes.
 
 | Map | Setting | Lanes | Zones |
 |---|---|---|---|
 | Saltworks | An abandoned coastal salt plant, late afternoon haze | Brine ponds (north), wash hall (middle), truck yard and salt barn (south) | West yard, Wash hall, East yard |
-| Ferrous Sidings | A goods yard at night in light rain, lit by sodium and halide lamps | Covered goods platform (north), sidings around the signal box (middle), engine shed and fuel depot (south) | West junction, Engine shed, East junction |
+| Ferrous Sidings | A goods yard at night in light rain, lit by sodium and halide lamps | Covered goods platform (north), sidings around the signal box (middle), engine shed and fuel depot (south) | West junction, Engine shed, East junction |\n| Distribution Centre | An overcast high-bay logistics warehouse | Pallet storage (north), sortation hall (middle), loading docks and dispatch (south) | West picking, Sortation, East picking |
 
 ## Weapons
 
