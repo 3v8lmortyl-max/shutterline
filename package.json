@@ -8,8 +8,8 @@
     "serve": "node serve.mjs",
     "test": "node tests/map.cjs && npm run test:match && npm run test:replay && npm run test:career && node tests/play.cjs && node tests/touch.cjs",
     "test:map": "node tests/map.cjs",
-    "test:match": "node tests/match.cjs 240 7 saltworks && node tests/match.cjs 240 7 ferrous && node tests/match.cjs 240 7 saltworks zone && node tests/match.cjs 240 11 ferrous zone && node tests/match.cjs 240 7 saltworks ffa && node tests/match.cjs 240 11 ferrous ffa",
-    "test:replay": "node tests/replay.cjs 150 5 saltworks && node tests/replay.cjs 120 9 ferrous",
+    "test:match": "node tests/match.cjs 240 7 saltworks && node tests/match.cjs 240 7 ferrous && node tests/match.cjs 240 7 saltworks zone && node tests/match.cjs 240 11 ferrous zone && node tests/match.cjs 240 7 saltworks ffa && node tests/match.cjs 240 11 ferrous ffa && node tests/match.cjs 240 17 distribution && node tests/match.cjs 240 23 distribution zone && node tests/match.cjs 240 31 distribution ffa",
+    "test:replay": "node tests/replay.cjs 150 5 saltworks && node tests/replay.cjs 120 9 ferrous && node tests/replay.cjs 120 13 distribution",
     "test:career": "node tests/career.cjs",
     "test:play": "node tests/play.cjs",
     "test:touch": "node tests/touch.cjs"
