@@ -1,7 +1,7 @@
 // Map checks in Node: builds each map, then tests spawns, symmetry, collision, sight lines and the bot navigation grid.
 // usage: node tests/map.cjs [map id ...]   (default: every map)
 const { load } = require('./load.cjs');
-const G = load(['util', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'nav'], ['MAP', 'W', 'GEO', 'TG', 'V3', 'NAV', 'mulberry'], 'const GFX = { mesh: () => ({}) };');
+const G = load(['util', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'warehouse', 'nav'], ['MAP', 'W', 'GEO', 'TG', 'V3', 'NAV', 'mulberry'], 'const GFX = { mesh: () => ({}) };');
 const { MAP, W, NAV } = G;
 let fails = 0;
 // what differs between maps: where the spawn rooms end, the doorways a spawn can be watched from, stairs to climb, the lanes
@@ -26,6 +26,16 @@ const CFG = {
       sidings: (x, y, z) => z > -6 && z < 3 && Math.abs(x) < 12 && y < 1,
       shed: (x, y, z) => z > 10.6 && z < 26 && Math.abs(x) < 14 && y < 1,
       upper: (x, y, z) => y > 3,
+    },
+  },
+  warehouse: {
+    spawnX: 34.5,
+    exits: [[[-33.4, -2.8], [-33.4, 2.8]]],
+    climbs: [],
+    lanes: {
+      north: (x, y, z) => z < -12 && Math.abs(x) < 30 && y < 1,
+      middle: (x, y, z) => Math.abs(z) < 6 && Math.abs(x) < 6 && y < 1,
+      south: (x, y, z) => z > 12 && Math.abs(x) < 30 && y < 1,
     },
   },
 };
