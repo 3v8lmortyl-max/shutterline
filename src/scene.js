@@ -185,7 +185,7 @@ const SC = (() => {
     const v = AN.viewModel({
       eye: cam.eye, b: cam.b, pts, ads: so.ads, sight: s.sightP, relief: s.relief, pistol: s.kind === 'pistol', sprint: so.sprint,
       walk: so.walk, move: clamp(so.move, 0, 1.2) * (so.ground ? 1 : 0.3), time, swayX: VM.swayX, swayY: VM.swayY, kick: so.kick, kickR: so.kickR,
-      reload: sl.reload, equip: so.equip, body: !!opts.body, throwT: so.throwT >= 0 ? so.throwT : (so.cook >= 0 ? 0.0 : -1), lean: so.lean, bolt,
+      reload: sl.reload, equip: so.equip, body: !!opts.body, bodyAim: !!opts.body && !s.scope, throwT: so.throwT >= 0 ? so.throwT : (so.cook >= 0 ? 0.0 : -1), lean: so.lean, bolt,
     });
     if (opts.hide) return v;
     GFX.beginViewmodel(opts.fov || 62 * DEG);
@@ -202,11 +202,13 @@ const SC = (() => {
       // a collimated dot sits at infinity along the bore, so it only shows while the eye looks through the window
       const ex = e[0] - g[0], ey = e[1] - g[1], ez = e[2] - g[2], al = ex * f[0] + ey * f[1] + ez * f[2];
       const off = Math.hypot(ex - f[0] * al, ey - f[1] * al, ez - f[2] * al), win = s.optic === 'holo' ? 0.0135 : 0.0105;
-      const a = clamp((so.ads - 0.55) / 0.3, 0, 1) * clamp((win - off) / 0.004, 0, 1);
+      // body cam: the lens is not behind the sight, so the dot shows on the glass itself, seen from the side
+      const a = opts.body ? clamp((so.ads - 0.4) / 0.3, 0, 1) * 0.8 : clamp((so.ads - 0.55) / 0.3, 0, 1) * clamp((win - off) / 0.004, 0, 1);
       const put = (cell, size, r, gg, bb) => {
         if (a <= 0) return;
         const uv = TG.SPR(cell);
-        SPR.x = e[0] + f[0] * dist; SPR.y = e[1] + f[1] * dist; SPR.z = e[2] + f[2] * dist; SPR.s = size * dist;
+        if (opts.body) { SPR.x = g[0]; SPR.y = g[1]; SPR.z = g[2]; SPR.s = size * 0.5; }
+        else { SPR.x = e[0] + f[0] * dist; SPR.y = e[1] + f[1] * dist; SPR.z = e[2] + f[2] * dist; SPR.s = size * dist; }
         SPR.u0 = uv[0]; SPR.v0 = uv[1]; SPR.u1 = uv[2]; SPR.v1 = uv[3]; SPR.r = r; SPR.g = gg; SPR.b = bb; SPR.a = a; SPR.add = 1; SPR.st = 0; SPR.rot = 0;
         GFX.sprite(SPR);
       };

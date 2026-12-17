@@ -356,15 +356,25 @@ const AN = (() => {
     const sx = v.sight[0], sy = v.sight[1], sz = v.sight[2];
     // the pistol sits further out, toed in and canted so its slide reads from the side
     // body cam: the camera sits on the chest, so the gun is seen from behind and below, low in the middle of the picture
-    const hipP = v.body ? (v.pistol ? [0.03, -0.12, -0.5] : [0.025, -0.19, -0.42]) : v.pistol ? [0.12, -0.135, -0.43] : [0.13, -0.15, -0.3];
-    const adsP = [-sx, -sy, -(v.relief || 0.16) - sz];
+    // Body cam (v.body): the camera stays on the chest, so the gun is never lined up with it. At the ready the rifle sits
+    // low and right of centre, canted, its muzzle pointing up toward the middle of the picture. Aiming (v.bodyAim: no
+    // magnified scope) brings it up in front of the camera with the optic a little below and right of centre, still
+    // canted a touch, instead of putting the sights on the lens. A magnified scope still goes to the scope view.
+    const B = v.body;
+    const hipP = B ? (v.pistol ? [0.05, -0.2, -0.44] : [0.085, -0.225, -0.44]) : v.pistol ? [0.12, -0.135, -0.43] : [0.13, -0.15, -0.3];
+    const adsP = B && v.bodyAim ? (v.pistol ? [0.02 - sx, -0.005 - sy, -0.52 - sz] : [0.03 - sx, -0.07 - sy, -0.3 - sz]) : [-sx, -sy, -(v.relief || 0.16) - sz];
     let px = lerp(hipP[0], adsP[0], ads), py = lerp(hipP[1], adsP[1], ads), pz = lerp(hipP[2], adsP[2], ads);
-    let yw = lerp(v.pistol ? 0.13 : v.body ? 0.02 : 0.04, 0, ads), pt = lerp(v.body ? 0.17 : 0, 0, ads), rl2 = lerp(v.pistol ? -0.12 : -0.03, 0, ads);
-    // walk bob and idle breathing, reduced when aiming
-    const bobA = (1 - ads * 0.8);
-    px += Math.sin(v.walk) * 0.012 * bobA * v.move; py += -Math.abs(Math.cos(v.walk)) * 0.014 * bobA * v.move + Math.sin(v.time * 1.7) * 0.002;
-    // sway from looking around
-    px += v.swayX * 0.03 * (1 - ads * 0.7); py += v.swayY * 0.03 * (1 - ads * 0.7); yw += v.swayX * 0.08 * (1 - ads * 0.5); pt += v.swayY * 0.06;
+    let yw = lerp(v.pistol ? (B ? 0.04 : 0.13) : B ? 0.07 : 0.04, B && v.bodyAim ? 0.015 : 0, ads);
+    let pt = lerp(B ? (v.pistol ? 0.42 : 0.2) : 0, B && v.bodyAim ? 0.03 : 0, ads);
+    let rl2 = lerp(v.pistol ? (B ? -0.22 : -0.12) : B ? -0.38 : -0.03, B && v.bodyAim ? -0.12 : 0, ads);
+    // walk bob and idle breathing, reduced when aiming; the body cam's gun swings more because nothing holds it to the eye
+    const bobA = (1 - ads * 0.8), bk = B ? 1.8 : 1;
+    px += Math.sin(v.walk) * 0.012 * bobA * v.move * bk; py += -Math.abs(Math.cos(v.walk)) * 0.014 * bobA * v.move * bk + Math.sin(v.time * 1.7) * 0.002 * bk;
+    if (B) { rl2 += Math.sin(v.walk) * 0.05 * v.move * bobA; yw += Math.sin(v.time * 0.9) * 0.012 + Math.sin(v.walk) * 0.02 * v.move; }
+    // sway from looking around: the gun lags behind a turn and swings back (more with the body cam)
+    const sk = B ? 2.2 : 1;
+    px += v.swayX * 0.03 * (1 - ads * 0.7) * sk; py += v.swayY * 0.03 * (1 - ads * 0.7) * sk; yw += v.swayX * 0.08 * (1 - ads * 0.5) * sk; pt += v.swayY * 0.06 * sk;
+    if (B) rl2 += v.swayX * 0.12 * (1 - ads * 0.5);
     // recoil: back and up, snapping home
     pz += v.kick * 0.055; py += v.kick * 0.01; pt += v.kick * 0.09; yw += v.kickR * 0.03; rl2 += v.kickR * 0.04;
     // sprint: weapon swung across the chest

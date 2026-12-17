@@ -85,6 +85,7 @@ the signal box, Engine shed on the shed floor.
 | geo | `GEO` | mesh builder (40-byte vertex), primitives, lightmap charts |
 | world | `W` | collision boxes, ramps, water, grid broadphase, ray casts, soldier movement |
 | props | `PROP` | prop generators: containers, trucks, pallets, crates, barrels, conveyors, stairs, railings... |
+| clutter | `CLUT` | decoration that needs no collision: bare trees, lattice pylons and cables, scaffolding, gravel, wall-side debris; `CLUT.detail` scales it by tier |
 | map | `MAP` | map registry and the Saltworks layout: builds collision and render geometry, spawns, lanes, lamps, zones |
 | bake | `BK` | lightmap atlas, GPU sky-visibility bake, ground bounce, lamps, probe grid, static shadow map |
 | hd | `HD` | optional HD pack (Saltworks): downloads light baked on a PC and compressed scanned materials, checks they fit, hands them to `BK` and `GFX` |
@@ -133,6 +134,9 @@ sway and roll; aiming (`ads`) blends it back to the eye. The render field of vie
 | `dirt`, `halo` | lens smudges lit by bloom; warm fringe at the circle |
 | `sharpen`, `blocks`, `cnoise`, `shutter` | in-camera sharpening, compression blocks, colour noise, rolling-shutter skew |
 | `veil`, `sat`, `clip`, `lift` | housing glare, saturation, early highlight clip, black lift |
+
+Maps may define `dress(ctx)`, called by `MAP.build` after `W.build`, to place clutter that needs the collision world
+(ground height, walls) without adding any collision itself.
 
 `GFX.warp(a, b)` maps a rectilinear screen position to its place after the lens, for HUD markers. Medium and high
 compile the world shader with `ANTITILE` (two offset reads per material, blended by a large noise).

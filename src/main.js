@@ -158,6 +158,8 @@
   async function boot() {
     try {
       GFX.st.antitile = q.anti;
+      // how much clutter the maps get: low phones keep fewer, simpler trees and less gravel
+      CLUT.detail = qname === 'low' ? 0.45 : qname === 'medium' ? 0.75 : 1;
       GFX.init(cv);
       GFX.setMSAA(q.msaa);
       size();
@@ -574,13 +576,19 @@
     const bx = Math.sin(P.walk) * amp * 0.55 * mv;
     CAM.land = Math.max(0, CAM.land - dt * 2.6);
     const dip = Math.sin(Math.min(1, CAM.land) * PI) * (bc ? 0.13 : 0.08);
-    const mount = bc ? 1 - ads : 0, crouch = P.crouch ? 0.8 : 1;
+    // the camera stays on the chest when aiming (the gun comes up in front of it); only a magnified scope takes the eye
+    const scopeAim = !!s.scope ? ads : 0;
+    const mount = bc ? 1 - scopeAim : 0, crouch = P.crouch ? 0.8 : 1;
     const cu = BODY.up * mount * crouch, cf = BODY.fwd * mount;
     V3.set(CAM.eye, P.eye[0] + b0.r[0] * bx + b0.f[0] * cf, P.eye[1] + by - dip + cu, P.eye[2] + b0.r[2] * bx + b0.f[2] * cf);
     // strafing tilts the camera a touch; leaning rolls it
     const vr = P.vel[0] * b0.r[0] + P.vel[2] * b0.r[2];
     const sway = bc ? mount * PREF.bob * mv : 0;
-    CAM.roll = damp(CAM.roll, -P.lean * 0.15 - vr * (bc ? 0.007 : 0.004) * PREF.bob + Math.sin(P.walk) * (0.01 + sway * 0.022) * mv * (1 - ads) * PREF.bob, 10, dt);
+    // body cam: the torso leans into turns and rocks with each step, so the picture tilts much more than a head would
+    const yr = dt > 1e-3 && CAM.pYaw !== undefined ? clamp(wrapAng(P.yaw - CAM.pYaw) / dt, -6, 6) : 0; CAM.pYaw = P.yaw;
+    CAM.turnR = damp(CAM.turnR || 0, yr, 6, dt);
+    const tilt = bc ? (CAM.turnR * 0.045 + Math.sin(P.walk) * 0.045 * mv * (1 - ads * 0.6) + (vnoise(t * 0.35, 9.1, 0) - 0.5) * 0.09) * mount * PREF.bob : 0;
+    CAM.roll = damp(CAM.roll, -P.lean * 0.15 - vr * (bc ? 0.012 : 0.004) * PREF.bob + Math.sin(P.walk) * 0.01 * mv * (1 - ads) * PREF.bob + tilt, bc ? 5 : 10, dt);
     // shake from blasts and near misses
     const sh = FX.V.shake * 0.02 + FX.V.supp * 0.004;
     // the chest turns a little with each step and rises and falls with breathing
@@ -591,7 +599,7 @@
     // zoom: optics magnify, sprinting widens a little
     const zoom = lerp(1, s.zoom, ads);
     CAM.scoped = !!s.scope && P.ads > 0.94 && P.alive;
-    const base = bc ? lerp(bodyFov(), vfov(), ads) : vfov();
+    const base = bc ? (s.scope ? lerp(bodyFov(), vfov(), ads) : bodyFov() * lerp(1, 0.86, ads)) : vfov();
     CAM.fov = base / (CAM.scoped ? s.zoom : zoom) * (1 + spr * 0.045);
     CAM.zoom = CAM.scoped ? s.zoom : zoom;
   }
@@ -648,13 +656,13 @@
   // glass that catches bright light, a sensor with little dynamic range (skies clip to white, a strong glow), colour noise
   // in the shadows, in-camera sharpening, 8 pixel compression blocks and a rolling shutter. Aiming calms the lens.
   // The tier sets what costs texture reads: sharpening is off on low.
-  const LOOK = { fish: 0.62, circle: 1.06, dirt: 0.55, halo: 0.55, sharpen: qname === 'low' ? 0 : 0.42, blocks: 0.018, cnoise: 0.07, veil: 0.05, sat: 0.86, clip: 0.28, lift: 0.012, bloom: 0.15, expComp: 1.0 };
+  const LOOK = { fish: 0.66, circle: 0.99, dirt: 0.55, halo: 0.55, sharpen: qname === 'low' ? 0 : 0.42, blocks: 0.018, cnoise: 0.07, veil: 0.05, sat: 0.86, clip: 0.28, lift: 0.012, bloom: 0.15, expComp: 1.0 };
   function bodyPost(post, o) {
     const k = o.fxK, a = o.ads, L = LOOK;
     if (o.scoped) { post.fish = 0; post.circle = 0; }
     else {
-      post.fish = lerp(L.fish, L.fish * 0.3, a) * k;
-      post.circle = k > 0.02 ? lerp(1.9, L.circle, k) + a * 0.25 : 0;
+      post.fish = lerp(L.fish, L.fish * 0.85, a) * k;
+      post.circle = k > 0.02 ? lerp(1.9, L.circle, k) : 0;
     }
     post.lens = 0;
     post.chroma = (o.scoped ? 0.001 : 0.0042) * k;

@@ -7,7 +7,7 @@ const GFX = { mesh: () => ({}) };
 const store = new Map();
 const localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
 globalThis.__store = store;`;
-const G = load(['util', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'anim', 'weapons', 'soldier', 'nav', 'bots', 'match', 'career'],
+const G = load(['util', 'texgen', 'geo', 'world', 'props', 'clutter', 'map', 'yard', 'anim', 'weapons', 'soldier', 'nav', 'bots', 'match', 'career'],
   ['MAP', 'NAV', 'MT', 'EV', 'WP', 'CR', '__store'], stubs);
 const { MT, EV, WP, CR } = G;
 const ctx = G.MAP.build('saltworks'); G.NAV.build();

@@ -484,6 +484,45 @@ const MAP = (() => {
     f.mat('corrugated', [0.55, 0.55, 0.52]); { const y = hf(-165, -10) - 0.8; f.box(-185, y, -28, -150, y + 14, 8); }
     f.mat('brick', [0.9, 0.85, 0.8]); { const y = hf(130, 65) - 0.8; f.box(110, y, 50, 150, y + 10, 80); }
     { const y = hf(162, 10) - 0.8; f.box(150, y, -10, 175, y + 18, 30); }
+    // ---- busy edges: a winter tree line beyond the road and the side walls, a pylon line, and a building site next
+    // door on each side wrapped in scaffolding (CLUT). All of it is outside the walls: no collision.
+    const D = CLUT.detail, rng = RNG(4711);
+    const site = (x, z) => Math.abs(z) < 15 && Math.abs(x) > 44 && Math.abs(x) < 64;
+    const plant = (x, z, h, near) => { if (site(x, z)) return; CLUT.tree(f, x, hf(x, z), z, h, Math.round(x * 31 + z * 7), { depth: near ? undefined : D > 0.8 ? 4 : 3 }); };
+    for (let row = 0; row < (D > 0.5 ? 3 : 2); row++) {
+      const z0 = 47.5 + row * 6.5, step = row === 0 ? 5.5 : 7.5;
+      for (let x = -120; x <= 120; x += step / Math.max(0.6, D)) plant(x + rng.r(-2, 2), z0 + rng.r(-2, 2), rng.r(12, 20), row === 0);
+    }
+    for (const s of [-1, 1]) for (let col = 0; col < (D > 0.5 ? 2 : 1); col++) {
+      const x0 = s * (48 + col * 7);
+      for (let z = -30; z <= 44; z += 6.5 / Math.max(0.6, D)) plant(x0 + s * rng.r(-1.5, 2.5), z + rng.r(-2, 2), rng.r(8, 14), col === 0);
+    }
+    // pylons beyond the trees with three sagging conductors between them
+    const py = [[-170, 92], [-62, 84], [44, 88], [150, 96]].map(([x, z], i) => ({ x, z, y: hf(x, z) - 0.3, yaw: 0.06 * (i - 1.5) }));
+    let prev = null;
+    for (const p of py) {
+      const a = CLUT.pylon(f, p.x, p.y, p.z, p.yaw, 32);
+      if (prev) for (const [w, hh] of a.arms) for (const sx of [-1, 1]) CLUT.cable(f, [prev.x + sx * w, prev.y + hh, prev.z], [p.x + sx * w, p.y + hh, p.z], 4.5, 0.03);
+      prev = p;
+    }
+    // building sites: a three-storey concrete frame, brick infill on the ground floor, rebar out of the top, scaffolding
+    // on the face toward the plant
+    for (const s of [-1, 1]) {
+      const xa = s * 48.5, xb = s * 62, X0 = Math.min(xa, xb), X1 = Math.max(xa, xb);
+      f.mat('concrete', [0.78, 0.76, 0.72]);
+      for (let l = 1; l <= 3; l++) f.box(X0, l * 3.3 - 0.25, -12, X1, l * 3.3, 12);
+      for (let x = X0; x <= X1 + 0.01; x += (X1 - X0) / 3) for (let z = -12; z <= 12.01; z += 6) f.box(x - 0.2, 0, z - 0.2, x + 0.2, 10.2, z + 0.2);
+      f.mat('brick', [0.8, 0.72, 0.66]);
+      for (let z = -12; z < 12; z += 6) if (RNG(z * 17 + s).chance(0.7)) f.box(s > 0 ? X0 - 0.01 : X1 - 0.12, 0, z + 0.2, s > 0 ? X0 + 0.11 : X1 + 0.01, 3.05 - RNG(z + s).r(0, 1.6), z + 5.8);
+      f.mat('rust', [0.7, 0.5, 0.4]);
+      for (let x = X0; x <= X1 + 0.01; x += (X1 - X0) / 3) for (let z = -12; z <= 12.01; z += 6) for (const [ox, oz] of [[-0.12, -0.12], [0.12, -0.12], [-0.12, 0.12], [0.12, 0.12]]) f.tube([[x + ox, 10.2, z + oz], [x + ox * 1.6, 11.1, z + oz * 1.6]], 0.012, 3);
+      f.pushT(s * 47.3, 0, -s * 12, -s * PI / 2);
+      CLUT.scaffold(f, 0, 0, 0, 24, 1.1, 4, 77 + s);
+      f.pop();
+      // a pallet of blocks and a skip by the site
+      f.mat('concrete', [0.85, 0.83, 0.8]); f.box(s * 45.2 - 0.6, 0, 16.5, s * 45.2 + 0.6, 1.0, 17.7);
+      f.mat('paint', [0.85, 0.55, 0.1]); f.box(s * 46.0 - 1.0, 0, -17.5, s * 46.0 + 1.0, 1.3, -14.5);
+    }
     // headland beyond the sea
     f.mat('dirt', [0.9, 0.85, 0.75]);
     const hl = []; for (let i = 0; i <= 2; i++) { const ring = []; for (let j = 0; j <= 24; j++) { const x = -700 + j * 1400 / 24, z = -620 - i * 60; const hh = i === 0 ? -3 : 18 + 26 * fbm2(x * 0.004, i, 3, 3); ring.push({ p: [x, hh, z], n: [0, 0.6, 0.8], t: [1, 0, 0], u: x, v: hh, s: 0, l: 0 }); } hl.push(ring); }
@@ -491,6 +530,19 @@ const MAP = (() => {
   }
 
   // ------------------------------------------------ build everything
+  // ground clutter inside the walls, placed once the collision world exists: gravel on the dirt by the ponds, rubble,
+  // boards, rebar and litter along the boundary walls. None of it collides, so the navigation grid is unchanged.
+  function dressSaltworks(ctx) {
+    const ob = ctx.obj;
+    const indoor = (x, z) => ctx.rooms.some(r => x > r.mn[0] - 0.3 && x < r.mx[0] + 0.3 && z > r.mn[2] - 0.3 && z < r.mx[2] + 0.3 && r.mn[1] < 1);
+    const ok = (x, z) => !indoor(x, z) && W.waterAt(x, z) < -1e8 && !W.overlaps(x - 0.06, 0.03, z - 0.06, x + 0.06, 0.4, z + 0.06) && Math.abs(W.groundAt(x, z, 0.3)) < 0.05;
+    const yAt = (x, z) => Math.max(0, W.groundAt(x, z, 0.3));
+    CLUT.gravel(ob, -41.8, -31.6, 41.8, -10.4, 2600, 91, { ok, yAt, max: 0.1 });
+    CLUT.gravel(ob, -41.8, 10.4, 41.8, 31.8, 900, 92, { ok, yAt, max: 0.07, tint: [0.8, 0.8, 0.78] });
+    CLUT.debris(ob, [-41.6, 0, 31.9], [41.6, 0, 31.9], -1, 1.6, 120, 93, ok);
+    CLUT.debris(ob, [-41.6, 0, -31.9], [41.6, 0, -31.9], 1, 1.2, 70, 94, ok);
+    for (const s of [-1, 1]) CLUT.debris(ob, [s * 41.9, 0, -31], [s * 41.9, 0, 31], s, 1.4, 60, 95 + s, ok);
+  }
   function saltworks(ctx) {
     centre(ctx);
     half(ctx, 1); half(ctx, -1);
@@ -516,7 +568,7 @@ const MAP = (() => {
     labels: [[0, -22, 'BRINE PONDS'], [0, 0, 'WASH HALL'], [0, 25, 'SALT BARN'], [-37, -10, 'BLUE GARAGE'], [37, -10, 'RED GARAGE'], [-20, 23, 'TRUCK YARD'], [20, 23, 'TRUCK YARD']],
     // zone control: one zone in each truck yard and one on the wash hall floor
     zones: [{ id: 'A', name: 'West yard', p: [-20, 0, 23], r: 4 }, { id: 'B', name: 'Wash hall', p: [0, 0, 0], r: 4 }, { id: 'C', name: 'East yard', p: [20, 0, 23], r: 4 }],
-    build: saltworks,
+    build: saltworks, dress: dressSaltworks,
   });
   let cur = 'saltworks';
   function build(id = cur) {
@@ -527,6 +579,7 @@ const MAP = (() => {
     ctx.id = id; ctx.def = DEFS[id];
     ctx.def.build(ctx);
     W.build([-46, 0, -36], [46, 0, 36]);
+    if (ctx.def.dress) ctx.def.dress(ctx);
     // resolve lamp rooms (-2 marks street lamps that only light the outside)
     for (const l of ctx.lamps) if (l.room === -1) {
       l.room = ctx.rooms.findIndex(r => l.p[0] > r.mn[0] - 0.3 && l.p[0] < r.mx[0] + 0.3 && l.p[1] > r.mn[1] - 0.3 && l.p[1] < r.mx[1] + 0.3 && l.p[2] > r.mn[2] - 0.3 && l.p[2] < r.mx[2] + 0.3);

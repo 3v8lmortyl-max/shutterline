@@ -380,6 +380,12 @@ void main() {
     }
     col /= 6.0;
   }
+  // cheap lenses go soft toward the edge of the image circle: smear along the radius there
+  if (uP4.y > 0.0 && rho > uP4.y * 0.62) {
+    float sm = smoothstep(uP4.y * 0.62, uP4.y, rho) * 0.012;
+    vec2 rd = (suv - 0.5) * sm;
+    col = (col * 2.0 + texture(uTex, suv + rd).rgb + texture(uTex, suv - rd).rgb + texture(uTex, suv + rd * 2.0).rgb) / 5.0;
+  }
   vec3 blm = texture(uBloom, suv).rgb;
   col += blm * uP3.y;
   // dirt and smudges on the cover glass light up where bright light falls on them

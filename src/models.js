@@ -76,9 +76,9 @@ const MD = (() => {
 
   // ------------------------------------------------ hands (shared by the body and the first-person arms)
   // hand bone: fingers run along -y, the palm faces +z; the thumb sits on the -x side of the right hand, +x of the left
-  function hand(b, side, fine) {
-    const t = -side;
-    b.mat('leather', [0.2, 0.19, 0.18]);
+  function hand(b, side, fine, glove) {
+    const t = -side, gl = glove || [0.2, 0.19, 0.18];
+    b.mat('leather', gl);
     bbox(b, -0.04, -0.092, -0.02, 0.04, 0.012, 0.021, 0.011); // palm and back
     if (fine) {
       // four fingers wrapped around a grip: a straight segment then a curled one
@@ -95,7 +95,7 @@ const MD = (() => {
     } else {
       bbox(b, -0.039, -0.126, -0.006, 0.038, -0.084, 0.046, 0.01);
     }
-    b.mat('leather', [0.2, 0.19, 0.18]);
+    b.mat('leather', gl);
     bbox(b, t * 0.034, -0.07, -0.002, t * 0.057, -0.02, 0.03, 0.008); // thumb root
     bbox(b, t * 0.036, -0.1, 0.012, t * 0.052, -0.062, 0.04, 0.007); // thumb tip
   }
@@ -193,7 +193,7 @@ const MD = (() => {
   // ------------------------------------------------ first-person arms (bones 5..10 with the longer view-model bones)
   // dim: the body cam's version, with the sleeves in shadow under a plate carrier and darker, sun-faded cloth
   function fpArms(team, dim = 1) {
-    const K0 = KIT[team], K = Object.assign({}, K0, { cloth: K0.cloth.map(c => c * dim) }), b = new GEO.Builder(false, 8192);
+    const K0 = KIT[team], K = Object.assign({}, K0, { cloth: K0.cloth.map(c => c * dim) }, dim < 0.5 ? { camo: 'fabric', cloth: [0.09, 0.09, 0.1] } : {}), b = new GEO.Builder(false, 8192);
     const U = AN.VM_UPPER, F = AN.VM_FORE;
     for (const [ua, fa, hb, s] of [[5, 6, 7, -1], [8, 9, 10, 1]]) {
       b.bone = ua; b.flags = 0; b.mat(K.camo, K.cloth);
@@ -204,7 +204,7 @@ const MD = (() => {
       lathY(b, 0, 0, 0, [[0.044, -0.205], [0.049, -0.19], [0.047, -0.17], [0.052, -0.145], [0.05, -0.115], [0.055, -0.085], [0.057, -0.035], [0.055, 0.045]], 14);
       lathY(b, 0, 0, 0, [[0.05, -0.215], [0.053, -0.2], [0.05, -0.185]], 14);
       // glove cuff over the wrist
-      b.mat('leather', [0.2, 0.19, 0.18]); lathY(b, 0, 0, 0, [[0.041, -F - 0.012], [0.044, -F + 0.03], [0.046, -0.215], [0.043, -0.19]], 14);
+      b.mat('leather', dim < 0.5 ? [0.07, 0.07, 0.07] : [0.2, 0.19, 0.18]); lathY(b, 0, 0, 0, [[0.041, -F - 0.012], [0.044, -F + 0.03], [0.046, -0.215], [0.043, -0.19]], 14);
       b.mat('webbing', [0.18, 0.18, 0.18]); lathY(b, 0, 0, 0, [[0.0465, -0.268], [0.0465, -0.245]], 14);
       if (s < 0) { // watch on the left wrist, face up toward the eye
         b.mat('polymer', [0.07, 0.07, 0.075]); lathY(b, 0, 0, 0, [[0.0478, -0.238], [0.0478, -0.218]], 14);
@@ -212,7 +212,7 @@ const MD = (() => {
         b.mat('glass'); bbox(b, -0.0145, -0.237, -0.063, 0.0145, -0.219, -0.06, 0.002);
         b.mat('lamp', [0.45, 0.9, 0.7]); b.em = 10; bbox(b, -0.009, -0.231, -0.0634, 0.009, -0.225, -0.0626, 0.0005); b.em = 0;
       }
-      b.bone = hb; hand(b, s, 'vm');
+      b.bone = hb; hand(b, s, 'vm', dim < 0.5 ? [0.06, 0.06, 0.065] : null);
     }
     return b.toMesh();
   }
@@ -609,7 +609,7 @@ const MD = (() => {
   let ready = false;
   function build() {
     if (ready) return M;
-    for (const t of ['blue', 'red']) { M.soldier[t] = soldier(t).toMesh(); M.arms[t] = fpArms(t); M.armsBody[t] = fpArms(t, 0.42); }
+    for (const t of ['blue', 'red']) { M.soldier[t] = soldier(t).toMesh(); M.arms[t] = fpArms(t); M.armsBody[t] = fpArms(t, 0.2); }
     for (const id in WP.DEFS) {
       const d = WP.DEFS[id];
       M.gun[id] = d.kind === 'pistol' ? pistol(d) : rifle(id, d);

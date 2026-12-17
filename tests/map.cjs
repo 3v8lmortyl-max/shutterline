@@ -1,7 +1,7 @@
 // Map checks in Node: builds each map, then tests spawns, symmetry, collision, sight lines and the bot navigation grid.
 // usage: node tests/map.cjs [map id ...]   (default: every map)
 const { load } = require('./load.cjs');
-const G = load(['util', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'nav'], ['MAP', 'W', 'GEO', 'TG', 'V3', 'NAV', 'mulberry'], 'const GFX = { mesh: () => ({}) };');
+const G = load(['util', 'texgen', 'geo', 'world', 'props', 'clutter', 'map', 'yard', 'nav'], ['MAP', 'W', 'GEO', 'TG', 'V3', 'NAV', 'mulberry'], 'const GFX = { mesh: () => ({}) };');
 const { MAP, W, NAV } = G;
 let fails = 0;
 // what differs between maps: where the spawn rooms end, the doorways a spawn can be watched from, stairs to climb, the lanes

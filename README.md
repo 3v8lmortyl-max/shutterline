@@ -83,6 +83,13 @@ taken from any of them). Settings has **Camera** (Body cam or the old Helmet cam
   repeats (anti-tiling) and switch the Saltworks HD pack on unless it was set by hand. Phones saved on "low" before
   this change move to "auto" once.
 
+- **Busy edges (`src/clutter.js`):** both maps now have a winter tree line beyond the walls. Saltworks also gets lattice
+  power pylons with sagging lines and, on each side, a building site: a three-storey concrete frame with tube-and-clamp
+  scaffolding. Inside the walls there is gravel on the dirt by the ponds and in the yards, and rubble, boards, rebar,
+  bricks and litter along the boundary walls. All of it is made by code. Nothing inside the walls collides, and the
+  trees, pylons and sites are outside the playable area, so movement, navigation and the map tests are unchanged.
+  Low phones get fewer, simpler trees and less gravel (`CLUT.detail`).
+
 Tuning lives in `LOOK` and `BODY` in `src/main.js` (also on `window.__sl.LOOK` and `__sl.BODY` for live tweaking).
 
 ## HD test (Saltworks)

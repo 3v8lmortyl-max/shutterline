@@ -666,9 +666,23 @@ const YARD = (() => {
       b.mat('plain', [0.03, 0.03, 0.03]).pushT(x, 0, z).lathe([[4, 0], [2.8, 90], [2.6, 96]], 14).pop();
       b.em = 255; b.mat('lamp', [1, 0.06, 0.03]); for (const yy of [60, 95]) b.box(x - 0.7, yy, z - 0.7, x + 0.7, yy + 1.0, z + 0.7); b.em = 0;
     }
+    // bare trees along the embankments south and either side of the yard (CLUT), dark against the town glow
+    const D = CLUT.detail;
+    for (let x = -110; x <= 110; x += 6 / Math.max(0.6, D)) CLUT.tree(b, x + r.r(-2, 2), 0, r.r(40, 50), r.r(10, 17), Math.round(x * 13 + 5), { tint: [0.3, 0.29, 0.28], depth: D > 0.8 ? 4 : 3 });
+    for (const sx of [-1, 1]) for (let z = -28; z <= 38; z += 7 / Math.max(0.6, D)) CLUT.tree(b, sx * r.r(46, 54), 0, z + r.r(-2, 2), r.r(9, 15), Math.round(z * 17 + sx * 3), { tint: [0.3, 0.29, 0.28], depth: D > 0.8 ? 4 : 3 });
     // warehouse roofs just past the north wall
     b.mat('plain', [0.03, 0.03, 0.032]);
     for (const [x0, x1, h] of [[-44, -12, 9], [-10, 18, 11.5], [20, 44, 8]]) b.box(x0, 0, -52, x1, h, -33.5, 0b001000 ^ 0b001000);
+  }
+
+  // rubble, boards and litter along the boundary walls (no collision), placed once the collision world exists
+  function dress(ctx) {
+    const ob = ctx.obj;
+    const indoor = (x, z) => ctx.rooms.some(q => x > q.mn[0] - 0.3 && x < q.mx[0] + 0.3 && z > q.mn[2] - 0.3 && z < q.mx[2] + 0.3 && q.mn[1] < 1);
+    const ok = (x, z) => !indoor(x, z) && !W.overlaps(x - 0.06, 0.03, z - 0.06, x + 0.06, 0.4, z + 0.06) && Math.abs(W.groundAt(x, z, 0.3)) < 0.05;
+    CLUT.debris(ob, [-41.6, 0, 31.9], [41.6, 0, 31.9], -1, 1.4, 90, 193, ok);
+    CLUT.debris(ob, [-41.6, 0, -31.9], [41.6, 0, -31.9], 1, 1.2, 70, 194, ok);
+    for (const sx of [-1, 1]) CLUT.debris(ob, [sx * 41.9, 0, -31], [sx * 41.9, 0, 31], sx, 1.3, 50, 195 + sx, ok);
   }
 
   function build(ctx) {
@@ -691,7 +705,7 @@ const YARD = (() => {
     labels: [[0, -23.5, 'GOODS PLATFORM'], [0, -6.6, 'SIGNAL BOX'], [0, 20, 'ENGINE SHED'], [-37.7, 0.6, 'BLUE'], [37.7, 0.6, 'RED'], [-27, 25.5, 'FUEL DEPOT'], [27, 25.5, 'FUEL DEPOT'], [-18, -10.2, 'SIDINGS'], [18, -10.2, 'SIDINGS'], [0, 5.2, 'WEIGHBRIDGE']],
     // zone control: the junctions either side of the signal box and the floor of the engine shed
     zones: [{ id: 'A', name: 'West junction', p: [-14, 0, -3.3], r: 4 }, { id: 'B', name: 'Engine shed', p: [0, 0, 19.5], r: 3.5 }, { id: 'C', name: 'East junction', p: [14, 0, -3.3], r: 4 }],
-    build,
+    build, dress,
   });
   return { build };
 })();
