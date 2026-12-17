@@ -15,5 +15,91 @@
   "hi": 2,
   "spp": 2048,
   "bounces": 3
+ },
+ "tex": {
+  "size": 1024,
+  "rsize": 512,
+  "mats": [
+   {
+    "id": "dirty_concrete",
+    "layer": "concrete",
+    "size": 3,
+    "metal": 0
+   },
+   {
+    "id": "worn_corrugated_iron",
+    "layer": "corrugated",
+    "size": 1.8,
+    "metal": 0.169
+   },
+   {
+    "id": "green_metal_rust",
+    "layer": "paint",
+    "size": 1,
+    "metal": 0.012
+   },
+   {
+    "id": "dry_ground_01",
+    "layer": "dirt",
+    "size": 4,
+    "metal": 0
+   },
+   {
+    "id": "asphalt_02",
+    "layer": "asphalt",
+    "size": 3,
+    "metal": 0
+   },
+   {
+    "id": "concrete_wall_006",
+    "layer": "concreteWall",
+    "size": 2,
+    "metal": 0
+   },
+   {
+    "id": "factory_brick",
+    "layer": "brick",
+    "size": 1.5,
+    "metal": 0
+   },
+   {
+    "id": "container_side",
+    "layer": "container",
+    "size": 1.94,
+    "metal": 0.098
+   },
+   {
+    "id": "wood_planks",
+    "layer": "wood",
+    "size": 1.5,
+    "metal": 0
+   }
+  ],
+  "bc": {
+   "bytes": [
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968
+   ]
+  },
+  "etc": {
+   "bytes": [
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968
+   ]
+  }
  }
 }
