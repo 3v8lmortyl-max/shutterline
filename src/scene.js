@@ -185,11 +185,11 @@ const SC = (() => {
     const v = AN.viewModel({
       eye: cam.eye, b: cam.b, pts, ads: so.ads, sight: s.sightP, relief: s.relief, pistol: s.kind === 'pistol', sprint: so.sprint,
       walk: so.walk, move: clamp(so.move, 0, 1.2) * (so.ground ? 1 : 0.3), time, swayX: VM.swayX, swayY: VM.swayY, kick: so.kick, kickR: so.kickR,
-      reload: sl.reload, equip: so.equip, throwT: so.throwT >= 0 ? so.throwT : (so.cook >= 0 ? 0.0 : -1), lean: so.lean, bolt,
+      reload: sl.reload, equip: so.equip, body: !!opts.body, throwT: so.throwT >= 0 ? so.throwT : (so.cook >= 0 ? 0.0 : -1), lean: so.lean, bolt,
     });
     if (opts.hide) return v;
     GFX.beginViewmodel(opts.fov || 62 * DEG);
-    GFX.drawSkin(MD.M.arms[so.team], v.bones, { team: MD.TEAM[so.team] });
+    GFX.drawSkin((opts.body && MD.M.armsBody ? MD.M.armsBody : MD.M.arms)[so.team], v.bones, { team: MD.TEAM[so.team] });
     gun(sl, v.w, { vm: true, hand: v.bones.subarray(7 * 16, 8 * 16) });
     if (holding(so)) handNade(v.bones.subarray(10 * 16, 11 * 16));
     // reflex and holographic reticles: a lit dot (and ring) projected along the bore, just in front of the glass

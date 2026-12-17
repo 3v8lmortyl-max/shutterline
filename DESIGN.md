@@ -2,7 +2,7 @@
 
 Shutterline is an original bot shooter for phone and desktop browsers: 4v4 team deathmatch, 4v4 zone control and an
 eight-operator free-for-all, on two maps. Every match is seen through
-the helmet camera each operator wears, so the picture has a wide lens, sensor noise and a REC overlay. It takes cues
+the body camera each operator wears on the chest (a helmet cam is a setting), so the picture has a fisheye lens, sensor noise and a REC overlay. It takes cues
 from three places, as inspiration only: the 4v4 first-to-40 team deathmatch format of mobile battle royale games,
 the lens-and-motion realism of bodycam shooters, and the fast aim-down-sights gunplay of arcade military shooters.
 No names, characters, maps, weapons or art from any existing game are used. Like Frostseed Vault, everything
@@ -119,6 +119,23 @@ the signal box, Engine shed on the shed floor.
 
 Flags (object shader): bit 0 takes the team colour, bit 1 can be painted by a weapon finish. Cutouts come from the
 albedo alpha, not a flag.
+
+## Body cam (default camera)
+
+`main.js` `playerCam` moves the camera to the chest rig (`BODY.up` -0.25 m, `BODY.fwd` 0.13 m) and adds torso bounce,
+sway and roll; aiming (`ads`) blends it back to the eye. The render field of view is the setting + 28 degrees
+(`bodyFov`). `bodyPost` fills the extra post fields from `LOOK`:
+
+| Field | Meaning |
+|---|---|
+| `fish` | blend from rectilinear to equidistant fisheye (0..1) |
+| `circle` | image circle radius in half-widths (0: none) |
+| `dirt`, `halo` | lens smudges lit by bloom; warm fringe at the circle |
+| `sharpen`, `blocks`, `cnoise`, `shutter` | in-camera sharpening, compression blocks, colour noise, rolling-shutter skew |
+| `veil`, `sat`, `clip`, `lift` | housing glare, saturation, early highlight clip, black lift |
+
+`GFX.warp(a, b)` maps a rectilinear screen position to its place after the lens, for HUD markers. Medium and high
+compile the world shader with `ANTITILE` (two offset reads per material, blended by a large noise).
 
 ## Lighting
 

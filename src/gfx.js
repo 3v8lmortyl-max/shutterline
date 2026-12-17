@@ -1,7 +1,7 @@
 // ---------- WebGL2 renderer: HDR + MSAA, PBR, sun shadows, sprites, decals, bloom, exposure, helmet-cam lens ----------
 const GFX = (() => {
   let gl = null, cv = null;
-  const st = { w: 1, h: 1, scale: 1, cssW: 1, cssH: 1, msaa: 4, quality: 2 };
+  const st = { w: 1, h: 1, scale: 1, cssW: 1, cssH: 1, msaa: 4, quality: 2, antitile: false };
   const caps = { cbf: false, fblend: false, aniso: null, maxAniso: 1, maxSamples: 0, ldr: false };
   const stats = { draws: 0, tris: 0 };
   const FR = new Float32Array(SH.FRAME_FLOATS); let ubo = null;
@@ -42,14 +42,46 @@ void material(vec2 uv, float lay, out vec4 A, out vec4 Bn) {
     A = texture(uAlb, t); Bn = texture(uNrm, t);
   }
 }`;
+  // Anti-tiling (medium and high): a large, slow noise picks one of eight offsets of the texture for each patch of a
+  // surface and blends two neighbouring offsets, so a stain or a rust blot no longer repeats on a visible grid
+  // (after Inigo Quilez's "texture repetition" technique 3). Translation only, so the tangent frame stays valid.
+  const ANTI = `
+void materialAT(vec2 uv, float lay, out vec4 A, out vec4 Bn) {
+  vec4 h = uHD[int(lay + 0.5)];
+  float k = texture(uNoise, uv * 0.21 + vec2(0.13, 0.71)).b * 1.6 + texture(uNoise, uv * 0.7).r * 0.4;
+  float l = k * 8.0, f = fract(l), ia = floor(l), ib = ia + 1.0;
+  vec2 oa = sin(vec2(3.0, 7.0) * ia), ob = sin(vec2(3.0, 7.0) * ib);
+  vec4 a1, a2, n1, n2;
+  if (h.x >= 0.0) {
+    // scanned (HD) layer: same idea in the scan's own uv
+    vec2 su = uv * h.y, gx = dFdx(uv) * h.y, gy = dFdy(uv) * h.y;
+    vec3 ta = vec3(su + oa, h.x), tb = vec3(su + ob, h.x);
+    a1 = vec4(textureGrad(uHDA, ta, gx, gy).rgb, 1.0); a2 = vec4(textureGrad(uHDA, tb, gx, gy).rgb, 1.0);
+    n1 = vec4(textureGrad(uHDN, ta, gx, gy).rg, textureGrad(uHDR, ta, gx, gy).r, h.w);
+    n2 = vec4(textureGrad(uHDN, tb, gx, gy).rg, textureGrad(uHDR, tb, gx, gy).r, h.w);
+  } else {
+    vec2 gx = dFdx(uv), gy = dFdy(uv);
+    a1 = textureGrad(uAlb, vec3(uv + oa, lay), gx, gy); a2 = textureGrad(uAlb, vec3(uv + ob, lay), gx, gy);
+    n1 = textureGrad(uNrm, vec3(uv + oa, lay), gx, gy); n2 = textureGrad(uNrm, vec3(uv + ob, lay), gx, gy);
+  }
+  float m = smoothstep(0.2, 0.8, f - 0.1 * dot(a1.rgb - a2.rgb, vec3(1.0)));
+  A = mix(a1, a2, m); Bn = mix(n1, n2, m);
+}`;
   const FS_WORLD = `
 uniform sampler2DArray uAlb; uniform sampler2DArray uNrm; uniform sampler2D uLM; uniform sampler2D uNoise;
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; in vec2 vL; flat in vec2 vB; in vec4 vC;
 out vec4 oC;
 ` + HDMAT + NMAP + `
+#if defined(ANTITILE) && !defined(CUT)
+` + ANTI + `
+#endif
 void main() {
   vec4 A, Bn;
+#if defined(ANTITILE) && !defined(CUT)
+  materialAT(vU, vB.x, A, Bn);
+#else
   material(vU, vB.x, A, Bn);
+#endif
 #ifdef CUT
   if (A.a < 0.5) discard;
 #endif
@@ -304,54 +336,112 @@ uniform vec4 uP0; // x lens barrel, y chroma, z vignette, w grain
 uniform vec4 uP1; // xy motion blur (uv), z exposure compensation, w time
 uniform vec4 uP2; // x hurt, y white flash, z desaturation, w scope radius
 uniform vec4 uP3; // x aspect, y bloom strength, z exposure min, w exposure max
+uniform vec4 uP4; // body cam: x fisheye amount, y image circle radius (0: none), z sharpening, w rolling-shutter skew
+uniform vec4 uP5; // body cam: x lens dirt, y rim halation, z compression blocks, w colour noise
+uniform vec4 uP6; // x tan(half horizontal angle of the render), y that angle, zw texel size
+uniform vec4 uP7; // x veil (glare inside the glass), y saturation, z highlight clip (0: plain tone curve), w black lift
 in vec2 vUV; out vec4 oC;
+vec3 tap(vec2 uv, vec2 ca) { return vec3(texture(uTex, uv + ca).r, texture(uTex, uv).g, texture(uTex, uv - ca).b); }
 void main() {
   float asp = uP3.x;
   vec2 c = (vUV - 0.5) * vec2(asp, 1.0);
+  // rolling shutter: the sensor reads rows top to bottom, so a fast turn leans verticals
+  c.x += uP4.w * (vUV.y - 0.5);
+  // fisheye: q is in units of the half width; the render is rectilinear, so a pixel at angle th from the axis
+  // lies at tan(th) on it. An equidistant lens puts that angle at a radius proportional to th.
+  vec2 q = c / (0.5 * asp);
+  float rho = length(q);
+  float th = uP6.y, rf = tan(min(rho * th, 1.5)) / uP6.x;
+  float rs = mix(rho, rf, uP4.x);
+  q *= rho > 1e-5 ? rs / rho : 1.0;
+  c = q * (0.5 * asp);
   float r2 = dot(c, c), k = uP0.x;
   float rc2 = 0.25 * (asp * asp + 1.0);
   vec2 ci = c * (1.0 + k * r2) / (1.0 + k * rc2);
   vec2 suv = ci / vec2(asp, 1.0) + 0.5;
-  vec2 ca = ci / vec2(asp, 1.0) * uP0.y * (0.35 + r2);
+  // colour fringes grow toward the rim of the lens
+  float rr = max(r2, rho * rho * 0.25 * asp * asp * uP4.x);
+  vec2 ca = ci / vec2(asp, 1.0) * uP0.y * (0.35 + rr * (1.0 + 2.5 * uP4.x));
   vec3 col;
   vec2 mv = uP1.xy;
   if (dot(mv, mv) < 4e-6) {
-    col = vec3(texture(uTex, suv + ca).r, texture(uTex, suv).g, texture(uTex, suv - ca).b);
+    col = tap(suv, ca);
+    // in-camera sharpening: the halo that small sensors add to every edge
+    if (uP4.z > 0.0) {
+      vec2 tx = uP6.zw;
+      vec3 bl = (texture(uTex, suv + vec2(tx.x, 0.0)).rgb + texture(uTex, suv - vec2(tx.x, 0.0)).rgb + texture(uTex, suv + vec2(0.0, tx.y)).rgb + texture(uTex, suv - vec2(0.0, tx.y)).rgb) * 0.25;
+      col = max(col + (col - bl) * uP4.z, vec3(0.0));
+    }
   } else {
     col = vec3(0.0);
     for (int i = 0; i < 6; i++) {
       vec2 o = mv * (float(i) / 5.0 - 0.5);
-      col += vec3(texture(uTex, suv + o + ca).r, texture(uTex, suv + o).g, texture(uTex, suv + o - ca).b);
+      col += tap(suv + o, ca);
     }
     col /= 6.0;
   }
-  col += texture(uBloom, suv).rgb * uP3.y;
+  vec3 blm = texture(uBloom, suv).rgb;
+  col += blm * uP3.y;
+  // dirt and smudges on the cover glass light up where bright light falls on them
+  if (uP5.x > 0.0) {
+    vec2 dq = vUV * vec2(asp, 1.0);
+    float smudge = smoothstep(0.52, 0.78, texture(uNoise, dq * 0.31 + vec2(0.37, 0.11)).b) * 0.8 + smoothstep(0.6, 0.9, texture(uNoise, dq * 0.9 + vec2(0.7, 0.2)).r) * 0.5;
+    float speck = smoothstep(0.93, 1.0, texture(uNoise, dq * 1.7).a) * smoothstep(0.4, 0.7, texture(uNoise, dq * 0.2).g);
+    col += blm * (smudge + speck * 3.0) * uP5.x + texture(uBloom, vec2(0.5)).rgb * smudge * uP5.x * 0.15;
+  }
   bool ldr = uP3.z < 0.0;
   if (!ldr) {
     float avgL = exp2(texture(uLum, vec2(0.5)).r);
     float ex = clamp(0.16 / max(avgL, 1e-4), uP3.z, uP3.w) * uP1.z;
     col *= ex;
     col += uP2.y * vec3(1.6, 1.55, 1.5);
-    col = aces(col);
+    // glare inside the housing: a little of the overall light lifts the whole picture
+    col += avgL * ex * uP7.x * vec3(0.95, 1.0, 1.0);
+    if (uP7.z > 0.0) {
+      // a small sensor's tone curve: a steep middle and highlights that clip to white early
+      col = aces(col * (1.0 + uP7.z));
+      col = clamp(col / (1.0 - 0.35 * uP7.z), 0.0, 1.0);
+    } else col = aces(col);
   } else col += uP2.y * 0.7;
   float l = luma(col);
-  col = mix(vec3(l), col, 0.84 - uP2.z * 0.84);
-  col = col * vec3(0.985, 1.0, 0.975) + vec3(0.010, 0.014, 0.013) * (1.0 - l);
+  col = mix(vec3(l), col, (0.84 - uP2.z * 0.84) * (uP7.y > 0.0 ? uP7.y : 1.0));
+  col = col * vec3(0.985, 1.0, 0.975) + vec3(0.010, 0.014, 0.013) * (1.0 - l) + uP7.w * (1.0 - l) * (1.0 - l);
   float hurt = uP2.x;
   if (hurt > 0.0) {
     float e = smoothstep(0.25, 1.05, length(c / vec2(asp, 1.0)) * 1.55);
     col = mix(col, vec3(l * 0.9), hurt * 0.55);
     col = mix(col, col * vec3(1.0, 0.18, 0.15) + vec3(0.12, 0.0, 0.0), e * hurt);
   }
-  float vr = length(c) / (0.5 * sqrt(asp * asp + 1.0));
+  float vr = length((vUV - 0.5) * vec2(asp, 1.0)) / (0.5 * sqrt(asp * asp + 1.0));
   col *= 1.0 - uP0.z * smoothstep(0.42, 1.05, vr);
+  // the lens throws a round image that does not fill the sensor: dark corners with a warm fringe at the edge
+  float R = uP4.y;
+  if (R > 0.0) {
+    float ro = length((vUV - 0.5) * vec2(asp, 1.0) / (0.5 * asp));
+    float ring = smoothstep(R - 0.16, R - 0.05, ro) * (1.0 - smoothstep(R - 0.05, R + 0.03, ro));
+    col += ring * uP5.y * vec3(1.0, 0.45, 0.12) * (0.1 + 1.4 * l * l);
+    col *= 1.0 - smoothstep(R - 0.16, R + 0.06, ro) * 0.97;
+    col *= 1.0 - smoothstep(0.995, 1.04, max(abs(suv.x - 0.5), abs(suv.y - 0.5)) * 2.0);
+  }
   if (uP2.w > 0.0) {
-    float d = length(c);
+    float d = length((vUV - 0.5) * vec2(asp, 1.0));
     col *= smoothstep(uP2.w + 0.004, uP2.w - 0.012, d);
   }
   vec2 gq = vUV * vec2(asp, 1.0) * 3.1 + fract(uP1.w * vec2(17.31, 23.73));
   float g = texture(uNoise, gq).a - 0.5;
   col += g * uP0.w * (0.75 - 0.5 * l);
+  if (uP5.w > 0.0) {
+    // colour noise, strongest in the shadows like a small sensor pushed hard
+    vec3 cn = vec3(texture(uNoise, gq + vec2(0.31, 0.17)).a, texture(uNoise, gq + vec2(0.53, 0.71)).a, texture(uNoise, gq + vec2(0.13, 0.43)).a) - 0.5;
+    col += (cn - (cn.r + cn.g + cn.b) / 3.0) * uP5.w * (1.0 - l) * (1.0 - l);
+  }
+  if (uP5.z > 0.0) {
+    // video compression: flat dark areas break into 8 pixel blocks that shift from frame to frame
+    vec2 blk = floor(gl_FragCoord.xy / 8.0);
+    float bn = texture(uNoise, blk / 64.0 + fract(uP1.w * vec2(3.17, 5.71))).a - 0.5;
+    col += bn * uP5.z * (1.0 - smoothstep(0.05, 0.4, l)) * 0.6;
+    col = mix(col, floor(col * 48.0 + 0.5) / 48.0, uP5.z * 10.0 * (1.0 - l));
+  }
   col = clamp(col, 0.0, 1.0);
   oC = vec4(ldr ? col : toSRGB(col), 1.0);
 }`;
@@ -497,8 +587,9 @@ void main() {
     ubo = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, ubo); gl.bufferData(gl.UNIFORM_BUFFER, FR.byteLength, gl.DYNAMIC_DRAW);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
     emptyVAO = gl.createVertexArray();
-    program('world', VS_WORLD, FS_WORLD);
-    program('worldCut', VS_WORLD, FS_WORLD, '#define CUT\n');
+    const at = st.antitile ? '#define ANTITILE\n' : '';
+    program('world', VS_WORLD, FS_WORLD, at);
+    program('worldCut', VS_WORLD, FS_WORLD, at + '#define CUT\n');
     program('obj', VS_OBJ, FS_OBJ);
     program('skin', VS_OBJ, FS_OBJ, '#define SKIN\n');
     program('water', VS_WORLD, FS_WATER);
@@ -912,9 +1003,32 @@ void main() {
     gl.uniform4f(pr.u.uP1, post.mbx || 0, post.mby || 0, caps.ldr ? 1 : post.expComp, post.time || 0);
     gl.uniform4f(pr.u.uP2, post.hurt || 0, post.flash || 0, post.desat || 0, post.scope || 0);
     gl.uniform4f(pr.u.uP3, st.w / st.h, caps.ldr ? post.bloom * 0.5 : post.bloom, caps.ldr ? -1 : (post.expMin || 0.35), caps.ldr ? -1 : (post.expMax || 4.5));
+    // body cam lens (all zero for the plain helmet cam)
+    const tth = Math.tan(cam.fov / 2) * cam.asp;
+    LENS.fish = post.fish || 0; LENS.tth = tth; LENS.th = Math.atan(tth); LENS.asp = cam.asp;
+    gl.uniform4f(pr.u.uP4, post.fish || 0, post.circle || 0, post.sharpen || 0, post.shutter || 0);
+    gl.uniform4f(pr.u.uP5, post.dirt || 0, post.halo || 0, post.blocks || 0, post.cnoise || 0);
+    gl.uniform4f(pr.u.uP6, tth, Math.atan(tth), 1 / st.w, 1 / st.h);
+    gl.uniform4f(pr.u.uP7, post.veil || 0, post.sat || 0, caps.ldr ? 0 : (post.clip || 0), post.lift || 0);
     if (!lumT) setTex('uLum', one);
     full(pr);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+  }
+  // where a point of the rectilinear render ends up on screen after the body cam lens.
+  // a, b: right and up, in units of half the screen height (as a plain projection gives them); returns [a, b] warped
+  const LENS = { fish: 0, tth: 1, th: 0.785, asp: 1 };
+  function warp(a, b, o = [0, 0]) {
+    const f = LENS.fish;
+    if (f <= 0) { o[0] = a; o[1] = b; return o; }
+    const rs = Math.hypot(a, b) / LENS.asp;
+    if (rs < 1e-6) { o[0] = a; o[1] = b; return o; }
+    let r = rs;
+    for (let i = 0; i < 6; i++) {
+      const x = Math.min(r * LENS.th, 1.5), c = Math.cos(x);
+      const g = lerp(r, Math.tan(x) / LENS.tth, f) - rs, d = lerp(1, LENS.th / (LENS.tth * c * c), f);
+      r = Math.max(0, r - g / d);
+    }
+    o[0] = a * r / rs; o[1] = b * r / rs; return o;
   }
   function readExposure() { // average log2 luminance of the last frame (for HUD/debug)
     if (!T.ad) return 0;
@@ -926,7 +1040,7 @@ void main() {
   return {
     init, program, use, setHD, compile, tex2D, depthTex, fbo, rb, setTex, mesh, freeMesh, draw, resize, setCamera, viewmodelProj, boxVisible, sphereVisible,
     setEnv, setTime, setWeather, setProbeGrid, setMisc, setLights, upload, setMSAA, shadowSetup, shadowBegin, shadowMesh, shadowSkin, shadowEnd, clearDyn,
-    delTex, beginMain, drawWorld, drawWater, drawObj, drawSkin, drawSky, beginViewmodel, spriteBegin, sprite, spriteFlush, drawDecals, endMain, full, readExposure,
+    delTex, warp, LENS, beginMain, drawWorld, drawWater, drawObj, drawSkin, drawSky, beginViewmodel, spriteBegin, sprite, spriteFlush, drawDecals, endMain, full, readExposure,
     st, caps, stats, cam, P, UNIT, FR, SS, SD, T, tex, get gl() { return gl; }, get emptyVAO() { return emptyVAO; },
   };
 })();

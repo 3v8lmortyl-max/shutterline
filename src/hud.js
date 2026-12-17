@@ -116,7 +116,7 @@ const HUD = (() => {
     if (e.kill) n.el.classList.add('kill');
     n.el.classList.remove('pop'); void n.el.offsetWidth; n.el.classList.add('pop');
   }
-  const nd = [0, 0, 0];
+  const nd = [0, 0, 0], wq = [0, 0];
   function dmgNums(v, dt) {
     const cam = v.cam, W2 = innerWidth, H2 = innerHeight;
     for (let i = st.nums.length - 1; i >= 0; i--) {
@@ -126,7 +126,8 @@ const HUD = (() => {
       V3.set(nd, n.p[0] - cam.eye[0], n.p[1] + 0.25 + n.t * 0.5 - cam.eye[1], n.p[2] - cam.eye[2]);
       const dz = V3.dot(nd, cam.b.f), tf = Math.tan(cam.fov / 2);
       if (dz < 0.3) { css(n.el, 'display', 'none'); continue; }
-      const sx = W2 / 2 + V3.dot(nd, cam.b.r) / dz / tf * (H2 / 2) + n.side * 16, sy = H2 / 2 - V3.dot(nd, cam.b.u) / dz / tf * (H2 / 2);
+      const w = GFX.warp(V3.dot(nd, cam.b.r) / dz / tf, V3.dot(nd, cam.b.u) / dz / tf, wq);
+      const sx = W2 / 2 + w[0] * (H2 / 2) + n.side * 16, sy = H2 / 2 - w[1] * (H2 / 2);
       css(n.el, 'display', '');
       css(n.el, 'transform', `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px)`);
       css(n.el, 'opacity', clamp((life - n.t) / 0.45, 0, 1).toFixed(2));
@@ -212,7 +213,7 @@ const HUD = (() => {
     const showX = so && so.alive && v.ads < 0.4 && so.sprint < 0.4 && so.throwT < 0 && !st.big;
     cls(E.xh, 'hide', !showX);
     if (showX) {
-      const px = Math.tan(v.spread) / Math.tan(v.fov / 2) * (innerHeight / 2);
+      const px = GFX.warp(Math.tan(v.spread) / Math.tan(v.fov / 2), 0, wq)[0] * (innerHeight / 2);
       const gap = clamp(px, 4, 120).toFixed(1) + 'px';
       if (E.xh.__g !== gap) { E.xh.style.setProperty('--g', gap); E.xh.__g = gap; }
     }
@@ -341,7 +342,8 @@ const HUD = (() => {
         const f = cam.b.f, r = cam.b.r, u = cam.b.u, dz = V3.dot(zd, f);
         const dist = Math.hypot(z.p[0] - P.pos[0], z.p[2] - P.pos[2]);
         if (dz > 0.5 && !(dist < z.r && P.alive)) {
-          const sx = W2 / 2 + V3.dot(zd, r) / dz / tf * (H2 / 2), sy = H2 / 2 - V3.dot(zd, u) / dz / tf * (H2 / 2);
+          const w = GFX.warp(V3.dot(zd, r) / dz / tf, V3.dot(zd, u) / dz / tf, wq);
+          const sx = W2 / 2 + w[0] * (H2 / 2), sy = H2 / 2 - w[1] * (H2 / 2);
           show = true;
           css(m, 'left', clamp(sx, 30, W2 - 30).toFixed(0) + 'px'); css(m, 'top', clamp(sy, 60, H2 - 40).toFixed(0) + 'px');
           txt(m.lastChild, Math.round(dist) + ' m');

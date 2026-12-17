@@ -355,10 +355,11 @@ const AN = (() => {
     // hip and aimed positions of the weapon origin in camera space
     const sx = v.sight[0], sy = v.sight[1], sz = v.sight[2];
     // the pistol sits further out, toed in and canted so its slide reads from the side
-    const hipP = v.pistol ? [0.12, -0.135, -0.43] : [0.13, -0.15, -0.3];
+    // body cam: the camera sits on the chest, so the gun is seen from behind and below, low in the middle of the picture
+    const hipP = v.body ? (v.pistol ? [0.03, -0.12, -0.5] : [0.025, -0.19, -0.42]) : v.pistol ? [0.12, -0.135, -0.43] : [0.13, -0.15, -0.3];
     const adsP = [-sx, -sy, -(v.relief || 0.16) - sz];
     let px = lerp(hipP[0], adsP[0], ads), py = lerp(hipP[1], adsP[1], ads), pz = lerp(hipP[2], adsP[2], ads);
-    let yw = lerp(v.pistol ? 0.13 : 0.04, 0, ads), pt = 0, rl2 = lerp(v.pistol ? -0.12 : -0.03, 0, ads);
+    let yw = lerp(v.pistol ? 0.13 : v.body ? 0.02 : 0.04, 0, ads), pt = lerp(v.body ? 0.17 : 0, 0, ads), rl2 = lerp(v.pistol ? -0.12 : -0.03, 0, ads);
     // walk bob and idle breathing, reduced when aiming
     const bobA = (1 - ads * 0.8);
     px += Math.sin(v.walk) * 0.012 * bobA * v.move; py += -Math.abs(Math.cos(v.walk)) * 0.014 * bobA * v.move + Math.sin(v.time * 1.7) * 0.002;

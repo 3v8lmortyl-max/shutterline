@@ -191,8 +191,9 @@ const MD = (() => {
   }
 
   // ------------------------------------------------ first-person arms (bones 5..10 with the longer view-model bones)
-  function fpArms(team) {
-    const K = KIT[team], b = new GEO.Builder(false, 8192);
+  // dim: the body cam's version, with the sleeves in shadow under a plate carrier and darker, sun-faded cloth
+  function fpArms(team, dim = 1) {
+    const K0 = KIT[team], K = Object.assign({}, K0, { cloth: K0.cloth.map(c => c * dim) }), b = new GEO.Builder(false, 8192);
     const U = AN.VM_UPPER, F = AN.VM_FORE;
     for (const [ua, fa, hb, s] of [[5, 6, 7, -1], [8, 9, 10, 1]]) {
       b.bone = ua; b.flags = 0; b.mat(K.camo, K.cloth);
@@ -604,11 +605,11 @@ const MD = (() => {
   }
 
   // ------------------------------------------------ build everything (needs GFX and the texture layers)
-  const M = { soldier: {}, arms: {}, gun: {}, optic: {}, comp: null, grip: null, nade: null, casing: {}, mag: {}, magX: {} };
+  const M = { soldier: {}, arms: {}, armsBody: {}, gun: {}, optic: {}, comp: null, grip: null, nade: null, casing: {}, mag: {}, magX: {} };
   let ready = false;
   function build() {
     if (ready) return M;
-    for (const t of ['blue', 'red']) { M.soldier[t] = soldier(t).toMesh(); M.arms[t] = fpArms(t); }
+    for (const t of ['blue', 'red']) { M.soldier[t] = soldier(t).toMesh(); M.arms[t] = fpArms(t); M.armsBody[t] = fpArms(t, 0.42); }
     for (const id in WP.DEFS) {
       const d = WP.DEFS[id];
       M.gun[id] = d.kind === 'pistol' ? pistol(d) : rifle(id, d);

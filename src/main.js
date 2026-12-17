@@ -3,18 +3,37 @@
   const $ = id => document.getElementById(id);
   const cv = $('cv');
   const QUALITY = {
-    low: { scale: 0.75, msaa: 0, tex: 256, lmMax: 1024, density: 3.2, shadow: 2048, dirs: 48, dirSize: 1024 },
-    medium: { scale: 1.0, msaa: 2, tex: 512, lmMax: 2048, density: 4.5, shadow: 4096, dirs: 96, dirSize: 1536 },
-    high: { scale: 1.0, msaa: 4, tex: 512, lmMax: 2048, density: 6, shadow: 4096, dirs: 160, dirSize: 2048 },
+    low: { scale: 0.75, msaa: 0, tex: 256, lmMax: 1024, density: 3.2, shadow: 2048, dirs: 48, dirSize: 1024, anti: false },
+    medium: { scale: 1.0, msaa: 2, tex: 512, lmMax: 2048, density: 4.5, shadow: 4096, dirs: 96, dirSize: 1536, anti: true },
+    high: { scale: 1.0, msaa: 4, tex: 512, lmMax: 2048, density: 6, shadow: 4096, dirs: 160, dirSize: 2048, anti: true },
   };
   const touch = matchMedia('(pointer: coarse)').matches;
+  // Graphics "auto": desktops get high; phones are sorted by their GPU. Recent Adreno (640 and up), Mali G76 and later,
+  // Immortalis, Xclipse and Apple GPUs get medium (full scanned-style materials, anti-aliasing, a sharper body cam);
+  // everything else keeps low, the fallback that runs on any WebGL 2 phone.
+  function autoQ() {
+    if (!touch) return 'high';
+    let r = '';
+    try {
+      const g = document.createElement('canvas').getContext('webgl2');
+      if (g) {
+        const e = g.getExtension('WEBGL_debug_renderer_info');
+        r = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER) || '');
+        const lose = g.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+      }
+    } catch (e) { }
+    const a = /Adreno[^0-9]*(\d{3})/i.exec(r); if (a) return +a[1] >= 640 ? 'medium' : 'low';
+    if (/Immortalis|Xclipse|Apple/i.test(r)) return 'medium';
+    const m = /Mali-G(\d+)/i.exec(r); if (m) { const n = +m[1]; return (n >= 76 && n < 100) || n >= 610 ? 'medium' : 'low'; }
+    return 'low';
+  }
   // ------------------------------------------------ preferences (kept in local storage)
   const store = {
     get(k, d) { try { const v = localStorage.getItem('shutterline.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('shutterline.' + k, JSON.stringify(v)); } catch (e) { } },
   };
   const DEF = {
-    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: touch ? 'low' : 'high', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
+    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: 'auto', cam: 'body', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
     invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
     assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
@@ -24,6 +43,9 @@
   if (stored.toggleAds && !stored.adsMode) stored.adsMode = 'tap';
   delete stored.toggleAds;
   const PREF = Object.assign({}, DEF, stored);
+  // before the body cam, phones were saved with "low": move them to "auto" once (a later pick is kept)
+  if (!stored.gfxV) { if (touch && PREF.q === 'low') PREF.q = 'auto'; PREF.gfxV = 1; }
+  if (!['body', 'helmet'].includes(PREF.cam)) PREF.cam = 'body';
   const MODES3 = ['tap', 'hold', 'mixed'];
   if (!MODES3.includes(PREF.adsMode)) PREF.adsMode = DEF.adsMode; if (!MODES3.includes(PREF.leanMode)) PREF.leanMode = DEF.leanMode;
   if (!['off', 'scope', 'on'].includes(PREF.gyro)) PREF.gyro = 'off';
@@ -44,11 +66,14 @@
   if (!MT.MODES[PREF.mode]) PREF.mode = 'tdm';
   const tagLine = () => { const D = MAP.DEFS[MAP.current] || MAP.DEFS.saltworks; $('tagLine').textContent = `${MT.MODES[PREF.mode].tag} · ${D.name} · helmet camera`; };
   const params = new URLSearchParams(location.search);
-  const qname = params.get('q') || PREF.q;
+  const qname = params.get('q') || (PREF.q === 'auto' ? autoQ() : PREF.q);
   const q = QUALITY[qname] || QUALITY.high;
   const save = () => store.set('prefs', PREF);
-  // HD pack test (Saltworks): ?hd=1 switches it on and keeps it on, ?hd=0 switches it off
+  // HD pack test (Saltworks): ?hd=1 switches it on and keeps it on, ?hd=0 switches it off.
+  // Until it is set, it follows the graphics tier: on for medium and high (scanned materials and PC-baked light are
+  // most of what makes Saltworks look photographed), off for low.
   if (params.has('hd')) { PREF.hd = params.get('hd') === '1'; save(); }
+  else if (PREF.hd === undefined) PREF.hd = qname !== 'low';
 
   let ctx = null, t = 0, last = 0, ready = false, state = 'boot', paused = false, endT = 0, fpsN = 0, fpsT = 0, fps = 0;
   const CAM = { eye: [0, 2, 0], yaw: 0, pitch: 0, roll: 0, fov: 70 * DEG, b: null, land: 0, shake: 0, dYaw: 0, dPitch: 0, specT: 0, spec: null, deathYaw: 0, deathPitch: 0, deathInit: false, first: true };
@@ -125,10 +150,14 @@
   }
   // vertical field of view from the horizontal setting (measured on a 16:9 screen)
   const vfov = () => 2 * Math.atan(Math.tan(PREF.fov * DEG / 2) / (16 / 9));
+  // the body cam renders wider (the lens squeezes the edges back in); the setting still widens or narrows it
+  const body = () => PREF.cam !== 'helmet';
+  const bodyFov = () => 2 * Math.atan(Math.tan(Math.min(132, PREF.fov + 28) * DEG / 2) / (16 / 9));
 
   // ------------------------------------------------ boot
   async function boot() {
     try {
+      GFX.st.antitile = q.anti;
       GFX.init(cv);
       GFX.setMSAA(q.msaa);
       size();
@@ -389,12 +418,13 @@
       ${rng('sGyroA', 'Gyro sensitivity (scope)', 0.1, 4, 0.05, PREF.gyroAds, x => Math.round(x * 100) + '%')}` : ''}
       <h3>Display</h3>
       ${tog('sDmg', 'Damage numbers (body and head)', PREF.dmgNums !== false)}
-      <div class="field">Graphics <span id="sQ">${opts([['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], qname)}</span></div>
+      <div class="field">Graphics <span id="sQ">${opts([['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], PREF.q)}</span></div>
+      <div class="field">Camera <span id="sCam">${opts([['body', 'Body cam'], ['helmet', 'Helmet cam']], PREF.cam)}</span></div>
       ${tog('sHD', 'HD test on Saltworks', PREF.hd)}
       <p class="muted" id="sHDNote">${hdText()}</p>
       ${rng('sScale', 'Render scale', 0.5, 1, 0.05, PREF.scale, x => Math.round(x * 100) + '%')}
       ${rng('sFov', 'Field of view', 70, 110, 1, PREF.fov, x => x + '°')}
-      ${rng('sFx', 'Helmet-cam lens', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
+      ${rng('sFx', 'Lens look (fisheye, glass, noise)', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
       ${rng('sBob', 'Head bob', 0, 1, 0.05, PREF.bob, x => Math.round(x * 100) + '%')}
       ${tog('sDyn', 'Steady frame rate (lowers the resolution when the phone or PC falls behind)', PREF.dynRes !== false)}${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
       ${touch && FS.can() ? tog('sFull', 'Full screen (hides the browser bars)', PREF.fullscreen !== false) : ''}
@@ -427,7 +457,8 @@
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
     bindOpts(P, '#sHD .opts', v => { PREF.hd = v === '1'; save(); HD.want(PREF.hd, MAP.current); hdT = 0; hdNote(); relight(); });
-    bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = v === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
+    bindOpts(P, '#sCam .opts', v => { PREF.cam = v; save(); });
+    bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = (v === 'auto' ? autoQ() : v) === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
   }
   function helpPanel() {
     const k = a => IN.BIND[a].map(c => `<kbd>${IN.keyName(c)}</kbd>`).join(' ');
@@ -530,27 +561,38 @@
   // ------------------------------------------------ camera
   const tmpV = [0, 0, 0];
   EV.on('land', e => { if (e.so === MT.player) CAM.land = Math.min(1, CAM.land + e.v / 9); });
+  // Body cam: the camera is clipped to the chest rig, about 25 cm below the eyes and a little forward, so it moves with
+  // the torso: a heavier bounce on each step, a sway of the shoulders, and a roll as the weight shifts. Aiming brings
+  // the gun up to the eye, and the picture moves up with it so the sights line up.
+  const BODY = { up: -0.25, fwd: 0.13, step: 0 };
   function playerCam(P, dt) {
     const s = P.w.s, ads = easeInOut(clamp(P.ads, 0, 1));
-    const mv = P.ground ? clamp(P.move, 0, 1.3) : 0, spr = P.sprint;
-    const amp = (0.018 + spr * 0.026) * (1 - ads * 0.85) * PREF.bob;
+    const mv = P.ground ? clamp(P.move, 0, 1.3) : 0, spr = P.sprint, bc = body();
+    const amp = (0.018 + spr * 0.026) * (1 - ads * 0.85) * PREF.bob * (bc ? 1.35 : 1);
     const b0 = camBasis(P.yaw, 0);
     const by = -Math.abs(Math.sin(P.walk)) * amp * mv + Math.sin(t * 1.6) * 0.004 * (1 - ads * 0.7);
     const bx = Math.sin(P.walk) * amp * 0.55 * mv;
     CAM.land = Math.max(0, CAM.land - dt * 2.6);
-    const dip = Math.sin(Math.min(1, CAM.land) * PI) * 0.08;
-    V3.set(CAM.eye, P.eye[0] + b0.r[0] * bx, P.eye[1] + by - dip, P.eye[2] + b0.r[2] * bx);
+    const dip = Math.sin(Math.min(1, CAM.land) * PI) * (bc ? 0.13 : 0.08);
+    const mount = bc ? 1 - ads : 0, crouch = P.crouch ? 0.8 : 1;
+    const cu = BODY.up * mount * crouch, cf = BODY.fwd * mount;
+    V3.set(CAM.eye, P.eye[0] + b0.r[0] * bx + b0.f[0] * cf, P.eye[1] + by - dip + cu, P.eye[2] + b0.r[2] * bx + b0.f[2] * cf);
     // strafing tilts the camera a touch; leaning rolls it
     const vr = P.vel[0] * b0.r[0] + P.vel[2] * b0.r[2];
-    CAM.roll = damp(CAM.roll, -P.lean * 0.15 - vr * 0.004 * PREF.bob + Math.sin(P.walk) * 0.01 * mv * (1 - ads) * PREF.bob, 10, dt);
+    const sway = bc ? mount * PREF.bob * mv : 0;
+    CAM.roll = damp(CAM.roll, -P.lean * 0.15 - vr * (bc ? 0.007 : 0.004) * PREF.bob + Math.sin(P.walk) * (0.01 + sway * 0.022) * mv * (1 - ads) * PREF.bob, 10, dt);
     // shake from blasts and near misses
     const sh = FX.V.shake * 0.02 + FX.V.supp * 0.004;
-    CAM.yaw = P.yaw + (sh ? (vnoise(t * 23, 1.3, 0) - 0.5) * sh : 0);
-    CAM.pitch = clamp(P.pitch + P.kick * 0.006 + (sh ? (vnoise(t * 19, 7.1, 0) - 0.5) * sh : 0), -1.5, 1.5);
+    // the chest turns a little with each step and rises and falls with breathing
+    const tw = bc ? Math.sin(P.walk) * 0.012 * sway + (vnoise(t * 0.6, 3.7, 0) - 0.5) * 0.006 * mount : 0;
+    const tp = bc ? Math.sin(P.walk * 2) * 0.006 * sway + Math.sin(t * 1.6) * 0.004 * mount : 0;
+    CAM.yaw = P.yaw + tw + (sh ? (vnoise(t * 23, 1.3, 0) - 0.5) * sh : 0);
+    CAM.pitch = clamp(P.pitch + tp + P.kick * 0.006 + (sh ? (vnoise(t * 19, 7.1, 0) - 0.5) * sh : 0), -1.5, 1.5);
     // zoom: optics magnify, sprinting widens a little
     const zoom = lerp(1, s.zoom, ads);
     CAM.scoped = !!s.scope && P.ads > 0.94 && P.alive;
-    CAM.fov = vfov() / (CAM.scoped ? s.zoom : zoom) * (1 + spr * 0.045);
+    const base = bc ? lerp(bodyFov(), vfov(), ads) : vfov();
+    CAM.fov = base / (CAM.scoped ? s.zoom : zoom) * (1 + spr * 0.045);
     CAM.zoom = CAM.scoped ? s.zoom : zoom;
   }
   function deathCam(P, dt) {
@@ -564,7 +606,7 @@
       CAM.deathPitch = damp(CAM.deathPitch, Math.atan2(dy, Math.hypot(dx, dz)), 3, dt);
     } else CAM.deathPitch = damp(CAM.deathPitch, -0.2, 1, dt);
     CAM.yaw = CAM.deathYaw; CAM.pitch = CAM.deathPitch; CAM.roll = damp(CAM.roll, 0.25, 2, dt);
-    CAM.fov = vfov() * 0.85; CAM.scoped = false; CAM.zoom = 1;
+    CAM.fov = (body() ? bodyFov() : vfov()) * 0.85; CAM.scoped = false; CAM.zoom = 1;
   }
   // menu camera: over the shoulder of a bot, switching every few seconds
   function specCam(dt) {
@@ -585,7 +627,7 @@
     if (CAM.first) { V3.copy(CAM.eye, target); CAM.yaw = so.yaw; CAM.pitch = so.pitch * 0.5 - 0.06; CAM.first = false; }
     for (let i = 0; i < 3; i++) CAM.eye[i] = damp(CAM.eye[i], target[i], 6, dt);
     CAM.yaw = dampAng(CAM.yaw, so.yaw, 5, dt); CAM.pitch = damp(CAM.pitch, so.pitch * 0.5 - 0.06, 5, dt); CAM.roll = 0;
-    CAM.fov = 60 * DEG; CAM.scoped = false; CAM.zoom = 1;
+    CAM.fov = (body() ? 78 : 60) * DEG; CAM.scoped = false; CAM.zoom = 1;
   }
 
   // aim slowdown for touch and gamepads: the look slows when the crosshair crosses a visible enemy
@@ -600,6 +642,29 @@
       if (cos > Math.cos(Math.max(2.2 * DEG, 0.55 / L)) && W.clear(P.eye, c, W.SIGHT)) return 0.55;
     }
     return 1;
+  }
+
+  // Body cam picture: a cheap fisheye that throws a round image (dark corners, a warm fringe at the rim), smudged cover
+  // glass that catches bright light, a sensor with little dynamic range (skies clip to white, a strong glow), colour noise
+  // in the shadows, in-camera sharpening, 8 pixel compression blocks and a rolling shutter. Aiming calms the lens.
+  // The tier sets what costs texture reads: sharpening is off on low.
+  const LOOK = { fish: 0.62, circle: 1.06, dirt: 0.55, halo: 0.55, sharpen: qname === 'low' ? 0 : 0.42, blocks: 0.018, cnoise: 0.07, veil: 0.05, sat: 0.86, clip: 0.28, lift: 0.012, bloom: 0.15, expComp: 1.0 };
+  function bodyPost(post, o) {
+    const k = o.fxK, a = o.ads, L = LOOK;
+    if (o.scoped) { post.fish = 0; post.circle = 0; }
+    else {
+      post.fish = lerp(L.fish, L.fish * 0.3, a) * k;
+      post.circle = k > 0.02 ? lerp(1.9, L.circle, k) + a * 0.25 : 0;
+    }
+    post.lens = 0;
+    post.chroma = (o.scoped ? 0.001 : 0.0042) * k;
+    post.vignette = post.vignette * 0.6;
+    post.dirt = L.dirt * k; post.halo = L.halo * k; post.sharpen = L.sharpen; post.blocks = L.blocks * k; post.cnoise = L.cnoise * k;
+    post.shutter = clamp(o.turn * 0.006, -0.05, 0.05) * k;
+    post.veil = L.veil; post.sat = L.sat; post.clip = L.clip; post.lift = L.lift;
+    post.bloom = L.bloom; post.expComp = (post.expComp || 1) * L.expComp; post.adaptUp = 1.1;
+    post.grain = (post.grain || 0) * 1.25;
+    return post;
   }
 
   // ------------------------------------------------ frame
@@ -670,7 +735,8 @@
       hurt: playing && P.alive ? clamp((55 - hp) / 55, 0, 1) * 0.85 + FX.V.hurt * 0.25 : 0, flash: FX.V.flash, desat: kc ? 0.22 + FX.V.supp * 0.25 : playing && !P.alive ? 0.75 : FX.V.supp * 0.25,
       scope: CAM.scoped ? 0.435 : 0,
     };
-    const vmFov = lerp(64, 54, ads) * DEG;
+    if (body()) bodyPost(post, { ads, fxK, scoped: CAM.scoped, turn: dt > 0.001 ? CAM.dYaw / dt : 0 });
+    const vmFov = (body() ? lerp(76, 54, ads) : lerp(64, 54, ads)) * DEG;
     SC.frame({
       eye: CAM.eye, yaw: CAM.yaw, pitch: CAM.pitch, roll: CAM.roll, fov: CAM.fov, time: t, dt, post, lights: FX.lightList(CAM.eye),
       dyn: () => { SC.shadows(kc ? kc.ghosts : MT.soldiers, CAM.eye); SC.nades(true, kc ? kc.nades : WP.nades); FX.drawObjects(true); },
@@ -678,7 +744,7 @@
       decals: () => FX.decals(),
       sprites: () => FX.sprites(),
       vm: firstPerson ? () => {
-        const v = SC.viewModel(view, { eye: CAM.eye, b }, dt, t, { fov: vmFov, hide: CAM.scoped, sprites: () => FX.vmSprites() });
+        const v = SC.viewModel(view, { eye: CAM.eye, b }, dt, t, { fov: vmFov, hide: CAM.scoped, body: body(), sprites: () => FX.vmSprites() });
         if (v) { vmW.set(v.w); FX.V.vmW = vmW; M4.tp(vmMz, vmW, view.w.s.pts.muzzle); FX.V.vmMuzzle = vmMz; }
       } : null,
     });
@@ -720,12 +786,12 @@
     cam(x, y, z, yaw, pitch, fovDeg) {
       this.paused = true; state = state === 'menu' ? 'menu' : state;
       const b = camBasis(yaw || 0, pitch || 0);
-      SC.frame({ eye: [x, y, z], yaw: yaw || 0, pitch: pitch || 0, roll: 0, fov: (fovDeg || 70) * DEG, time: t, dt: 0.016, lights: FX.lightList([x, y, z]), post: { lens: 0.08, chroma: 0.0025, vignette: 0.32, grain: 0.03 * (ctx.def.grain || 1), expComp: 1, expMax: expMax(), time: t, bloom: 0.06, dt: 0.016 }, draw: () => { SC.soldiers(MT.soldiers, null); SC.nades(false); FX.drawObjects(false); }, dyn: () => SC.shadows(MT.soldiers, [x, y, z]), sprites: () => FX.sprites(), decals: () => FX.decals() });
+      SC.frame({ eye: [x, y, z], yaw: yaw || 0, pitch: pitch || 0, roll: 0, fov: (fovDeg || 70) * DEG, time: t, dt: 0.016, lights: FX.lightList([x, y, z]), post: (() => { const o = { lens: 0.08, chroma: 0.0025, vignette: 0.32, grain: 0.03 * (ctx.def.grain || 1), expComp: 1, expMax: expMax(), time: t, bloom: 0.06, dt: 0.016 }; return body() ? bodyPost(o, { ads: 0, fxK: PREF.fx, scoped: false, turn: 0 }) : o; })(), draw: () => { SC.soldiers(MT.soldiers, null); SC.nades(false); FX.drawObjects(false); }, dyn: () => SC.shadows(MT.soldiers, [x, y, z]), sprites: () => FX.sprites(), decals: () => FX.decals() });
       return this.stats();
     },
     stats: () => ({ state, ready, draws: GFX.stats.draws, tris: GFX.stats.tris, w: GFX.st.w, h: GFX.st.h, fps, score: Object.assign({}, MT.st.score), phase: MT.phase, time: MT.time, fx: FX.counts, audio: AU.ready }),
     player: () => { const P = MT.player; return P ? { pos: P.pos.slice(), yaw: P.yaw, pitch: P.pitch, hp: P.hp, alive: P.alive, ammo: P.w && P.w.ammo, weapon: P.w && P.w.s.id, k: P.st.k, d: P.st.d } : null; },
-    pause, resume, home, prefs: PREF, CAM, fs: FS,
+    pause, resume, home, prefs: PREF, CAM, fs: FS, LOOK, BODY,
     // the modules themselves, for tests and debugging
     mod: { GFX, TG, BK, HD, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
   };

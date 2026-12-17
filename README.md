@@ -63,6 +63,28 @@ Both maps are mirrored across the middle, so the two teams see the same layout. 
 | Saltworks | An abandoned coastal salt plant, late afternoon haze | Brine ponds (north), wash hall (middle), truck yard and salt barn (south) | West yard, Wash hall, East yard |
 | Ferrous Sidings | A goods yard at night in light rain, lit by sodium and halide lamps | Covered goods platform (north), sidings around the signal box (middle), engine shed and fuel depot (south) | West junction, Engine shed, East junction |
 
+## Body cam (experiment branch)
+
+The default camera is now a chest-mounted body cam, inspired by the look of body-cam shooters (ideas only; nothing is
+taken from any of them). Settings has **Camera** (Body cam or the old Helmet cam) and **Lens look** (0 to 100%).
+
+- **Lens:** the game renders wider than it shows and the final pass bends it toward a fisheye. The lens throws a round
+  image, so the corners go dark with a thin warm fringe at the edge. Colour fringes grow toward the rim. Aiming calms the
+  lens and opens the circle; a magnified scope switches it off.
+- **Glass and sensor:** smudges on the cover glass light up in bright light, glare inside the housing lifts the
+  picture, skies clip to white early with a strong glow, colours are a little flat, shadows carry colour noise and
+  8 pixel compression blocks, edges get the halo of in-camera sharpening, and a fast turn leans verticals (rolling
+  shutter). Auto exposure adapts more slowly.
+- **Mount:** the camera sits about 25 cm below the eyes and 13 cm forward, so it bounces with each step and sways and
+  rolls with the shoulders. Aiming lifts the picture to the eye so the sights line up.
+- **Gun:** held low and centred, pointing at the middle of the picture, with darker sleeves.
+- **Graphics "auto"** (the new default): desktops get high; phones with a recent GPU (Adreno 640 and up, Mali G76 and
+  later, Immortalis, Xclipse, Apple) get medium; other phones keep low. Medium and high break up visible texture
+  repeats (anti-tiling) and switch the Saltworks HD pack on unless it was set by hand. Phones saved on "low" before
+  this change move to "auto" once.
+
+Tuning lives in `LOOK` and `BODY` in `src/main.js` (also on `window.__sl.LOOK` and `__sl.BODY` for live tweaking).
+
 ## HD test (Saltworks)
 
 A test of how much more realistic the game looks when the heavy work is done ahead of time on a PC instead of on the
@@ -241,6 +263,9 @@ These were verified with the Node tests and in a desktop Chromium preview:
   experience screen.
 
 Not checked in this round:
+
+- The body cam on a real phone: its frame rate, and how the fisheye and noise read on a small screen. It was checked
+  only in headless Chromium with software graphics, frame by frame.
 
 - The Playwright tests, because Playwright is not installed here.
 - Frame rate on real phones.
