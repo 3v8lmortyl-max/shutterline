@@ -47,6 +47,8 @@
   const qname = params.get('q') || PREF.q;
   const q = QUALITY[qname] || QUALITY.high;
   const save = () => store.set('prefs', PREF);
+  // HD pack test (Saltworks): ?hd=1 switches it on and keeps it on, ?hd=0 switches it off
+  if (params.has('hd')) { PREF.hd = params.get('hd') === '1'; save(); }
 
   let ctx = null, t = 0, last = 0, ready = false, state = 'boot', paused = false, endT = 0, fpsN = 0, fpsT = 0, fps = 0;
   const CAM = { eye: [0, 2, 0], yaw: 0, pitch: 0, roll: 0, fov: 70 * DEG, b: null, land: 0, shake: 0, dYaw: 0, dPitch: 0, specT: 0, spec: null, deathYaw: 0, deathPitch: 0, deathInit: false, first: true };
@@ -130,16 +132,19 @@
       GFX.init(cv);
       GFX.setMSAA(q.msaa);
       size();
+      // the HD pack downloads in the background while the game starts
+      HD.ev.change = hdNote; HD.ev.light = () => relight();
+      if (PREF.hd) HD.want(true, PREF.map);
       progress(0.02, 'Generating materials');
       await nextFrame();
       await TG.generate(q.tex, p => progress(0.02 + p * 0.26));
       if (!MAP.DEFS[PREF.map]) PREF.map = 'saltworks';
       progress(0.3, 'Building ' + MAP.DEFS[PREF.map].name);
       await nextFrame();
-      ctx = MAP.build(PREF.map);
+      ctx = MAP.build(PREF.map); HD.setMap(PREF.map);
       progress(0.36, 'Baking light');
       await nextFrame();
-      const info = await SC.build(ctx, q, (p, l) => progress(0.36 + p * 0.5, l === 'light' ? 'Baking light' : 'Baking ' + l));
+      const info = await SC.build(ctx, q, (p, l) => progress(0.36 + p * 0.5, l === 'light' ? 'Baking light' : 'Baking ' + l), HD.light(PREF.map));
       window.__sl.bake = info;
       progress(0.87, 'Building operators and weapons');
       await nextFrame();
@@ -176,8 +181,8 @@
       B.style.display = ''; B.classList.add('swap');
       progress(0.02, 'Building ' + D.name);
       await nextFrame(); await nextFrame();
-      ctx = MAP.build(D.id);
-      const info = await SC.build(ctx, q, (p, l) => progress(0.08 + p * 0.8, l === 'light' ? 'Baking light' : 'Baking ' + l));
+      ctx = MAP.build(D.id); HD.setMap(D.id);
+      const info = await SC.build(ctx, q, (p, l) => progress(0.08 + p * 0.8, l === 'light' ? 'Baking light' : 'Baking ' + l), HD.light(D.id));
       window.__sl.bake = info;
       progress(0.9, 'Mapping routes'); await nextFrame();
       NAV.build();
@@ -190,6 +195,40 @@
       loading = null;
     })();
     return loading;
+  }
+  // the HD pack's light arrived, or the pack was switched off: rebuild this map's light. In a match it waits for the menu.
+  function relight() {
+    if (!ready || loading || state !== 'menu') return;
+    const pre = HD.light(MAP.current);
+    if (!!pre === !!SC.S.hd) return;
+    const B = $('boot'), label = l => pre ? 'Applying HD light' : l === 'light' ? 'Baking light' : 'Baking ' + l;
+    loading = (async () => {
+      B.style.display = ''; B.classList.add('swap');
+      progress(0.05, label('light'));
+      await nextFrame(); await nextFrame();
+      window.__sl.bake = await SC.build(ctx, q, (p, l) => progress(0.05 + p * 0.9, label(l)), pre);
+      progress(1, 'Ready');
+      B.style.display = 'none'; B.classList.remove('swap');
+      loading = null;
+    })();
+  }
+  // light baked by path tracing leaves interiors darker (as they are): exposure may open further, as a camera does
+  const expMax = () => SC.S.hd ? Math.max(8, ctx.def.expMax || 4.5) : ctx.def.expMax || 4.5;
+  let hdT = 0;
+  function hdText() {
+    const s = HD.st, mb = x => (x / 1048576).toFixed(1);
+    if (!PREF.hd) return `Off. Light ray-traced on a PC${HD.hasTex() ? ' and scanned materials' : ''}: about ${HD.MB()} MB, downloaded in the background while you play.`;
+    if (s.phase === 'loading') return `HD pack: ${mb(s.got)} of ${s.total ? mb(s.total) : '…'} MB${s.light ? ' · light ready' : ''}${s.matsN ? ` · materials ${s.mats} of ${s.matsN}` : ''}`;
+    if (s.phase === 'ready') return `HD pack ready${s.noTex ? ', light only: this device cannot read the compressed materials' : ''}.${MAP.current === HD.MAPS[0] ? '' : ' It shows on Saltworks.'}`;
+    if (s.phase === 'error') return `The HD pack could not load (${s.err}). The normal graphics are in use.`;
+    return '';
+  }
+  function hdNote() {
+    const now = performance.now();
+    if (HD.st.phase === 'loading' && now - hdT < 120) return;
+    hdT = now;
+    for (const id of ['sHDNote', 'hdLine']) { const el = $(id); if (el) el.textContent = hdText(); }
+    $('hdLine').classList.toggle('hide', !PREF.hd);
   }
 
   // ------------------------------------------------ menus
@@ -214,6 +253,7 @@
     $('fullTip').classList.toggle('hide', !FS.tip());
     attract();
     AU.music(true); AU.duck(0.35);
+    hdNote(); relight();
   }
   function attract() {
     MT.setup(ctx, { player: false, mode: PREF.mode, seed: (Math.random() * 1e6) | 0, diff: 'veteran', killLimit: 999, time: 99999 });
@@ -350,6 +390,8 @@
       <h3>Display</h3>
       ${tog('sDmg', 'Damage numbers (body and head)', PREF.dmgNums !== false)}
       <div class="field">Graphics <span id="sQ">${opts([['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], qname)}</span></div>
+      ${tog('sHD', 'HD test on Saltworks', PREF.hd)}
+      <p class="muted" id="sHDNote">${hdText()}</p>
       ${rng('sScale', 'Render scale', 0.5, 1, 0.05, PREF.scale, x => Math.round(x * 100) + '%')}
       ${rng('sFov', 'Field of view', 70, 110, 1, PREF.fov, x => x + '°')}
       ${rng('sFx', 'Helmet-cam lens', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
@@ -384,6 +426,7 @@
     bindOpts(P, '#sDyn .opts', v => { PREF.dynRes = v === '1'; save(); dynRes(0, false); });
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
+    bindOpts(P, '#sHD .opts', v => { PREF.hd = v === '1'; save(); HD.want(PREF.hd, MAP.current); hdT = 0; hdNote(); relight(); });
     bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = v === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
   }
   function helpPanel() {
@@ -622,7 +665,7 @@
     const post = {
       lens: CAM.scoped ? 0 : lerp(0.11, 0.03, ads) * fxK, chroma: (CAM.scoped ? 0.001 : 0.0028) * fxK, vignette: 0.32 + FX.V.supp * 0.25 + (kc ? 0.12 : playing && !P.alive ? 0.3 : 0),
       // night maps let auto exposure open further and show more sensor noise
-      grain: ((0.03 + FX.V.supp * 0.03) * fxK + 0.01 + (kc ? 0.025 : 0)) * (ctx.def.grain || 1), expComp: 1.0, expMax: ctx.def.expMax || 4.5, time: t, bloom: 0.06, dt,
+      grain: ((0.03 + FX.V.supp * 0.03) * fxK + 0.01 + (kc ? 0.025 : 0)) * (ctx.def.grain || 1), expComp: 1.0, expMax: expMax(), time: t, bloom: 0.06, dt,
       mbx: clamp(turnX / hfov * 0.45, -0.03, 0.03) * fxK, mby: clamp(turnY / CAM.fov * 0.45, -0.03, 0.03) * fxK,
       hurt: playing && P.alive ? clamp((55 - hp) / 55, 0, 1) * 0.85 + FX.V.hurt * 0.25 : 0, flash: FX.V.flash, desat: kc ? 0.22 + FX.V.supp * 0.25 : playing && !P.alive ? 0.75 : FX.V.supp * 0.25,
       scope: CAM.scoped ? 0.435 : 0,
@@ -677,14 +720,14 @@
     cam(x, y, z, yaw, pitch, fovDeg) {
       this.paused = true; state = state === 'menu' ? 'menu' : state;
       const b = camBasis(yaw || 0, pitch || 0);
-      SC.frame({ eye: [x, y, z], yaw: yaw || 0, pitch: pitch || 0, roll: 0, fov: (fovDeg || 70) * DEG, time: t, dt: 0.016, lights: FX.lightList([x, y, z]), post: { lens: 0.08, chroma: 0.0025, vignette: 0.32, grain: 0.03 * (ctx.def.grain || 1), expComp: 1, expMax: ctx.def.expMax || 4.5, time: t, bloom: 0.06, dt: 0.016 }, draw: () => { SC.soldiers(MT.soldiers, null); SC.nades(false); FX.drawObjects(false); }, dyn: () => SC.shadows(MT.soldiers, [x, y, z]), sprites: () => FX.sprites(), decals: () => FX.decals() });
+      SC.frame({ eye: [x, y, z], yaw: yaw || 0, pitch: pitch || 0, roll: 0, fov: (fovDeg || 70) * DEG, time: t, dt: 0.016, lights: FX.lightList([x, y, z]), post: { lens: 0.08, chroma: 0.0025, vignette: 0.32, grain: 0.03 * (ctx.def.grain || 1), expComp: 1, expMax: expMax(), time: t, bloom: 0.06, dt: 0.016 }, draw: () => { SC.soldiers(MT.soldiers, null); SC.nades(false); FX.drawObjects(false); }, dyn: () => SC.shadows(MT.soldiers, [x, y, z]), sprites: () => FX.sprites(), decals: () => FX.decals() });
       return this.stats();
     },
     stats: () => ({ state, ready, draws: GFX.stats.draws, tris: GFX.stats.tris, w: GFX.st.w, h: GFX.st.h, fps, score: Object.assign({}, MT.st.score), phase: MT.phase, time: MT.time, fx: FX.counts, audio: AU.ready }),
     player: () => { const P = MT.player; return P ? { pos: P.pos.slice(), yaw: P.yaw, pitch: P.pitch, hp: P.hp, alive: P.alive, ammo: P.w && P.w.ammo, weapon: P.w && P.w.s.id, k: P.st.k, d: P.st.d } : null; },
     pause, resume, home, prefs: PREF, CAM, fs: FS,
     // the modules themselves, for tests and debugging
-    mod: { GFX, TG, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
+    mod: { GFX, TG, BK, HD, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
   };
   boot();
 })();

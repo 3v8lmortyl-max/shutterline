@@ -129,13 +129,25 @@ void main() {
   // world: { lmB: [builders with charts], depth: [{mesh, cut, ground}], acc: [meshes drawn into the lightmap], rooms, lamps, bounds, env, sky: builder, sea: builder }
   // a new map replaces the previous lightmap and probe volumes
   function release() { if (lmTex) GFX.delTex(lmTex); lmTex = null; for (const t of prTex) GFX.delTex(t); prTex = []; done = false; }
-  async function run(world, q, progress) {
+  // a digest of the packed atlas: light baked ahead of time only fits the chart layout it was baked for
+  function chartHash(builders) {
+    let h = 2166136261;
+    for (const b of builders) for (const c of b.charts) { h = Math.imul(h ^ (c.x0 * 8191 + c.y0), 16777619); h = Math.imul(h ^ (c.tw * 8191 + c.th), 16777619); }
+    return h >>> 0;
+  }
+  // pre: light baked ahead of time (HD pack): { lmMax, density, W, H, charts, hash, fill(y0, rows, out), probes: [3 x Float32Array] }
+  async function run(world, q, progress, pre) {
     const gl = GFX.gl, t0 = performance.now();
     const env = world.env;
     release();
-    // 1. pack charts and upload the static meshes
-    const pk = GEO.packCharts(world.lmB, q.lmMax, q.lmMax, q.density);
-    lmW = pk.W; lmH = pk.H; info.lmW = lmW; info.lmH = lmH; info.charts = pk.charts; info.density = pk.density;
+    // 1. pack charts and upload the static meshes (pre-baked light brings its own layout; a map that changed since gets baked here)
+    let pk = null;
+    if (pre) {
+      pk = GEO.packCharts(world.lmB, pre.lmMax, pre.lmMax, pre.density);
+      if (pk.W !== pre.W || pk.H !== pre.H || pk.charts !== pre.charts || chartHash(world.lmB) !== pre.hash) { console.warn('pre-baked light does not fit this map; baking it here'); pre = null; }
+    }
+    if (!pre) pk = GEO.packCharts(world.lmB, q.lmMax, q.lmMax, q.density);
+    lmW = pk.W; lmH = pk.H; info.lmW = lmW; info.lmH = lmH; info.charts = pk.charts; info.density = pk.density; info.hash = chartHash(world.lmB); info.hd = !!pre;
     world.after && world.after();
     progress && progress(0.02, 'shadows');
     await nextFrame();
@@ -145,6 +157,7 @@ void main() {
     for (const c of world.depth) GFX.shadowMesh(c.mesh, undefined, c.cut);
     GFX.shadowEnd();
     GFX.setEnv(env); GFX.upload();
+    if (pre) { usePre(pre); info.dirs = 0; info.ms = performance.now() - t0; done = true; progress && progress(1, 'done'); return info; }
     if (!GFX.caps.cbf) { fallback(world, env); info.ms = performance.now() - t0; done = true; return info; }
     // 3. targets
     const ftex = (w, h) => GFX.tex2D(w, h, { internal: gl.RGBA16F, type: gl.HALF_FLOAT });
@@ -268,6 +281,7 @@ void main() {
     lampProbes(out, world.lamps, world.rooms);
     fixProbes(out);
     probeTextures(out);
+    if (q.keep) info.probes = out; // the offline HD bake (tools/hd) starts from these
     // 9. clean up
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     for (const f of [fA, fB, fCov, fDA, fDB, fP, fDir]) gl.deleteFramebuffer(f);
@@ -345,5 +359,17 @@ void main() {
     for (let i = 0; i < n; i++) { d[0][i * 4] = gA[0] * 2.6; d[0][i * 4 + 1] = gA[1] * 2.6; d[0][i * 4 + 2] = gA[2] * 2.6; d[1][i * 4 + 2] = gA[0] * 0.5; d[1][i * 4 + 3] = gA[1] * 0.5; d[2][i * 4] = gA[2] * 0.5; }
     probeTextures(d);
   }
-  return { run, PROBE, info, skyRadJS, groundAmbient, get done() { return done; }, get lmTex() { return lmTex; }, get size() { return [lmW, lmH]; } };
+  // light baked ahead of time: the atlas arrives a band of rows at a time (no full float copy in memory), then the probes
+  function usePre(pre) {
+    const gl = GFX.gl, R = 64, buf = new Float32Array(R * lmW * 4);
+    lmTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + 15); gl.bindTexture(gl.TEXTURE_2D, lmTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, lmW, lmH);
+    for (let y = 0; y < lmH; y += R) { const n = Math.min(R, lmH - y); pre.fill(y, n, buf); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, lmW, n, gl.RGBA, gl.FLOAT, buf, 0); }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, GFX.tex.uTex3 ? GFX.tex.uTex3.t : null);
+    GFX.setTex('uLM', lmTex);
+    probeTextures(pre.probes);
+  }
+  return { run, PROBE, info, skyRadJS, groundAmbient, chartHash, lampProbes, fixProbes, get done() { return done; }, get lmTex() { return lmTex; }, get size() { return [lmW, lmH]; } };
 })();

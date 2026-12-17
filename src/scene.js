@@ -14,8 +14,8 @@ const SC = (() => {
     for (const m of [S.water, S.sea, S.far, S.skyM]) GFX.freeMesh(m);
     S.chunks = []; S.obj = []; S.water = S.sea = S.far = S.skyM = null; S.decals = []; S.ready = false;
   }
-  // build GPU meshes for the static map, then bake its light
-  async function build(ctx, q, progress) {
+  // build GPU meshes for the static map, then bake its light (pre: light baked ahead of time, from the HD pack)
+  async function build(ctx, q, progress, pre) {
     clear();
     const def = ctx.def;
     for (const k in ENV) delete ENV[k];
@@ -41,7 +41,8 @@ const SC = (() => {
         world.acc.push(...lm.map(c => c.mesh), ...gnd.map(c => c.mesh), ...cut.map(c => c.mesh), S.water, skyM);
       },
     };
-    const info = await BK.run(world, q, progress);
+    const info = await BK.run(world, q, progress, pre);
+    S.hd = !!info.hd;
     S.decals = ctx.decals;
     S.ready = true;
     return info;

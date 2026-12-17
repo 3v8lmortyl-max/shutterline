@@ -87,6 +87,7 @@ the signal box, Engine shed on the shed floor.
 | props | `PROP` | prop generators: containers, trucks, pallets, crates, barrels, conveyors, stairs, railings... |
 | map | `MAP` | map registry and the Saltworks layout: builds collision and render geometry, spawns, lanes, lamps, zones |
 | bake | `BK` | lightmap atlas, GPU sky-visibility bake, ground bounce, lamps, probe grid, static shadow map |
+| hd | `HD` | optional HD pack (Saltworks): downloads light baked on a PC and compressed scanned materials, checks they fit, hands them to `BK` and `GFX` |
 | models | `MD` | procedural operators (rigid-skinned), weapons, attachments, grenades, first-person arms |
 | anim | `AN` | skeleton, procedural locomotion and aim, two-bone IK, ragdoll, hitboxes, first-person view model |
 | weapons | `WP` | weapon and attachment data, firing, recoil, spread, penetration, grenades, damage |
@@ -126,6 +127,17 @@ Ambient: baked on the GPU at load. For 64-160 directions the static geometry is 
 lightmap texel and every probe adds the sky radiance it can see in that direction. Downward rays that reach the
 open yard pick up sunlit ground bounce from the shadow map. Hall lamps and per-room fill are added inside their
 room boxes. Dynamic objects read a 3D probe grid of L1 spherical harmonics.
+
+HD pack (optional, Saltworks only): `tools/hd/bake.mjs` path-traces the same lightmap atlas and probe grid on a PC
+(`tools/hd/pt.js`, run in headless Edge) and stores them in `hd/<map>/`. The light is 8-bit log values, filtered like
+PNG (Paeth) and gzipped; the probes are gzipped floats. `pack.json` carries a hash of the lightmap charts. `BK.run`
+uses the pack only when the hash matches the map it just built, so a changed map falls back to the on-device bake.
+Faces are oriented by their winding (the side the game draws), not their vertex normals, which point inward on some
+props. Cutout surfaces (fences, grates) are lit from both sides.
+
+Scanned materials replace texture-array layers: `uHD[layer]` holds the scan layer (or -1 to keep the generated
+material), the uv scale and the metalness. Each material is three compressed arrays: albedo (BC1 sRGB or ETC2),
+normal (BC5 or EAC RG11) and roughness (BC4 or EAC R11), on texture units 16-18.
 
 ## Events
 

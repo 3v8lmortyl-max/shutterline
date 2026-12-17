@@ -292,6 +292,7 @@
     <button class="btn" data-go="career">Career</button>
     <button class="btn" data-go="settings">Settings</button>
     <button class="btn" data-go="help">How to play</button>
+    <p id="hdLine" class="muted hide"></p>
   </div>
   <div id="mPlay" class="panel hide"></div>
   <div id="mLoadout" class="panel hide"></div>
@@ -740,7 +741,7 @@ const GFX = (() => {
   const stats = { draws: 0, tris: 0 };
   const FR = new Float32Array(SH.FRAME_FLOATS); let ubo = null;
   const P = {};
-  const UNIT = { uAlb: 0, uNrm: 1, uLM: 2, uShS: 3, uShD: 4, uPr0: 5, uPr1: 6, uPr2: 7, uNoise: 8, uTex: 9, uBloom: 10, uLum: 11, uSprite: 12, uDecal: 13, uTex2: 14, uTex3: 15 };
+  const UNIT = { uAlb: 0, uNrm: 1, uLM: 2, uShS: 3, uShD: 4, uPr0: 5, uPr1: 6, uPr2: 7, uNoise: 8, uTex: 9, uBloom: 10, uLum: 11, uSprite: 12, uDecal: 13, uTex2: 14, uTex3: 15, uHDA: 16, uHDN: 17, uHDR: 18 };
   const tex = {}; // named textures bound to fixed units
 
   // ------------------------------------------------ shaders
@@ -759,18 +760,34 @@ vec3 nmap(vec3 n0, vec4 T, vec4 Bn) {
   vec2 nxy = Bn.xy * 2.0 - 1.0; vec3 tn = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
   return normalize(t * tn.x + b * tn.y + n * tn.z);
 }`;
+  // HD pack: a listed layer samples a GPU-compressed scan instead of the generated texture.
+  // uHD[layer]: x scan layer (-1: generated), y uv scale (generated tile / scan size), w metalness.
+  // Gradients come from outside the branch, so neighbouring layers never disturb each other's mip level.
+  const HDMAT = `
+uniform sampler2DArray uHDA; uniform sampler2DArray uHDN; uniform sampler2DArray uHDR; uniform vec4 uHD[64];
+void material(vec2 uv, float lay, out vec4 A, out vec4 Bn) {
+  vec4 h = uHD[int(lay + 0.5)];
+  vec2 gx = dFdx(uv) * h.y, gy = dFdy(uv) * h.y;
+  if (h.x >= 0.0) {
+    vec3 t = vec3(uv * h.y, h.x);
+    A = vec4(textureGrad(uHDA, t, gx, gy).rgb, 1.0);
+    Bn = vec4(textureGrad(uHDN, t, gx, gy).rg, textureGrad(uHDR, t, gx, gy).r, h.w);
+  } else {
+    vec3 t = vec3(uv, lay);
+    A = texture(uAlb, t); Bn = texture(uNrm, t);
+  }
+}`;
   const FS_WORLD = `
 uniform sampler2DArray uAlb; uniform sampler2DArray uNrm; uniform sampler2D uLM; uniform sampler2D uNoise;
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; in vec2 vL; flat in vec2 vB; in vec4 vC;
 out vec4 oC;
-` + NMAP + `
+` + HDMAT + NMAP + `
 void main() {
-  vec3 tc = vec3(vU, vB.x);
-  vec4 A = texture(uAlb, tc);
+  vec4 A, Bn;
+  material(vU, vB.x, A, Bn);
 #ifdef CUT
   if (A.a < 0.5) discard;
 #endif
-  vec4 Bn = texture(uNrm, tc);
   vec3 n = normalize(vN);
   vec3 N = nmap(vN, vT, Bn);
   vec2 mq = vP.xz + vP.y * vec2(0.37, -0.21);
@@ -825,7 +842,7 @@ uniform vec4 uTint; uniform vec4 uTeam; uniform vec4 uParam; // param: x ambient
 uniform vec4 uCamo0; uniform vec4 uCamo1; uniform vec4 uCamo2; // finish: colours a, b, c; w: pattern, scale, metalness
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; flat in vec3 vB; in vec4 vC; in vec3 vO; flat in float vPaint;
 out vec4 oC;
-` + NMAP + `
+` + HDMAT + NMAP + `
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float vn3(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -844,10 +861,9 @@ vec3 camo(vec3 p) {
   return n < 0.5 ? mix(uCamo0.rgb, uCamo1.rgb, n * 2.0) : mix(uCamo1.rgb, uCamo2.rgb, n * 2.0 - 1.0);
 }
 void main() {
-  vec3 tc = vec3(vU, vB.x);
-  vec4 A = texture(uAlb, tc);
+  vec4 A, Bn;
+  material(vU, vB.x, A, Bn);
   if (A.a < 0.4) discard;
-  vec4 Bn = texture(uNrm, tc);
   vec3 n = normalize(vN);
   vec3 N = nmap(vN, vT, Bn);
   vec3 alb = A.rgb * vC.rgb * uTint.rgb;
@@ -1111,8 +1127,16 @@ void main() {
     P[name] = pr;
     return pr;
   }
-  function use(pr) { if (cur !== pr) { gl.useProgram(pr.p); cur = pr; } return pr; }
+  function use(pr) {
+    if (cur !== pr) { gl.useProgram(pr.p); cur = pr; }
+    if (pr.hdv !== hdV && pr.u.uHD) { gl.uniform4fv(pr.u.uHD, hdT); pr.hdv = hdV; }
+    return pr;
+  }
   let cur = null;
+  // HD pack material table (see HDMAT), sent to each program the next time it is used after a change
+  const hdT = new Float32Array(256); for (let i = 0; i < 64; i++) hdT[i * 4] = -1;
+  let hdV = 1;
+  function setHD(t) { hdT.set(t); hdV++; }
 
   // ------------------------------------------------ textures and targets
   function bindUnit(name, unit, t, target = gl.TEXTURE_2D) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, t); tex[name] = { t, unit, target }; }
@@ -1234,6 +1258,10 @@ void main() {
     const a3 = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UNIT.uPr0); gl.bindTexture(gl.TEXTURE_3D, a3);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, 1, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array([0.4, 0.4, 0.4, 0]));
     for (const n of ['uPr0', 'uPr1', 'uPr2']) setTex(n, a3, gl.TEXTURE_3D);
+    const a2 = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UNIT.uHDA); gl.bindTexture(gl.TEXTURE_2D_ARRAY, a2);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 255, 255]));
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    for (const n of ['uHDA', 'uHDN', 'uHDR']) setTex(n, a2, gl.TEXTURE_2D_ARRAY);
     initDynamic();
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
     return gl;
@@ -1631,7 +1659,7 @@ void main() {
   }
 
   return {
-    init, program, use, compile, tex2D, depthTex, fbo, rb, setTex, mesh, freeMesh, draw, resize, setCamera, viewmodelProj, boxVisible, sphereVisible,
+    init, program, use, setHD, compile, tex2D, depthTex, fbo, rb, setTex, mesh, freeMesh, draw, resize, setCamera, viewmodelProj, boxVisible, sphereVisible,
     setEnv, setTime, setWeather, setProbeGrid, setMisc, setLights, upload, setMSAA, shadowSetup, shadowBegin, shadowMesh, shadowSkin, shadowEnd, clearDyn,
     delTex, beginMain, drawWorld, drawWater, drawObj, drawSkin, drawSky, beginViewmodel, spriteBegin, sprite, spriteFlush, drawDecals, endMain, full, readExposure,
     st, caps, stats, cam, P, UNIT, FR, SS, SD, T, tex, get gl() { return gl; }, get emptyVAO() { return emptyVAO; },
@@ -5167,13 +5195,25 @@ void main() {
   // world: { lmB: [builders with charts], depth: [{mesh, cut, ground}], acc: [meshes drawn into the lightmap], rooms, lamps, bounds, env, sky: builder, sea: builder }
   // a new map replaces the previous lightmap and probe volumes
   function release() { if (lmTex) GFX.delTex(lmTex); lmTex = null; for (const t of prTex) GFX.delTex(t); prTex = []; done = false; }
-  async function run(world, q, progress) {
+  // a digest of the packed atlas: light baked ahead of time only fits the chart layout it was baked for
+  function chartHash(builders) {
+    let h = 2166136261;
+    for (const b of builders) for (const c of b.charts) { h = Math.imul(h ^ (c.x0 * 8191 + c.y0), 16777619); h = Math.imul(h ^ (c.tw * 8191 + c.th), 16777619); }
+    return h >>> 0;
+  }
+  // pre: light baked ahead of time (HD pack): { lmMax, density, W, H, charts, hash, fill(y0, rows, out), probes: [3 x Float32Array] }
+  async function run(world, q, progress, pre) {
     const gl = GFX.gl, t0 = performance.now();
     const env = world.env;
     release();
-    // 1. pack charts and upload the static meshes
-    const pk = GEO.packCharts(world.lmB, q.lmMax, q.lmMax, q.density);
-    lmW = pk.W; lmH = pk.H; info.lmW = lmW; info.lmH = lmH; info.charts = pk.charts; info.density = pk.density;
+    // 1. pack charts and upload the static meshes (pre-baked light brings its own layout; a map that changed since gets baked here)
+    let pk = null;
+    if (pre) {
+      pk = GEO.packCharts(world.lmB, pre.lmMax, pre.lmMax, pre.density);
+      if (pk.W !== pre.W || pk.H !== pre.H || pk.charts !== pre.charts || chartHash(world.lmB) !== pre.hash) { console.warn('pre-baked light does not fit this map; baking it here'); pre = null; }
+    }
+    if (!pre) pk = GEO.packCharts(world.lmB, q.lmMax, q.lmMax, q.density);
+    lmW = pk.W; lmH = pk.H; info.lmW = lmW; info.lmH = lmH; info.charts = pk.charts; info.density = pk.density; info.hash = chartHash(world.lmB); info.hd = !!pre;
     world.after && world.after();
     progress && progress(0.02, 'shadows');
     await nextFrame();
@@ -5183,6 +5223,7 @@ void main() {
     for (const c of world.depth) GFX.shadowMesh(c.mesh, undefined, c.cut);
     GFX.shadowEnd();
     GFX.setEnv(env); GFX.upload();
+    if (pre) { usePre(pre); info.dirs = 0; info.ms = performance.now() - t0; done = true; progress && progress(1, 'done'); return info; }
     if (!GFX.caps.cbf) { fallback(world, env); info.ms = performance.now() - t0; done = true; return info; }
     // 3. targets
     const ftex = (w, h) => GFX.tex2D(w, h, { internal: gl.RGBA16F, type: gl.HALF_FLOAT });
@@ -5306,6 +5347,7 @@ void main() {
     lampProbes(out, world.lamps, world.rooms);
     fixProbes(out);
     probeTextures(out);
+    if (q.keep) info.probes = out; // the offline HD bake (tools/hd) starts from these
     // 9. clean up
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     for (const f of [fA, fB, fCov, fDA, fDB, fP, fDir]) gl.deleteFramebuffer(f);
@@ -5383,7 +5425,200 @@ void main() {
     for (let i = 0; i < n; i++) { d[0][i * 4] = gA[0] * 2.6; d[0][i * 4 + 1] = gA[1] * 2.6; d[0][i * 4 + 2] = gA[2] * 2.6; d[1][i * 4 + 2] = gA[0] * 0.5; d[1][i * 4 + 3] = gA[1] * 0.5; d[2][i * 4] = gA[2] * 0.5; }
     probeTextures(d);
   }
-  return { run, PROBE, info, skyRadJS, groundAmbient, get done() { return done; }, get lmTex() { return lmTex; }, get size() { return [lmW, lmH]; } };
+  // light baked ahead of time: the atlas arrives a band of rows at a time (no full float copy in memory), then the probes
+  function usePre(pre) {
+    const gl = GFX.gl, R = 64, buf = new Float32Array(R * lmW * 4);
+    lmTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + 15); gl.bindTexture(gl.TEXTURE_2D, lmTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, lmW, lmH);
+    for (let y = 0; y < lmH; y += R) { const n = Math.min(R, lmH - y); pre.fill(y, n, buf); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, lmW, n, gl.RGBA, gl.FLOAT, buf, 0); }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, GFX.tex.uTex3 ? GFX.tex.uTex3.t : null);
+    GFX.setTex('uLM', lmTex);
+    probeTextures(pre.probes);
+  }
+  return { run, PROBE, info, skyRadJS, groundAmbient, chartHash, lampProbes, fixProbes, get done() { return done; }, get lmTex() { return lmTex; }, get size() { return [lmW, lmH]; } };
+})();
+
+// ==== hd.js ====
+// ---------- HD pack (a test on Saltworks): light baked ahead of time on a PC with ray tracing, and scanned PBR materials in
+// GPU-compressed formats, downloaded in the background. The game starts and plays without it. When the pack has arrived,
+// the map's light is swapped for the pre-baked atlas (no bake on the device) and the listed material layers sample the
+// scans instead of the generated textures (HDMAT in gfx.js). Files live in hd/<map>/, described by pack.json; tools/hd
+// makes them.
+const HD = (() => {
+  const BASE = 'hd/', MAPS = ['saltworks'];
+  // phase: off, loading, ready, error
+  const st = { want: false, map: '', phase: 'off', err: '', got: 0, total: 0, mats: 0, matsN: 0, fam: '', light: false, noTex: false };
+  let man = null, light = null, abort = null, A = null, Nm = null, Rg = null, ph = null, onMap = '', job = 0;
+  const table = new Float32Array(256), none = new Float32Array(256);
+  for (let i = 0; i < 64; i++) table[i * 4] = none[i * 4] = -1;
+  const ev = { light: null, change: null };
+  const tick = () => ev.change && ev.change(st);
+
+  // compressed formats this device samples natively: BC (desktop GPUs) or ETC2/EAC (phones and tablets).
+  // For testing on a PC, ?hdtex=etc skips BC and ?hdtex=none keeps only the light.
+  const pick = new URLSearchParams(location.search).get('hdtex') || '';
+  function family() {
+    const gl = GFX.gl;
+    if (pick === 'none') return null;
+    const s3 = gl.getExtension('WEBGL_compressed_texture_s3tc_srgb'), rg = gl.getExtension('EXT_texture_compression_rgtc');
+    if (pick !== 'etc' && s3 && rg && gl.getExtension('WEBGL_compressed_texture_s3tc')) return { id: 'bc', alb: s3.COMPRESSED_SRGB_S3TC_DXT1_EXT, nrm: rg.COMPRESSED_RED_GREEN_RGTC2_EXT, rgh: rg.COMPRESSED_RED_RGTC1_EXT };
+    const etc = gl.getExtension('WEBGL_compressed_texture_etc');
+    if (etc) return { id: 'etc', alb: etc.COMPRESSED_SRGB8_ETC2, nrm: etc.COMPRESSED_RG11_EAC, rgh: etc.COMPRESSED_R11_EAC };
+    return null;
+  }
+
+  // fetch a pack file, counting bytes for the progress line
+  async function get(url, sig) {
+    const r = await fetch(BASE + url, { signal: sig });
+    if (!r.ok) throw new Error(url + ' (' + r.status + ')');
+    if (!r.body || !r.body.getReader) { const b = new Uint8Array(await r.arrayBuffer()); st.got += b.length; tick(); return b; }
+    const rd = r.body.getReader(), parts = []; let len = 0;
+    for (; ;) {
+      const { done, value } = await rd.read(); if (done) break;
+      parts.push(value); len += value.length; st.got += value.length; tick();
+    }
+    const out = new Uint8Array(len); let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
+  }
+  async function gunzip(u8) {
+    const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+
+  // light atlas: W x H x RGBA bytes, rows from the bottom, PNG-style Paeth prediction per channel, gzip.
+  // rgb: 0 is black, else 2^(lo + (c - 1) / 254 * (hi - lo)); a: sky visibility c / 255
+  function unfilter(b, W, H) {
+    const R = W * 4;
+    for (let y = 0; y < H; y++) {
+      const o = y * R;
+      for (let x = 0; x < R; x++) {
+        const a = x >= 4 ? b[o + x - 4] : 0, u = y ? b[o + x - R] : 0, c = x >= 4 && y ? b[o + x - R - 4] : 0;
+        const p = a + u - c, pa = Math.abs(p - a), pb = Math.abs(p - u), pc = Math.abs(p - c);
+        b[o + x] = (b[o + x] + (pa <= pb && pa <= pc ? a : pb <= pc ? u : c)) & 255;
+      }
+    }
+  }
+  function lightFrom(L, bytes, probes) {
+    const W = L.W, H = L.H, lut = new Float32Array(256);
+    for (let c = 1; c < 256; c++) lut[c] = Math.pow(2, L.lo + (c - 1) / 254 * (L.hi - L.lo));
+    return {
+      map: man.map, lmMax: L.lmMax, density: L.density, W, H, charts: L.charts, hash: L.hash, probes,
+      fill(y0, rows, out) {
+        let o = 0;
+        for (let i = y0 * W * 4, e = (y0 + rows) * W * 4; i < e; i += 4) {
+          out[o++] = lut[bytes[i]]; out[o++] = lut[bytes[i + 1]]; out[o++] = lut[bytes[i + 2]]; out[o++] = bytes[i + 3] / 255;
+        }
+      },
+    };
+  }
+
+  // material arrays: albedo (sRGB), normal xy, roughness; one layer per scanned material
+  const levels = s => Math.floor(Math.log2(s)) + 1;
+  const lvBytes = (s, lv, bpb) => { const w = Math.max(1, s >> lv); return Math.max(1, Math.ceil(w / 4)) ** 2 * bpb; };
+  function arr(fmt, size, n) {
+    const gl = GFX.gl, t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + 15); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels(size), fmt, size, size, n);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    if (GFX.caps.aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, GFX.caps.aniso.TEXTURE_MAX_ANISOTROPY_EXT, GFX.caps.maxAniso);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    return t;
+  }
+  // upload one material's three mip chains into layer i; false if the GPU refused it
+  function upload(fam, T, i, data) {
+    const gl = GFX.gl; let o = 0;
+    gl.activeTexture(gl.TEXTURE0 + 15);
+    for (const [t, fmt, size, bpb] of [[A, fam.alb, T.size, 8], [Nm, fam.nrm, T.size, 16], [Rg, fam.rgh, T.rsize, 8]]) {
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      for (let lv = 0; lv < levels(size); lv++) {
+        const n = lvBytes(size, lv, bpb), w = Math.max(1, size >> lv);
+        gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, lv, 0, 0, i, w, w, 1, fmt, data, o, n); o += n;
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    return gl.getError() === gl.NO_ERROR && o === data.length;
+  }
+  function bindArrays(on) {
+    const gl = GFX.gl;
+    if (!ph) ph = GFX.tex.uHDA.t;
+    GFX.setTex('uHDA', on ? A : ph, gl.TEXTURE_2D_ARRAY); GFX.setTex('uHDN', on ? Nm : ph, gl.TEXTURE_2D_ARRAY); GFX.setTex('uHDR', on ? Rg : ph, gl.TEXTURE_2D_ARRAY);
+  }
+  // the scans replace layers only on the pack's own map
+  function setMap(id) { onMap = id; GFX.setHD(st.want && man && id === man.map ? table : none); }
+
+  async function load(mapId) {
+    const my = ++job; abort = new AbortController(); const sig = abort.signal;
+    Object.assign(st, { phase: 'loading', err: '', got: 0, total: 0, mats: 0, matsN: 0, light: false, noTex: false }); tick();
+    try {
+      const m = JSON.parse(new TextDecoder().decode(await get(mapId + '/pack.json', sig)));
+      if (my !== job) return;
+      man = m; const L = m.light, T = m.tex, fam = T && family();
+      st.fam = fam ? fam.id : ''; st.noTex = !!T && !fam; st.matsN = fam ? T.mats.length : 0;
+      st.total = (L ? L.bytes + L.probeBytes : 0) + (fam ? T[fam.id].bytes.reduce((a, b) => a + b, 0) : 0); tick();
+      // 1. light (needs DecompressionStream; without it the map keeps the light it bakes itself)
+      if (L && typeof DecompressionStream === 'function') {
+        const [lb, pb] = await Promise.all([get(mapId + '/' + L.file, sig), get(mapId + '/' + L.probes, sig)]);
+        if (my !== job) return;
+        const bytes = await gunzip(lb), praw = await gunzip(pb);
+        if (bytes.length !== L.W * L.H * 4) throw new Error('light atlas size');
+        unfilter(bytes, L.W, L.H);
+        const n = praw.byteLength / 12, pf = new Float32Array(praw.buffer, praw.byteOffset, praw.byteLength / 4);
+        light = lightFrom(L, bytes, [pf.slice(0, n), pf.slice(n, 2 * n), pf.slice(2 * n)]);
+        st.light = true; tick();
+        if (ev.light) ev.light(mapId);
+      }
+      // 2. materials, one file each, shown as they arrive
+      if (fam) {
+        A = arr(fam.alb, T.size, T.mats.length); Nm = arr(fam.nrm, T.size, T.mats.length); Rg = arr(fam.rgh, T.rsize, T.mats.length);
+        bindArrays(true);
+        for (let i = 0; i < T.mats.length; i++) {
+          const M = T.mats[i], data = await get(mapId + '/tex/' + M.id + '.' + fam.id + '.bin', sig);
+          if (my !== job) return;
+          if (!upload(fam, T, i, data)) throw new Error('the GPU refused the ' + fam.id + ' textures');
+          const li = TG.L[M.layer]; if (li === undefined) continue;
+          table[li * 4] = i; table[li * 4 + 1] = TG.TILE[M.layer] / M.size; table[li * 4 + 3] = M.metal || 0;
+          st.mats = i + 1; setMap(onMap); tick();
+          await nextFrame();
+        }
+      }
+      st.phase = 'ready'; tick();
+    } catch (e) {
+      if (my !== job) return;
+      console.warn('HD pack:', e);
+      st.phase = sig.aborted ? 'off' : 'error'; st.err = e.message || String(e);
+      dropTex(); tick();
+    }
+  }
+  function dropTex() {
+    const gl = GFX.gl;
+    for (let i = 0; i < 64; i++) { table[i * 4] = -1; table[i * 4 + 1] = table[i * 4 + 2] = table[i * 4 + 3] = 0; }
+    setMap(onMap); bindArrays(false);
+    for (const t of [A, Nm, Rg]) if (t) gl.deleteTexture(t);
+    A = Nm = Rg = null; st.mats = 0;
+  }
+  // switch the pack on or off (mapId: the map that is up now)
+  function want(on, mapId) {
+    st.want = !!on;
+    if (!on) {
+      job++; if (abort) abort.abort(); abort = null;
+      light = null; man = null; st.light = false; st.phase = 'off'; dropTex(); tick();
+      return;
+    }
+    const id = MAPS.includes(mapId) ? mapId : MAPS[0];
+    if (st.phase === 'loading' || st.phase === 'ready') return;
+    st.map = id; load(id);
+  }
+  // pre-baked light for this map, if it has arrived
+  const lightFor = id => (st.want && light && light.map === id ? light : null);
+  // download size in MB for this device (filled in by the tools in tools/hd)
+  const SIZE = { light: 2.5, bc: 0.0, etc: 0.0 };
+  const MB = () => { const f = GFX.gl && family(), v = SIZE.light + (f ? SIZE[f.id] : 0); return v < 10 ? +v.toFixed(1) : Math.round(v); };
+  const hasTex = () => SIZE.bc > 0 || SIZE.etc > 0;
+  return { st, ev, want, setMap, light: lightFor, family, MB, hasTex, MAPS };
 })();
 
 // ==== models.js ====
@@ -9812,8 +10047,8 @@ const SC = (() => {
     for (const m of [S.water, S.sea, S.far, S.skyM]) GFX.freeMesh(m);
     S.chunks = []; S.obj = []; S.water = S.sea = S.far = S.skyM = null; S.decals = []; S.ready = false;
   }
-  // build GPU meshes for the static map, then bake its light
-  async function build(ctx, q, progress) {
+  // build GPU meshes for the static map, then bake its light (pre: light baked ahead of time, from the HD pack)
+  async function build(ctx, q, progress, pre) {
     clear();
     const def = ctx.def;
     for (const k in ENV) delete ENV[k];
@@ -9839,7 +10074,8 @@ const SC = (() => {
         world.acc.push(...lm.map(c => c.mesh), ...gnd.map(c => c.mesh), ...cut.map(c => c.mesh), S.water, skyM);
       },
     };
-    const info = await BK.run(world, q, progress);
+    const info = await BK.run(world, q, progress, pre);
+    S.hd = !!info.hd;
     S.decals = ctx.decals;
     S.ready = true;
     return info;
@@ -10514,6 +10750,8 @@ const HUD = (() => {
   const qname = params.get('q') || PREF.q;
   const q = QUALITY[qname] || QUALITY.high;
   const save = () => store.set('prefs', PREF);
+  // HD pack test (Saltworks): ?hd=1 switches it on and keeps it on, ?hd=0 switches it off
+  if (params.has('hd')) { PREF.hd = params.get('hd') === '1'; save(); }
 
   let ctx = null, t = 0, last = 0, ready = false, state = 'boot', paused = false, endT = 0, fpsN = 0, fpsT = 0, fps = 0;
   const CAM = { eye: [0, 2, 0], yaw: 0, pitch: 0, roll: 0, fov: 70 * DEG, b: null, land: 0, shake: 0, dYaw: 0, dPitch: 0, specT: 0, spec: null, deathYaw: 0, deathPitch: 0, deathInit: false, first: true };
@@ -10597,16 +10835,19 @@ const HUD = (() => {
       GFX.init(cv);
       GFX.setMSAA(q.msaa);
       size();
+      // the HD pack downloads in the background while the game starts
+      HD.ev.change = hdNote; HD.ev.light = () => relight();
+      if (PREF.hd) HD.want(true, PREF.map);
       progress(0.02, 'Generating materials');
       await nextFrame();
       await TG.generate(q.tex, p => progress(0.02 + p * 0.26));
       if (!MAP.DEFS[PREF.map]) PREF.map = 'saltworks';
       progress(0.3, 'Building ' + MAP.DEFS[PREF.map].name);
       await nextFrame();
-      ctx = MAP.build(PREF.map);
+      ctx = MAP.build(PREF.map); HD.setMap(PREF.map);
       progress(0.36, 'Baking light');
       await nextFrame();
-      const info = await SC.build(ctx, q, (p, l) => progress(0.36 + p * 0.5, l === 'light' ? 'Baking light' : 'Baking ' + l));
+      const info = await SC.build(ctx, q, (p, l) => progress(0.36 + p * 0.5, l === 'light' ? 'Baking light' : 'Baking ' + l), HD.light(PREF.map));
       window.__sl.bake = info;
       progress(0.87, 'Building operators and weapons');
       await nextFrame();
@@ -10643,8 +10884,8 @@ const HUD = (() => {
       B.style.display = ''; B.classList.add('swap');
       progress(0.02, 'Building ' + D.name);
       await nextFrame(); await nextFrame();
-      ctx = MAP.build(D.id);
-      const info = await SC.build(ctx, q, (p, l) => progress(0.08 + p * 0.8, l === 'light' ? 'Baking light' : 'Baking ' + l));
+      ctx = MAP.build(D.id); HD.setMap(D.id);
+      const info = await SC.build(ctx, q, (p, l) => progress(0.08 + p * 0.8, l === 'light' ? 'Baking light' : 'Baking ' + l), HD.light(D.id));
       window.__sl.bake = info;
       progress(0.9, 'Mapping routes'); await nextFrame();
       NAV.build();
@@ -10657,6 +10898,40 @@ const HUD = (() => {
       loading = null;
     })();
     return loading;
+  }
+  // the HD pack's light arrived, or the pack was switched off: rebuild this map's light. In a match it waits for the menu.
+  function relight() {
+    if (!ready || loading || state !== 'menu') return;
+    const pre = HD.light(MAP.current);
+    if (!!pre === !!SC.S.hd) return;
+    const B = $('boot'), label = l => pre ? 'Applying HD light' : l === 'light' ? 'Baking light' : 'Baking ' + l;
+    loading = (async () => {
+      B.style.display = ''; B.classList.add('swap');
+      progress(0.05, label('light'));
+      await nextFrame(); await nextFrame();
+      window.__sl.bake = await SC.build(ctx, q, (p, l) => progress(0.05 + p * 0.9, label(l)), pre);
+      progress(1, 'Ready');
+      B.style.display = 'none'; B.classList.remove('swap');
+      loading = null;
+    })();
+  }
+  // light baked by path tracing leaves interiors darker (as they are): exposure may open further, as a camera does
+  const expMax = () => SC.S.hd ? Math.max(8, ctx.def.expMax || 4.5) : ctx.def.expMax || 4.5;
+  let hdT = 0;
+  function hdText() {
+    const s = HD.st, mb = x => (x / 1048576).toFixed(1);
+    if (!PREF.hd) return `Off. Light ray-traced on a PC${HD.hasTex() ? ' and scanned materials' : ''}: about ${HD.MB()} MB, downloaded in the background while you play.`;
+    if (s.phase === 'loading') return `HD pack: ${mb(s.got)} of ${s.total ? mb(s.total) : '…'} MB${s.light ? ' · light ready' : ''}${s.matsN ? ` · materials ${s.mats} of ${s.matsN}` : ''}`;
+    if (s.phase === 'ready') return `HD pack ready${s.noTex ? ', light only: this device cannot read the compressed materials' : ''}.${MAP.current === HD.MAPS[0] ? '' : ' It shows on Saltworks.'}`;
+    if (s.phase === 'error') return `The HD pack could not load (${s.err}). The normal graphics are in use.`;
+    return '';
+  }
+  function hdNote() {
+    const now = performance.now();
+    if (HD.st.phase === 'loading' && now - hdT < 120) return;
+    hdT = now;
+    for (const id of ['sHDNote', 'hdLine']) { const el = $(id); if (el) el.textContent = hdText(); }
+    $('hdLine').classList.toggle('hide', !PREF.hd);
   }
 
   // ------------------------------------------------ menus
@@ -10681,6 +10956,7 @@ const HUD = (() => {
     $('fullTip').classList.toggle('hide', !FS.tip());
     attract();
     AU.music(true); AU.duck(0.35);
+    hdNote(); relight();
   }
   function attract() {
     MT.setup(ctx, { player: false, mode: PREF.mode, seed: (Math.random() * 1e6) | 0, diff: 'veteran', killLimit: 999, time: 99999 });
@@ -10817,6 +11093,8 @@ const HUD = (() => {
       <h3>Display</h3>
       ${tog('sDmg', 'Damage numbers (body and head)', PREF.dmgNums !== false)}
       <div class="field">Graphics <span id="sQ">${opts([['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], qname)}</span></div>
+      ${tog('sHD', 'HD test on Saltworks', PREF.hd)}
+      <p class="muted" id="sHDNote">${hdText()}</p>
       ${rng('sScale', 'Render scale', 0.5, 1, 0.05, PREF.scale, x => Math.round(x * 100) + '%')}
       ${rng('sFov', 'Field of view', 70, 110, 1, PREF.fov, x => x + '°')}
       ${rng('sFx', 'Helmet-cam lens', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
@@ -10851,6 +11129,7 @@ const HUD = (() => {
     bindOpts(P, '#sDyn .opts', v => { PREF.dynRes = v === '1'; save(); dynRes(0, false); });
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
+    bindOpts(P, '#sHD .opts', v => { PREF.hd = v === '1'; save(); HD.want(PREF.hd, MAP.current); hdT = 0; hdNote(); relight(); });
     bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = v === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
   }
   function helpPanel() {
@@ -11089,7 +11368,7 @@ const HUD = (() => {
     const post = {
       lens: CAM.scoped ? 0 : lerp(0.11, 0.03, ads) * fxK, chroma: (CAM.scoped ? 0.001 : 0.0028) * fxK, vignette: 0.32 + FX.V.supp * 0.25 + (kc ? 0.12 : playing && !P.alive ? 0.3 : 0),
       // night maps let auto exposure open further and show more sensor noise
-      grain: ((0.03 + FX.V.supp * 0.03) * fxK + 0.01 + (kc ? 0.025 : 0)) * (ctx.def.grain || 1), expComp: 1.0, expMax: ctx.def.expMax || 4.5, time: t, bloom: 0.06, dt,
+      grain: ((0.03 + FX.V.supp * 0.03) * fxK + 0.01 + (kc ? 0.025 : 0)) * (ctx.def.grain || 1), expComp: 1.0, expMax: expMax(), time: t, bloom: 0.06, dt,
       mbx: clamp(turnX / hfov * 0.45, -0.03, 0.03) * fxK, mby: clamp(turnY / CAM.fov * 0.45, -0.03, 0.03) * fxK,
       hurt: playing && P.alive ? clamp((55 - hp) / 55, 0, 1) * 0.85 + FX.V.hurt * 0.25 : 0, flash: FX.V.flash, desat: kc ? 0.22 + FX.V.supp * 0.25 : playing && !P.alive ? 0.75 : FX.V.supp * 0.25,
       scope: CAM.scoped ? 0.435 : 0,
@@ -11144,14 +11423,14 @@ const HUD = (() => {
     cam(x, y, z, yaw, pitch, fovDeg) {
       this.paused = true; state = state === 'menu' ? 'menu' : state;
       const b = camBasis(yaw || 0, pitch || 0);
-      SC.frame({ eye: [x, y, z], yaw: yaw || 0, pitch: pitch || 0, roll: 0, fov: (fovDeg || 70) * DEG, time: t, dt: 0.016, lights: FX.lightList([x, y, z]), post: { lens: 0.08, chroma: 0.0025, vignette: 0.32, grain: 0.03 * (ctx.def.grain || 1), expComp: 1, expMax: ctx.def.expMax || 4.5, time: t, bloom: 0.06, dt: 0.016 }, draw: () => { SC.soldiers(MT.soldiers, null); SC.nades(false); FX.drawObjects(false); }, dyn: () => SC.shadows(MT.soldiers, [x, y, z]), sprites: () => FX.sprites(), decals: () => FX.decals() });
+      SC.frame({ eye: [x, y, z], yaw: yaw || 0, pitch: pitch || 0, roll: 0, fov: (fovDeg || 70) * DEG, time: t, dt: 0.016, lights: FX.lightList([x, y, z]), post: { lens: 0.08, chroma: 0.0025, vignette: 0.32, grain: 0.03 * (ctx.def.grain || 1), expComp: 1, expMax: expMax(), time: t, bloom: 0.06, dt: 0.016 }, draw: () => { SC.soldiers(MT.soldiers, null); SC.nades(false); FX.drawObjects(false); }, dyn: () => SC.shadows(MT.soldiers, [x, y, z]), sprites: () => FX.sprites(), decals: () => FX.decals() });
       return this.stats();
     },
     stats: () => ({ state, ready, draws: GFX.stats.draws, tris: GFX.stats.tris, w: GFX.st.w, h: GFX.st.h, fps, score: Object.assign({}, MT.st.score), phase: MT.phase, time: MT.time, fx: FX.counts, audio: AU.ready }),
     player: () => { const P = MT.player; return P ? { pos: P.pos.slice(), yaw: P.yaw, pitch: P.pitch, hp: P.hp, alive: P.alive, ammo: P.w && P.w.ammo, weapon: P.w && P.w.s.id, k: P.st.k, d: P.st.d } : null; },
     pause, resume, home, prefs: PREF, CAM, fs: FS,
     // the modules themselves, for tests and debugging
-    mod: { GFX, TG, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
+    mod: { GFX, TG, BK, HD, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
   };
   boot();
 })();

@@ -1,0 +1,19 @@
+{
+ "map": "saltworks",
+ "light": {
+  "file": "light.bin",
+  "probes": "probes.bin",
+  "bytes": 2109485,
+  "probeBytes": 482343,
+  "W": 2048,
+  "H": 992,
+  "charts": 4971,
+  "hash": 305501028,
+  "lmMax": 2048,
+  "density": 9,
+  "lo": -12,
+  "hi": 2,
+  "spp": 2048,
+  "bounces": 3
+ }
+}

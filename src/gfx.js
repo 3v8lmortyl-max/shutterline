@@ -6,7 +6,7 @@ const GFX = (() => {
   const stats = { draws: 0, tris: 0 };
   const FR = new Float32Array(SH.FRAME_FLOATS); let ubo = null;
   const P = {};
-  const UNIT = { uAlb: 0, uNrm: 1, uLM: 2, uShS: 3, uShD: 4, uPr0: 5, uPr1: 6, uPr2: 7, uNoise: 8, uTex: 9, uBloom: 10, uLum: 11, uSprite: 12, uDecal: 13, uTex2: 14, uTex3: 15 };
+  const UNIT = { uAlb: 0, uNrm: 1, uLM: 2, uShS: 3, uShD: 4, uPr0: 5, uPr1: 6, uPr2: 7, uNoise: 8, uTex: 9, uBloom: 10, uLum: 11, uSprite: 12, uDecal: 13, uTex2: 14, uTex3: 15, uHDA: 16, uHDN: 17, uHDR: 18 };
   const tex = {}; // named textures bound to fixed units
 
   // ------------------------------------------------ shaders
@@ -25,18 +25,34 @@ vec3 nmap(vec3 n0, vec4 T, vec4 Bn) {
   vec2 nxy = Bn.xy * 2.0 - 1.0; vec3 tn = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
   return normalize(t * tn.x + b * tn.y + n * tn.z);
 }`;
+  // HD pack: a listed layer samples a GPU-compressed scan instead of the generated texture.
+  // uHD[layer]: x scan layer (-1: generated), y uv scale (generated tile / scan size), w metalness.
+  // Gradients come from outside the branch, so neighbouring layers never disturb each other's mip level.
+  const HDMAT = `
+uniform sampler2DArray uHDA; uniform sampler2DArray uHDN; uniform sampler2DArray uHDR; uniform vec4 uHD[64];
+void material(vec2 uv, float lay, out vec4 A, out vec4 Bn) {
+  vec4 h = uHD[int(lay + 0.5)];
+  vec2 gx = dFdx(uv) * h.y, gy = dFdy(uv) * h.y;
+  if (h.x >= 0.0) {
+    vec3 t = vec3(uv * h.y, h.x);
+    A = vec4(textureGrad(uHDA, t, gx, gy).rgb, 1.0);
+    Bn = vec4(textureGrad(uHDN, t, gx, gy).rg, textureGrad(uHDR, t, gx, gy).r, h.w);
+  } else {
+    vec3 t = vec3(uv, lay);
+    A = texture(uAlb, t); Bn = texture(uNrm, t);
+  }
+}`;
   const FS_WORLD = `
 uniform sampler2DArray uAlb; uniform sampler2DArray uNrm; uniform sampler2D uLM; uniform sampler2D uNoise;
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; in vec2 vL; flat in vec2 vB; in vec4 vC;
 out vec4 oC;
-` + NMAP + `
+` + HDMAT + NMAP + `
 void main() {
-  vec3 tc = vec3(vU, vB.x);
-  vec4 A = texture(uAlb, tc);
+  vec4 A, Bn;
+  material(vU, vB.x, A, Bn);
 #ifdef CUT
   if (A.a < 0.5) discard;
 #endif
-  vec4 Bn = texture(uNrm, tc);
   vec3 n = normalize(vN);
   vec3 N = nmap(vN, vT, Bn);
   vec2 mq = vP.xz + vP.y * vec2(0.37, -0.21);
@@ -91,7 +107,7 @@ uniform vec4 uTint; uniform vec4 uTeam; uniform vec4 uParam; // param: x ambient
 uniform vec4 uCamo0; uniform vec4 uCamo1; uniform vec4 uCamo2; // finish: colours a, b, c; w: pattern, scale, metalness
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; flat in vec3 vB; in vec4 vC; in vec3 vO; flat in float vPaint;
 out vec4 oC;
-` + NMAP + `
+` + HDMAT + NMAP + `
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float vn3(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -110,10 +126,9 @@ vec3 camo(vec3 p) {
   return n < 0.5 ? mix(uCamo0.rgb, uCamo1.rgb, n * 2.0) : mix(uCamo1.rgb, uCamo2.rgb, n * 2.0 - 1.0);
 }
 void main() {
-  vec3 tc = vec3(vU, vB.x);
-  vec4 A = texture(uAlb, tc);
+  vec4 A, Bn;
+  material(vU, vB.x, A, Bn);
   if (A.a < 0.4) discard;
-  vec4 Bn = texture(uNrm, tc);
   vec3 n = normalize(vN);
   vec3 N = nmap(vN, vT, Bn);
   vec3 alb = A.rgb * vC.rgb * uTint.rgb;
@@ -377,8 +392,16 @@ void main() {
     P[name] = pr;
     return pr;
   }
-  function use(pr) { if (cur !== pr) { gl.useProgram(pr.p); cur = pr; } return pr; }
+  function use(pr) {
+    if (cur !== pr) { gl.useProgram(pr.p); cur = pr; }
+    if (pr.hdv !== hdV && pr.u.uHD) { gl.uniform4fv(pr.u.uHD, hdT); pr.hdv = hdV; }
+    return pr;
+  }
   let cur = null;
+  // HD pack material table (see HDMAT), sent to each program the next time it is used after a change
+  const hdT = new Float32Array(256); for (let i = 0; i < 64; i++) hdT[i * 4] = -1;
+  let hdV = 1;
+  function setHD(t) { hdT.set(t); hdV++; }
 
   // ------------------------------------------------ textures and targets
   function bindUnit(name, unit, t, target = gl.TEXTURE_2D) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, t); tex[name] = { t, unit, target }; }
@@ -500,6 +523,10 @@ void main() {
     const a3 = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UNIT.uPr0); gl.bindTexture(gl.TEXTURE_3D, a3);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, 1, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array([0.4, 0.4, 0.4, 0]));
     for (const n of ['uPr0', 'uPr1', 'uPr2']) setTex(n, a3, gl.TEXTURE_3D);
+    const a2 = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UNIT.uHDA); gl.bindTexture(gl.TEXTURE_2D_ARRAY, a2);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 255, 255]));
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    for (const n of ['uHDA', 'uHDN', 'uHDR']) setTex(n, a2, gl.TEXTURE_2D_ARRAY);
     initDynamic();
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
     return gl;
@@ -897,7 +924,7 @@ void main() {
   }
 
   return {
-    init, program, use, compile, tex2D, depthTex, fbo, rb, setTex, mesh, freeMesh, draw, resize, setCamera, viewmodelProj, boxVisible, sphereVisible,
+    init, program, use, setHD, compile, tex2D, depthTex, fbo, rb, setTex, mesh, freeMesh, draw, resize, setCamera, viewmodelProj, boxVisible, sphereVisible,
     setEnv, setTime, setWeather, setProbeGrid, setMisc, setLights, upload, setMSAA, shadowSetup, shadowBegin, shadowMesh, shadowSkin, shadowEnd, clearDyn,
     delTex, beginMain, drawWorld, drawWater, drawObj, drawSkin, drawSky, beginViewmodel, spriteBegin, sprite, spriteFlush, drawDecals, endMain, full, readExposure,
     st, caps, stats, cam, P, UNIT, FR, SS, SD, T, tex, get gl() { return gl; }, get emptyVAO() { return emptyVAO; },
