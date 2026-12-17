@@ -30,6 +30,17 @@ const SO = (() => {
       this.slots = [WP.slot(lo.primary, lo), WP.slot(WP.SECONDARY.includes(lo.secondary) ? lo.secondary : 'picket', { camo: lo.camo })];
       this.cur = 0;
     }
+    // a new optic, attachments or finish on the same weapons, fitted at once (mid-match, from the pause menu): rounds carry
+    // over (up to the new magazine size) and a reload in progress is cancelled. Returns false when the weapons differ.
+    refit(lo) {
+      const old = this.loadout || {};
+      if (!this.alive || lo.primary !== old.primary || lo.secondary !== old.secondary) return false;
+      const cur = this.cur, prev = this.slots;
+      this.setLoadout(lo);
+      this.slots.forEach((n, i) => { const o = prev[i]; if (!o) return; n.ammo = Math.min(o.ammo, n.s.mag); n.res = Math.min(o.res + Math.max(0, o.ammo - n.ammo), n.s.res); });
+      this.cur = cur; this.ads = 0;
+      return true;
+    }
     spawn(p, yaw) {
       V3.copy(this.pos, p); this.vel[0] = this.vel[1] = this.vel[2] = 0;
       this.yaw = yaw; this.pitch = 0; this.alive = true; this.hp = 100; this.prot = PROTECT; this.lastHurt = -99;

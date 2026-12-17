@@ -504,7 +504,9 @@ const AU = (() => {
   onShow('impact', e => {
     if (st.impN > 24) return;
     const m = W.MATS[e.mat], d = V3.dist(e.p, L.p);
-    if (d > 40 || e.exit) return;
+    // your own rounds stay audible further out (feedback on where they land); everyone else's fade like real ones
+    const mine = !!(e.by && e.by === L.so), far = mine ? 90 : 40, ref = mine ? 9 : 3;
+    if (d > far || e.exit) return;
     st.impN++;
     const kind = m === 'glass' ? 'glass' : m === 'flesh' ? 'flesh' : (STEPM[m] || 'hard');
     // each weapon class hits with its own weight: louder and deeper for big rounds, lighter and sharper for pistols,
@@ -512,8 +514,8 @@ const AU = (() => {
     const c = CAL[e.snd] || CAL.ar, base = kind === 'flesh' ? 0.9 : 0.75;
     // recorded clips by the round's weight (light, rifle, big), falling back to the nearest weight, then to synthesis
     const w = c[3], name = ['imp_' + kind + '_' + w, 'imp_' + kind + '_m', 'imp_' + kind + '_l', 'imp_' + kind + '_h', 'imp_' + kind].find(k => BUF[k]);
-    play(name, { p: e.p, vol: base * c[0], rate: name !== 'imp_' + kind ? 1 + (c[1] - 1) * 0.5 : c[1], ref: 3, max: 40, rev: 0.15 });
-    if (c[2] && kind !== 'water') play('imp_heavy', { p: e.p, vol: 0.6 * c[2], ref: 4, max: 50, rev: 0.25 });
+    play(name, { p: e.p, vol: base * c[0] * (mine ? 1.15 : 1), rate: name !== 'imp_' + kind ? 1 + (c[1] - 1) * 0.5 : c[1], ref, max: far, rev: 0.15 });
+    if (c[2] && kind !== 'water') play('imp_heavy', { p: e.p, vol: 0.6 * c[2], ref: ref + 1, max: far + 10, rev: 0.25 });
   });
   // [volume, playback rate, heavy layer, recorded weight]
   const CAL = { pistol: [0.8, 1.12, 0, 'l'], pdw: [0.75, 1.15, 0, 'l'], smg: [0.78, 1.1, 0, 'l'], ar: [1, 1, 0, 'm'], burst: [1, 1.02, 0, 'm'], lmg: [1.05, 0.95, 0.3, 'm'], br: [1.1, 0.94, 0.4, 'h'], dmr: [1.2, 0.9, 0.6, 'h'], revolver: [1.15, 0.92, 0.5, 'h'], sniper: [1.35, 0.82, 1, 'h'], sg: [0.5, 1.06, 0, 'l'] };

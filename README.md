@@ -9,7 +9,11 @@ operators, sound and music. The one exception is a strip of recorded bullet-impa
 - **Controls:** keyboard and mouse, a gamepad, or touch. On touch screens you can move and resize every button over
   the live map (Settings, **Customise layout**) and steer with the phone's gyroscope (off, while aiming, or always, with
   separate sensitivities for aiming and not aiming). Scope and peek work by tap, hold or mixed on every device. Damage
-  numbers show body and head damage separately and can be switched off.
+  numbers show body and head damage separately and can be switched off. Optics and attachments changed in the pause
+  menu are fitted as soon as you resume.
+- **Steady frame rate:** when frames fall below about 50 a second, the game lowers its resolution in steps and raises
+  it again once there is headroom (Settings, **Steady frame rate**). With **Show frame rate** on, the reading includes the
+  current resolution when it is lowered.
 - **Play online:** https://3v8lmortyl-max.github.io/shutterline/ works on phones and desktops. On a phone, turn it
   sideways and tap **Deploy**. The first tap puts the game in full screen, which hides the browser's tabs and address
   bar (switch it off in Settings). iPhone Safari doesn't offer full screen to web pages: on an iPhone, tap Share, then

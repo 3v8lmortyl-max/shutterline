@@ -301,7 +301,7 @@
   <div id="mPause" class="panel hide">
     <h2>Paused</h2>
     <button class="btn big" data-go="resume">Resume</button>
-    <button class="btn" data-go="loadout">Loadout <span class="muted">(next spawn)</span></button>
+    <button class="btn" data-go="loadout">Loadout</button>
     <button class="btn" data-go="settings">Settings</button>
     <button class="btn" data-go="help">Controls</button>
     <button class="btn" data-go="leave">Leave match</button>
@@ -6687,7 +6687,7 @@ const WP = (() => {
         V3.madd(hitP, o, d, dist);
         const r = MT.damage(m.so, dmg, so, { weapon: s.id, zone: m.h.zone, bone: m.h.bone, p: hitP.slice(), dir: d.slice(), dist, pierced: pierced > 0 });
         out.hit = true; if (r && r.kill) out.kill = true; if (m.h.zone === 'head') out.head = true;
-        EV.emit('impact', { snd: s.snd, p: hitP.slice(), n: [-d[0], -d[1], -d[2]], mat: W.M.flesh, so: m.so, dir: d.slice() });
+        EV.emit('impact', { snd: s.snd, by: so, p: hitP.slice(), n: [-d[0], -d[1], -d[2]], mat: W.M.flesh, so: m.so, dir: d.slice() });
         // a body stops pistol and SMG rounds; rifles carry on weakened
         power -= 0.55; dmgK *= 0.55;
         if (power <= 0.2) { end = dist; endMat = W.M.flesh; break; }
@@ -6698,17 +6698,17 @@ const WP = (() => {
       V3.madd(hitP, o, d, w.t0);
       const thick = Math.max(0.02, w.t1 - w.t0), cost = thick * W.RES[w.mat];
       const isWater = w.mat === W.M.water;
-      if (isWater) { EV.emit('impact', { snd: s.snd, p: hitP.slice(), n: [0, 1, 0], mat: w.mat, dir: d.slice() }); end = w.t0; endMat = w.mat; break; }
+      if (isWater) { EV.emit('impact', { snd: s.snd, by: so, p: hitP.slice(), n: [0, 1, 0], mat: w.mat, dir: d.slice() }); end = w.t0; endMat = w.mat; break; }
       if (cost < power && thick < 0.9) {
         // through: entry and exit marks, weaker afterwards
-        EV.emit('impact', { snd: s.snd, p: hitP.slice(), n: w.n, mat: w.mat, dir: d.slice(), pierce: true });
+        EV.emit('impact', { snd: s.snd, by: so, p: hitP.slice(), n: w.n, mat: w.mat, dir: d.slice(), pierce: true });
         power -= cost; dmgK *= clamp(1 - cost / Math.max(s.pen, 0.3) * 0.6, 0.35, 1); pierced++;
         const ex = V3.madd([0, 0, 0], o, d, w.t1);
-        EV.emit('impact', { snd: s.snd, p: ex, n: [d[0], d[1], d[2]], mat: w.mat, dir: d.slice(), exit: true });
+        EV.emit('impact', { snd: s.snd, by: so, p: ex, n: [d[0], d[1], d[2]], mat: w.mat, dir: d.slice(), exit: true });
         continue;
       }
       end = w.t0; endN = w.n; endMat = w.mat;
-      EV.emit('impact', { snd: s.snd, p: hitP.slice(), n: w.n, mat: w.mat, dir: d.slice() });
+      EV.emit('impact', { snd: s.snd, by: so, p: hitP.slice(), n: w.n, mat: w.mat, dir: d.slice() });
       break;
     }
     if (tracer) EV.emit('tracer', { from: muzzle, to: V3.madd([0, 0, 0], o, d, Math.min(end, maxT)), so, s, endMat });
@@ -7768,7 +7768,9 @@ const AU = (() => {
   onShow('impact', e => {
     if (st.impN > 24) return;
     const m = W.MATS[e.mat], d = V3.dist(e.p, L.p);
-    if (d > 40 || e.exit) return;
+    // your own rounds stay audible further out (feedback on where they land); everyone else's fade like real ones
+    const mine = !!(e.by && e.by === L.so), far = mine ? 90 : 40, ref = mine ? 9 : 3;
+    if (d > far || e.exit) return;
     st.impN++;
     const kind = m === 'glass' ? 'glass' : m === 'flesh' ? 'flesh' : (STEPM[m] || 'hard');
     // each weapon class hits with its own weight: louder and deeper for big rounds, lighter and sharper for pistols,
@@ -7776,8 +7778,8 @@ const AU = (() => {
     const c = CAL[e.snd] || CAL.ar, base = kind === 'flesh' ? 0.9 : 0.75;
     // recorded clips by the round's weight (light, rifle, big), falling back to the nearest weight, then to synthesis
     const w = c[3], name = ['imp_' + kind + '_' + w, 'imp_' + kind + '_m', 'imp_' + kind + '_l', 'imp_' + kind + '_h', 'imp_' + kind].find(k => BUF[k]);
-    play(name, { p: e.p, vol: base * c[0], rate: name !== 'imp_' + kind ? 1 + (c[1] - 1) * 0.5 : c[1], ref: 3, max: 40, rev: 0.15 });
-    if (c[2] && kind !== 'water') play('imp_heavy', { p: e.p, vol: 0.6 * c[2], ref: 4, max: 50, rev: 0.25 });
+    play(name, { p: e.p, vol: base * c[0] * (mine ? 1.15 : 1), rate: name !== 'imp_' + kind ? 1 + (c[1] - 1) * 0.5 : c[1], ref, max: far, rev: 0.15 });
+    if (c[2] && kind !== 'water') play('imp_heavy', { p: e.p, vol: 0.6 * c[2], ref: ref + 1, max: far + 10, rev: 0.25 });
   });
   // [volume, playback rate, heavy layer, recorded weight]
   const CAL = { pistol: [0.8, 1.12, 0, 'l'], pdw: [0.75, 1.15, 0, 'l'], smg: [0.78, 1.1, 0, 'l'], ar: [1, 1, 0, 'm'], burst: [1, 1.02, 0, 'm'], lmg: [1.05, 0.95, 0.3, 'm'], br: [1.1, 0.94, 0.4, 'h'], dmr: [1.2, 0.9, 0.6, 'h'], revolver: [1.15, 0.92, 0.5, 'h'], sniper: [1.35, 0.82, 1, 'h'], sg: [0.5, 1.06, 0, 'l'] };
@@ -8424,6 +8426,17 @@ const SO = (() => {
       this.loadout = lo;
       this.slots = [WP.slot(lo.primary, lo), WP.slot(WP.SECONDARY.includes(lo.secondary) ? lo.secondary : 'picket', { camo: lo.camo })];
       this.cur = 0;
+    }
+    // a new optic, attachments or finish on the same weapons, fitted at once (mid-match, from the pause menu): rounds carry
+    // over (up to the new magazine size) and a reload in progress is cancelled. Returns false when the weapons differ.
+    refit(lo) {
+      const old = this.loadout || {};
+      if (!this.alive || lo.primary !== old.primary || lo.secondary !== old.secondary) return false;
+      const cur = this.cur, prev = this.slots;
+      this.setLoadout(lo);
+      this.slots.forEach((n, i) => { const o = prev[i]; if (!o) return; n.ammo = Math.min(o.ammo, n.s.mag); n.res = Math.min(o.res + Math.max(0, o.ammo - n.ammo), n.s.res); });
+      this.cur = cur; this.ads = 0;
+      return true;
     }
     spawn(p, yaw) {
       V3.copy(this.pos, p); this.vel[0] = this.vel[1] = this.vel[2] = 0;
@@ -10237,7 +10250,7 @@ const HUD = (() => {
     minimap(P, v);
     if (st.big) bigmap(P);
     cls(E.bigmap, 'hide', !st.big);
-    if (E.fps) txt(E.fps, v.fps ? v.fps + ' fps' : '');
+    if (E.fps) txt(E.fps, v.fps ? v.fps + ' fps' + (v.res && v.res < 1 ? ' · ' + Math.round(v.res * 100) + '% res' : '') : '');
   }
 
   // player-centred, rotating minimap
@@ -10431,7 +10444,7 @@ const HUD = (() => {
   const DEF = {
     name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: touch ? 'low' : 'high', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
     invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
-    assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, killcam: true, fullscreen: true,
+    assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
   };
   const stored = store.get('prefs', {});
@@ -10501,9 +10514,26 @@ const HUD = (() => {
   })();
   FS.hint();
 
+  // ------------------------------------------------ steady frame rate: when the graphics chip falls behind (frames slower than
+  // about 50 a second), draw fewer pixels, in steps, and go back up after a few seconds of full speed. A step that has to be
+  // undone soon after going up blocks going up again for half a minute, so the resolution does not keep bouncing.
+  const DYN = { k: 1, acc: 0, n: 0, slow: 0, good: 0, lastUp: -99, hold: 0 }, DYN_STEPS = [0.6, 0.7, 0.8, 0.9, 1];
+  function dynRes(dt, active) {
+    if (PREF.dynRes === false || !active) { DYN.acc = DYN.n = DYN.slow = 0; if (PREF.dynRes === false && DYN.k !== 1) { DYN.k = 1; size(); } return; }
+    DYN.acc += dt; DYN.n++; if (dt > 0.0215) DYN.slow++;
+    if (DYN.acc < 1.5) return;
+    const avg = DYN.acc / DYN.n, slow = DYN.slow / DYN.n, i = DYN_STEPS.indexOf(DYN.k);
+    DYN.acc = DYN.n = DYN.slow = 0;
+    if (avg > 0.0195 || slow > 0.12) {
+      DYN.good = 0;
+      if (i > 0) { if (t - DYN.lastUp < 6) DYN.hold = t + 30; DYN.k = DYN_STEPS[i - 1]; size(); }
+    } else if (avg < 0.0178 && slow < 0.03 && ++DYN.good >= 2 && i < DYN_STEPS.length - 1 && t > DYN.hold) {
+      DYN.good = 0; DYN.k = DYN_STEPS[i + 1]; DYN.lastUp = t; size();
+    }
+  }
   function size() {
     const dpr = Math.min(devicePixelRatio || 1, touch ? 2 : 1.5);
-    GFX.resize(innerWidth, innerHeight, dpr * q.scale * PREF.scale);
+    GFX.resize(innerWidth, innerHeight, dpr * q.scale * PREF.scale * (PREF.dynRes === false ? 1 : DYN.k));
     SIZE.w = innerWidth; SIZE.h = innerHeight;
   }
   function progress(p, label) {
@@ -10707,7 +10737,7 @@ const HUD = (() => {
       <div class="field">Sidearm <span id="fSec">${opts(WP.SECONDARY.map(id => [id, WP.DEFS[id].name]), L.secondary)}</span></div>
       <div class="field">Sidearm finish <div id="fCamo2">${camoPicker(L.secondary)}</div></div>
       <div class="stats" id="fStats">${statRows(L.primary)}</div>
-      <p class="muted">${d.name}: ${d.cls.toLowerCase()}, ${d.burst ? `${d.burst}-round bursts` : d.cycle === 'bolt' ? 'bolt action' : d.rpm + ' rounds per minute'}, ${d.mag}-round ${d.shell ? 'tube' : 'magazine'}. Sidearm: ${WP.DEFS[L.secondary].name} (${WP.DEFS[L.secondary].cls.toLowerCase()}). Two fragmentation grenades.${state === 'play' ? ' Changes apply when you next deploy.' : ''}</p>
+      <p class="muted">${d.name}: ${d.cls.toLowerCase()}, ${d.burst ? `${d.burst}-round bursts` : d.cycle === 'bolt' ? 'bolt action' : d.rpm + ' rounds per minute'}, ${d.mag}-round ${d.shell ? 'tube' : 'magazine'}. Sidearm: ${WP.DEFS[L.secondary].name} (${WP.DEFS[L.secondary].cls.toLowerCase()}). Two fragmentation grenades.${state === 'play' ? ' Optic, attachments and finishes change as soon as you resume; a different weapon arrives when you next deploy.' : ''}</p>
       <div class="row" style="justify-content:flex-start"><button class="btn big" data-go="${back === 'mPause' ? 'resume' : back === 'end' ? 'again' : 'play'}">${back === 'mPause' ? 'Resume' : 'Deploy'}</button><button class="btn" data-go="back">Back</button></div>`;
     P.querySelectorAll('.wcard').forEach(b => b.addEventListener('click', () => {
       L.primary = b.dataset.w; const dd = WP.DEFS[L.primary];
@@ -10752,7 +10782,7 @@ const HUD = (() => {
       ${rng('sFov', 'Field of view', 70, 110, 1, PREF.fov, x => x + '°')}
       ${rng('sFx', 'Helmet-cam lens', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
       ${rng('sBob', 'Head bob', 0, 1, 0.05, PREF.bob, x => Math.round(x * 100) + '%')}
-      ${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
+      ${tog('sDyn', 'Steady frame rate (lowers the resolution when the phone or PC falls behind)', PREF.dynRes !== false)}${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
       ${touch && FS.can() ? tog('sFull', 'Full screen (hides the browser bars)', PREF.fullscreen !== false) : ''}
       <h3>Sound</h3>
       ${rng('sVol', 'Master volume', 0, 1, 0.05, PREF.vol, x => Math.round(x * 100) + '%')}
@@ -10779,6 +10809,7 @@ const HUD = (() => {
     }
     bindOpts(P, '#sAssist .opts', v => { PREF.assist = v === '1'; save(); applyPrefs(); });
     bindOpts(P, '#sFps .opts', v => { PREF.showFps = v === '1'; save(); });
+    bindOpts(P, '#sDyn .opts', v => { PREF.dynRes = v === '1'; save(); dynRes(0, false); });
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
     bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = v === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
@@ -10841,7 +10872,7 @@ const HUD = (() => {
 
   // ------------------------------------------------ match flow
   function startMatch() {
-    AU.unlock();
+    AU.unlock(); DYN.since = performance.now();
     if (!MAP.DEFS[PREF.map]) PREF.map = 'saltworks';
     if (MAP.current !== PREF.map) { hideMenu(); state = 'loading'; loadMap(PREF.map).then(startMatch); return; }
     PREF.loadout = cleanLoadout(PREF.loadout);
@@ -10864,7 +10895,10 @@ const HUD = (() => {
   }
   function resume() {
     if (state !== 'play') return;
-    paused = false; hideMenu(); $('menu').classList.remove('over');
+    paused = false; hideMenu(); $('menu').classList.remove('over'); DYN.since = performance.now();
+    // scope and attachment changes made in the pause menu are fitted now; another weapon waits for the next spawn
+    const P = MT.player;
+    if (P && P.nextLoadout && P.refit(P.nextLoadout)) P.nextLoadout = null;
     IN.setEnabled(true);
     const useTouch = document.body.classList.contains('touch');
     $('touch').classList.toggle('hide', !useTouch);
@@ -11036,7 +11070,7 @@ const HUD = (() => {
     if (!firstPerson) { FX.V.vmW = null; FX.V.vmMuzzle = null; }
     // HUD
     if (state === 'play' || state === 'ending') {
-      HUD.update(dt, { so: P, fov: CAM.fov, ads: P.ads, spread: P.alive ? WP.spread(P, P.w) : 0, scoped: CAM.scoped, fps: PREF.showFps ? fps : 0, mmZoom: 1, cam: CAM, replay: RP.st });
+      HUD.update(dt, { so: P, fov: CAM.fov, ads: P.ads, spread: P.alive ? WP.spread(P, P.w) : 0, scoped: CAM.scoped, fps: PREF.showFps ? fps : 0, res: DYN.k, mmZoom: 1, cam: CAM, replay: RP.st });
       HUD.board(state === 'play' && (IN.ui.score || IN.ui.padScore) && !paused);
     }
   }
@@ -11045,6 +11079,8 @@ const HUD = (() => {
     fpsN++; fpsT += dt; if (fpsT >= 0.5) { fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
     if (innerWidth !== SIZE.w || innerHeight !== SIZE.h) size();
     if (!window.__sl.paused && !loading) frame(dt);
+    // the first frames after a pause or a menu are often slow for other reasons: only count frames of live play
+    dynRes(dt, state === 'play' && !paused && !loading && !window.__sl.paused && last - (DYN.since || 0) > 1000);
     requestAnimationFrame(loop);
   }
 

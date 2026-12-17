@@ -16,7 +16,7 @@
   const DEF = {
     name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: touch ? 'low' : 'high', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
     invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
-    assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, killcam: true, fullscreen: true,
+    assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
   };
   const stored = store.get('prefs', {});
@@ -86,9 +86,26 @@
   })();
   FS.hint();
 
+  // ------------------------------------------------ steady frame rate: when the graphics chip falls behind (frames slower than
+  // about 50 a second), draw fewer pixels, in steps, and go back up after a few seconds of full speed. A step that has to be
+  // undone soon after going up blocks going up again for half a minute, so the resolution does not keep bouncing.
+  const DYN = { k: 1, acc: 0, n: 0, slow: 0, good: 0, lastUp: -99, hold: 0 }, DYN_STEPS = [0.6, 0.7, 0.8, 0.9, 1];
+  function dynRes(dt, active) {
+    if (PREF.dynRes === false || !active) { DYN.acc = DYN.n = DYN.slow = 0; if (PREF.dynRes === false && DYN.k !== 1) { DYN.k = 1; size(); } return; }
+    DYN.acc += dt; DYN.n++; if (dt > 0.0215) DYN.slow++;
+    if (DYN.acc < 1.5) return;
+    const avg = DYN.acc / DYN.n, slow = DYN.slow / DYN.n, i = DYN_STEPS.indexOf(DYN.k);
+    DYN.acc = DYN.n = DYN.slow = 0;
+    if (avg > 0.0195 || slow > 0.12) {
+      DYN.good = 0;
+      if (i > 0) { if (t - DYN.lastUp < 6) DYN.hold = t + 30; DYN.k = DYN_STEPS[i - 1]; size(); }
+    } else if (avg < 0.0178 && slow < 0.03 && ++DYN.good >= 2 && i < DYN_STEPS.length - 1 && t > DYN.hold) {
+      DYN.good = 0; DYN.k = DYN_STEPS[i + 1]; DYN.lastUp = t; size();
+    }
+  }
   function size() {
     const dpr = Math.min(devicePixelRatio || 1, touch ? 2 : 1.5);
-    GFX.resize(innerWidth, innerHeight, dpr * q.scale * PREF.scale);
+    GFX.resize(innerWidth, innerHeight, dpr * q.scale * PREF.scale * (PREF.dynRes === false ? 1 : DYN.k));
     SIZE.w = innerWidth; SIZE.h = innerHeight;
   }
   function progress(p, label) {
@@ -292,7 +309,7 @@
       <div class="field">Sidearm <span id="fSec">${opts(WP.SECONDARY.map(id => [id, WP.DEFS[id].name]), L.secondary)}</span></div>
       <div class="field">Sidearm finish <div id="fCamo2">${camoPicker(L.secondary)}</div></div>
       <div class="stats" id="fStats">${statRows(L.primary)}</div>
-      <p class="muted">${d.name}: ${d.cls.toLowerCase()}, ${d.burst ? `${d.burst}-round bursts` : d.cycle === 'bolt' ? 'bolt action' : d.rpm + ' rounds per minute'}, ${d.mag}-round ${d.shell ? 'tube' : 'magazine'}. Sidearm: ${WP.DEFS[L.secondary].name} (${WP.DEFS[L.secondary].cls.toLowerCase()}). Two fragmentation grenades.${state === 'play' ? ' Changes apply when you next deploy.' : ''}</p>
+      <p class="muted">${d.name}: ${d.cls.toLowerCase()}, ${d.burst ? `${d.burst}-round bursts` : d.cycle === 'bolt' ? 'bolt action' : d.rpm + ' rounds per minute'}, ${d.mag}-round ${d.shell ? 'tube' : 'magazine'}. Sidearm: ${WP.DEFS[L.secondary].name} (${WP.DEFS[L.secondary].cls.toLowerCase()}). Two fragmentation grenades.${state === 'play' ? ' Optic, attachments and finishes change as soon as you resume; a different weapon arrives when you next deploy.' : ''}</p>
       <div class="row" style="justify-content:flex-start"><button class="btn big" data-go="${back === 'mPause' ? 'resume' : back === 'end' ? 'again' : 'play'}">${back === 'mPause' ? 'Resume' : 'Deploy'}</button><button class="btn" data-go="back">Back</button></div>`;
     P.querySelectorAll('.wcard').forEach(b => b.addEventListener('click', () => {
       L.primary = b.dataset.w; const dd = WP.DEFS[L.primary];
@@ -337,7 +354,7 @@
       ${rng('sFov', 'Field of view', 70, 110, 1, PREF.fov, x => x + '°')}
       ${rng('sFx', 'Helmet-cam lens', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
       ${rng('sBob', 'Head bob', 0, 1, 0.05, PREF.bob, x => Math.round(x * 100) + '%')}
-      ${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
+      ${tog('sDyn', 'Steady frame rate (lowers the resolution when the phone or PC falls behind)', PREF.dynRes !== false)}${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
       ${touch && FS.can() ? tog('sFull', 'Full screen (hides the browser bars)', PREF.fullscreen !== false) : ''}
       <h3>Sound</h3>
       ${rng('sVol', 'Master volume', 0, 1, 0.05, PREF.vol, x => Math.round(x * 100) + '%')}
@@ -364,6 +381,7 @@
     }
     bindOpts(P, '#sAssist .opts', v => { PREF.assist = v === '1'; save(); applyPrefs(); });
     bindOpts(P, '#sFps .opts', v => { PREF.showFps = v === '1'; save(); });
+    bindOpts(P, '#sDyn .opts', v => { PREF.dynRes = v === '1'; save(); dynRes(0, false); });
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
     bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = v === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
@@ -426,7 +444,7 @@
 
   // ------------------------------------------------ match flow
   function startMatch() {
-    AU.unlock();
+    AU.unlock(); DYN.since = performance.now();
     if (!MAP.DEFS[PREF.map]) PREF.map = 'saltworks';
     if (MAP.current !== PREF.map) { hideMenu(); state = 'loading'; loadMap(PREF.map).then(startMatch); return; }
     PREF.loadout = cleanLoadout(PREF.loadout);
@@ -449,7 +467,10 @@
   }
   function resume() {
     if (state !== 'play') return;
-    paused = false; hideMenu(); $('menu').classList.remove('over');
+    paused = false; hideMenu(); $('menu').classList.remove('over'); DYN.since = performance.now();
+    // scope and attachment changes made in the pause menu are fitted now; another weapon waits for the next spawn
+    const P = MT.player;
+    if (P && P.nextLoadout && P.refit(P.nextLoadout)) P.nextLoadout = null;
     IN.setEnabled(true);
     const useTouch = document.body.classList.contains('touch');
     $('touch').classList.toggle('hide', !useTouch);
@@ -621,7 +642,7 @@
     if (!firstPerson) { FX.V.vmW = null; FX.V.vmMuzzle = null; }
     // HUD
     if (state === 'play' || state === 'ending') {
-      HUD.update(dt, { so: P, fov: CAM.fov, ads: P.ads, spread: P.alive ? WP.spread(P, P.w) : 0, scoped: CAM.scoped, fps: PREF.showFps ? fps : 0, mmZoom: 1, cam: CAM, replay: RP.st });
+      HUD.update(dt, { so: P, fov: CAM.fov, ads: P.ads, spread: P.alive ? WP.spread(P, P.w) : 0, scoped: CAM.scoped, fps: PREF.showFps ? fps : 0, res: DYN.k, mmZoom: 1, cam: CAM, replay: RP.st });
       HUD.board(state === 'play' && (IN.ui.score || IN.ui.padScore) && !paused);
     }
   }
@@ -630,6 +651,8 @@
     fpsN++; fpsT += dt; if (fpsT >= 0.5) { fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
     if (innerWidth !== SIZE.w || innerHeight !== SIZE.h) size();
     if (!window.__sl.paused && !loading) frame(dt);
+    // the first frames after a pause or a menu are often slow for other reasons: only count frames of live play
+    dynRes(dt, state === 'play' && !paused && !loading && !window.__sl.paused && last - (DYN.since || 0) > 1000);
     requestAnimationFrame(loop);
   }
 

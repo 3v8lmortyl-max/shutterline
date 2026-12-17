@@ -268,7 +268,7 @@ const HUD = (() => {
     minimap(P, v);
     if (st.big) bigmap(P);
     cls(E.bigmap, 'hide', !st.big);
-    if (E.fps) txt(E.fps, v.fps ? v.fps + ' fps' : '');
+    if (E.fps) txt(E.fps, v.fps ? v.fps + ' fps' + (v.res && v.res < 1 ? ' · ' + Math.round(v.res * 100) + '% res' : '') : '');
   }
 
   // player-centred, rotating minimap

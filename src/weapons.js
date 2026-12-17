@@ -221,7 +221,7 @@ const WP = (() => {
         V3.madd(hitP, o, d, dist);
         const r = MT.damage(m.so, dmg, so, { weapon: s.id, zone: m.h.zone, bone: m.h.bone, p: hitP.slice(), dir: d.slice(), dist, pierced: pierced > 0 });
         out.hit = true; if (r && r.kill) out.kill = true; if (m.h.zone === 'head') out.head = true;
-        EV.emit('impact', { snd: s.snd, p: hitP.slice(), n: [-d[0], -d[1], -d[2]], mat: W.M.flesh, so: m.so, dir: d.slice() });
+        EV.emit('impact', { snd: s.snd, by: so, p: hitP.slice(), n: [-d[0], -d[1], -d[2]], mat: W.M.flesh, so: m.so, dir: d.slice() });
         // a body stops pistol and SMG rounds; rifles carry on weakened
         power -= 0.55; dmgK *= 0.55;
         if (power <= 0.2) { end = dist; endMat = W.M.flesh; break; }
@@ -232,17 +232,17 @@ const WP = (() => {
       V3.madd(hitP, o, d, w.t0);
       const thick = Math.max(0.02, w.t1 - w.t0), cost = thick * W.RES[w.mat];
       const isWater = w.mat === W.M.water;
-      if (isWater) { EV.emit('impact', { snd: s.snd, p: hitP.slice(), n: [0, 1, 0], mat: w.mat, dir: d.slice() }); end = w.t0; endMat = w.mat; break; }
+      if (isWater) { EV.emit('impact', { snd: s.snd, by: so, p: hitP.slice(), n: [0, 1, 0], mat: w.mat, dir: d.slice() }); end = w.t0; endMat = w.mat; break; }
       if (cost < power && thick < 0.9) {
         // through: entry and exit marks, weaker afterwards
-        EV.emit('impact', { snd: s.snd, p: hitP.slice(), n: w.n, mat: w.mat, dir: d.slice(), pierce: true });
+        EV.emit('impact', { snd: s.snd, by: so, p: hitP.slice(), n: w.n, mat: w.mat, dir: d.slice(), pierce: true });
         power -= cost; dmgK *= clamp(1 - cost / Math.max(s.pen, 0.3) * 0.6, 0.35, 1); pierced++;
         const ex = V3.madd([0, 0, 0], o, d, w.t1);
-        EV.emit('impact', { snd: s.snd, p: ex, n: [d[0], d[1], d[2]], mat: w.mat, dir: d.slice(), exit: true });
+        EV.emit('impact', { snd: s.snd, by: so, p: ex, n: [d[0], d[1], d[2]], mat: w.mat, dir: d.slice(), exit: true });
         continue;
       }
       end = w.t0; endN = w.n; endMat = w.mat;
-      EV.emit('impact', { snd: s.snd, p: hitP.slice(), n: w.n, mat: w.mat, dir: d.slice() });
+      EV.emit('impact', { snd: s.snd, by: so, p: hitP.slice(), n: w.n, mat: w.mat, dir: d.slice() });
       break;
     }
     if (tracer) EV.emit('tracer', { from: muzzle, to: V3.madd([0, 0, 0], o, d, Math.min(end, maxT)), so, s, endMat });
