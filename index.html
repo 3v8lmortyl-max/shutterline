@@ -8035,16 +8035,18 @@ const IN = (() => {
   // devicemotion and turned into yaw and pitch for the screen's current orientation
   const GY = { on: false, dyaw: 0, dpitch: 0, last: 0, asked: false, ok: false };
   function onMotion(e) {
-    const r = e.rotationRate; if (!r || r.alpha === null) return;
+    const r = e.rotationRate; if (!r || (r.alpha === null && r.beta === null)) return;
     GY.ok = true;
     if (!GY.on || !enabled) return;
     const now = e.timeStamp || performance.now(), dt = GY.last ? clamp((now - GY.last) / 1000, 0, 0.1) : (e.interval > 1 ? e.interval / 1000 : e.interval || 0.016);
     GY.last = now;
     const ang = (screen.orientation && screen.orientation.angle !== undefined) ? screen.orientation.angle : (window.orientation || 0);
     const a = ((ang % 360) + 360) % 360;
-    let yaw, pitch; // degrees per second around the screen's up and right axes
-    const bx = r.beta || 0, gy = r.gamma || 0;
-    if (a === 90) { yaw = bx; pitch = -gy; } else if (a === 270) { yaw = -bx; pitch = gy; } else if (a === 180) { yaw = -gy; pitch = -bx; } else { yaw = gy; pitch = bx; }
+    let yaw, pitch; // degrees per second around the screen's up axis (left positive) and right axis (up positive)
+    // Browsers report rotationRate as alpha around the device's x axis (its short side), beta around y (its long side)
+    // and gamma around z (out of the screen), not in the order the first spec gave; the spec now matches them.
+    const rx = r.alpha || 0, ry = r.beta || 0;
+    if (a === 90) { yaw = rx; pitch = -ry; } else if (a === 270) { yaw = -rx; pitch = ry; } else if (a === 180) { yaw = -ry; pitch = -rx; } else { yaw = ry; pitch = rx; }
     const dead = 0.6; // drift and hand tremor below this many degrees per second are ignored
     yaw = Math.abs(yaw) < dead ? 0 : yaw - Math.sign(yaw) * dead; pitch = Math.abs(pitch) < dead ? 0 : pitch - Math.sign(pitch) * dead;
     GY.dyaw += yaw * DEG * dt; GY.dpitch += pitch * DEG * dt;
