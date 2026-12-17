@@ -376,8 +376,11 @@ const HUD = (() => {
       if (s === P) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(s.yaw) * 14, y - Math.cos(s.yaw) * 14); g.stroke(); }
     }
     g.fillStyle = 'rgba(232,230,225,0.85)'; g.font = 'bold 13px system-ui, sans-serif'; g.textAlign = 'center';
-    for (const [x, z, n] of st.labels)
-      g.fillText(n, (x - B.mn[0]) * k, (z - B.mn[2]) * k);
+    // keep every label inside the map: names near the edges (the garages) would otherwise run off it
+    for (const [x, z, n] of st.labels) {
+      const w = g.measureText(n).width / 2 + 4, px = clamp((x - B.mn[0]) * k, w, c.width - w), py = clamp((z - B.mn[2]) * k, 14, c.height - 4);
+      g.fillText(n, px, py);
+    }
   }
 
   // ------------------------------------------------ scoreboard and end screen
@@ -420,7 +423,7 @@ const HUD = (() => {
       const won = win !== 'draw' && win === P;
       txt(E.endTitle, won ? 'VICTORY' : win === 'draw' && place === 1 ? 'DRAW' : place ? nth(place).toUpperCase() + ' PLACE' : 'MATCH OVER');
       E.endTitle.className = won ? 'win' : place && place <= 3 ? '' : 'lose';
-      txt(E.endSub, `${win === 'draw' ? 'Tied at the top' : esc(win.name) + ' wins'} with ${mvp.k} kills · ${why}`);
+      txt(E.endSub, `${win === 'draw' ? 'Tied at the top' : win.name + ' wins'} with ${mvp.k} kills · ${why}`);
     } else {
       txt(E.endTitle, win === 'draw' ? 'DRAW' : win === mine ? 'VICTORY' : 'DEFEAT');
       E.endTitle.className = win === 'draw' ? '' : win === mine ? 'win' : 'lose';

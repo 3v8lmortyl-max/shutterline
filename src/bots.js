@@ -39,6 +39,24 @@ const BOT = (() => {
     return best[0];
   }
 
+  // does a throw from where the bot stands fly clear for its first 8 m? a throw that hits cover right in front
+  // bounces back to the thrower's feet (the playtest saw grenades kill their own throwers about once a match)
+  function nadeArcClear(so, at) {
+    const d = V3.distXZ(at, so.pos), yaw = yawTo(at[0] - so.pos[0], at[2] - so.pos[2]);
+    const b = camBasis(yaw, nadePitch(d * 0.95) + 0.12), e = [so.pos[0], so.pos[1] + 1.55, so.pos[2]];
+    const p = [e[0] + b.f[0] * 0.4, e[1] + b.f[1] * 0.4 - 0.05, e[2] + b.f[2] * 0.4], v = [b.f[0] * 17, b.f[1] * 17 + 2.2, b.f[2] * 17];
+    if (!W.clear(e, p, 1)) return false;
+    const q = [0, 0, 0];
+    for (let t = 0; t < 1.6; t += 1 / 30) {
+      v[1] -= 9.81 * 1.75 / 30;
+      q[0] = p[0] + v[0] / 30; q[1] = p[1] + v[1] / 30; q[2] = p[2] + v[2] / 30;
+      if (!W.clear(p, q, 1)) return Math.hypot(q[0] - so.pos[0], q[2] - so.pos[2]) > 8;
+      p[0] = q[0]; p[1] = q[1]; p[2] = q[2];
+      if (Math.hypot(p[0] - so.pos[0], p[2] - so.pos[2]) > 8) return true;
+    }
+    return true;
+  }
+
   const tE = [0, 0, 0], tT = [0, 0, 0];
   class Brain {
     constructor(so, diff, lane, all) {
@@ -51,7 +69,7 @@ const BOT = (() => {
       this.nadeT = 0; this.nadeCool = 6 + this.rnd() * 10; this.coverP = null; this.coverT = 0; this.hurtFrom = null; this.lookYaw = so.yaw; this.timeAlive = 0;
       this.time = 0; this.reactT = 0; this.aimBone = 2; this.holdT = 0; this.holdCrouch = false; this.watch = null; this.lastRecP = 0; this.lastRecY = 0;
     }
-    reset() { this.mem.clear(); this.target = null; this.state = 'roam'; this.goal = null; this.path = null; this.coverP = null; this.timeAlive = 0; this.hurtFrom = null; this.nadeCool = 5 + this.rnd() * 10; this.holdT = 0; this.lastRecP = 0; this.lastRecY = 0; }
+    reset() { this.mem.clear(); this.target = null; this.state = 'roam'; this.goal = null; this.path = null; this.coverP = null; this.timeAlive = 0; this.hurtFrom = null; this.nadeCool = 5 + this.rnd() * 10; this.holdT = 0; this.leanT = 0; this.leanDir = 0; this.lastRecP = 0; this.lastRecY = 0; }
     // stop at a point and watch the most open direction toward the enemy side (or the nearest fight)
     startHold() {
       const so = this.so, e = so.eye, side = MT.mode === 'ffa' ? 0 : so.team === 'blue' ? 1 : -1;
@@ -194,6 +212,18 @@ const BOT = (() => {
       this.goal = g; this.path = g ? NAV.path(this.so.pos, g) : null; this.pi = 1; this.repath = 2.5 + this.rnd();
       if (!this.path) this.goal = null;
     }
+    // which way to lean to see a point that a wall or a box edge hides from the straight-up eye: -1, 1 or 0
+    peekSide(p) {
+      const so = this.so, head = [p[0], p[1] + 1.5, p[2]];
+      if (W.clear(so.eyeBase, head)) return 0;
+      const cy = Math.cos(so.yaw), sy = Math.sin(so.yaw), q = [0, so.eyeBase[1] - 0.06, 0];
+      for (const side of this.rnd() < 0.5 ? [-1, 1] : [1, -1]) {
+        q[0] = so.eyeBase[0] + cy * side * 0.42; q[2] = so.eyeBase[2] - sy * side * 0.42;
+        if (!W.clear(so.eyeBase, q, 1)) continue; // a wall right at the shoulder
+        if (W.clear(q, head)) return side;
+      }
+      return 0;
+    }
     // ------------------------------------------------ main tick: returns a command for the soldier
     update(dt) {
       const so = this.so, D = this.D;
@@ -226,6 +256,9 @@ const BOT = (() => {
         this.strafeT -= dt;
         if (this.strafeT <= 0) { this.strafeT = 0.35 + this.rnd() * 0.9; this.strafe = this.rnd() < D.strafe ? (this.rnd() < 0.5 ? -1 : 1) : 0; this.crouch = dist > 18 && this.rnd() < 0.35; }
         cmd.mx = this.strafe;
+        // holding still behind something: peek around it by leaning, like the player can
+        if (this.leanT === undefined || (this.leanT -= dt) <= 0) { this.leanT = 0.3; this.leanDir = this.strafe ? 0 : this.peekSide(e.pos); }
+        cmd.lean = this.leanDir;
         const ideal = s.id === 'breacher' ? 5 : s.id === 'wasp' || s.id === 'hornet' ? 10 : s.id === 'lance' ? 30 : s.id === 'heron' ? 38 : 18;
         if (dist > ideal + 8) { moveTo = e.pos; } else if (dist < ideal * 0.4 && s.id !== 'breacher') cmd.mz = -0.6;
         cmd.crouch = this.crouch;
@@ -244,7 +277,7 @@ const BOT = (() => {
         // grenade at someone behind cover
         this.nadeCool -= dt;
         const d = V3.distXZ(lk.p, so.pos);
-        if (this.nadeCool <= 0 && so.nades > 0 && d > 9 && d < 28 && this.rnd() < D.nade && !this.teamNear(lk.p, 6)) { this.nadeT = 0.9; this.nadeAt = lk.p.slice(); this.nadeCool = 14 + this.rnd() * 10; }
+        if (this.nadeCool <= 0 && so.nades > 0 && d > 9 && d < 28 && this.rnd() < D.nade && !this.teamNear(lk.p, 6) && nadeArcClear(so, lk.p)) { this.nadeT = 0.9; this.nadeAt = lk.p.slice(); this.nadeCool = 14 + this.rnd() * 10; }
       } else if (this.state === 'hide') {
         if (!this.coverP && this.hurtFrom) { const c = NAV.cover(so.pos, this.hurtFrom.p, 10); this.coverP = c ? [c.x, c.y, c.z] : null; this.coverT = 4; }
         if (this.coverP) moveTo = this.coverP;
@@ -273,6 +306,7 @@ const BOT = (() => {
         cmd.dyaw = clamp(angDiff(so.yaw, yawT), -D.turn * dt, D.turn * dt);
         cmd.dpitch = clamp(nadePitch(d * 0.95) - so.pitch, -D.turn * dt, D.turn * dt);
         cmd.nade = this.nadeT > 0.25;
+        cmd.crouch = false; // throw standing: a crouched throw is slower and falls short of the aimed arc
         aimAt = null;
         moveTo = null;
       }

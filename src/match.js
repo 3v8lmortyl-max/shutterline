@@ -53,13 +53,16 @@ const MT = (() => {
     RULES.killLimit = o.killLimit || 40; RULES.limit = limitFor(st.mode, RULES.killLimit); RULES.time = o.time || 600;
     st.zones = st.mode === 'zone' ? (ctx.def.zones || []).map(z => ({ id: z.id, name: z.name, p: z.p.slice(), r: z.r, own: null, prog: 0, nb: 0, nr: 0, contested: false })) : [];
     st.zoneT = 0;
-    // free-for-all spawns: both garages plus the ground-level lane points, each facing the middle of the map
-    st.ffaSpawns = ctx.spawns.blue.concat(ctx.spawns.red).map(s => ({ p: s.p.slice(), yaw: s.yaw }));
+    // free-for-all spawns: the ground-level lane points, each facing the middle of the map. The garages are only used
+    // when a map has too few lane points: as dead ends with one door they turned into camping spots (the playtest saw
+    // 192 kills made from inside or at the mouth of a garage in 6 free-for-all matches)
+    st.ffaSpawns = [];
     if (st.mode === 'ffa') for (const c of ctx.cps) {
       if (c.lane === 'U') continue;
       const i = NAV.count ? NAV.nearest(c.p, 2) : -1, p = i >= 0 ? NAV.node(i) : c.p.slice();
       st.ffaSpawns.push({ p, yaw: yawTo(-p[0], -p[2] * 0.3) });
     }
+    if (st.ffaSpawns.length < 12) st.ffaSpawns.push(...ctx.spawns.blue.concat(ctx.spawns.red).map(s => ({ p: s.p.slice(), yaw: s.yaw })));
     st.rnd = RNG(o.seed || ((Date.now() & 0xffff) + 1)).f;
     st.soldiers = []; st.bots = []; st.player = null; st.recentDeaths = []; hot.length = 0;
     const names = BOT.NAMES.slice(); for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(st.rnd() * (i + 1)); const t = names[i]; names[i] = names[j]; names[j] = t; }

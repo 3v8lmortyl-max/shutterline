@@ -1,11 +1,12 @@
 // ---------- navigation: layered walkable grid sampled from the collision world, A*, path smoothing, cover spots ----------
 const NAV = (() => {
-  const CELL = 0.5, R = 0.27, STEP = 0.52, H = 1.72;
+  const CELL = 0.5, R = 0.31, STEP = 0.52, H = 1.72; // R covers the soldier body (a 0.3 half-width box), so no node sits where a body cannot stand
   let X0 = 0, Z0 = 0, NX = 0, NZ = 0;
   let n = 0, px, py, pz, nb, colStart, colCount, comp, coverList = [];
   const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-  function build(mn = [-42.2, 0, -32.2], mx = [42.2, 0, 32.2]) {
+  // the grid is centred on x = 0 (cell centres at +-0.25, +-0.75 ...) so the mirrored halves of a map get mirrored cells
+  function build(mn = [-42.0, 0, -32.2], mx = [42.0, 0, 32.2]) {
     X0 = mn[0]; Z0 = mn[2]; NX = Math.floor((mx[0] - mn[0]) / CELL); NZ = Math.floor((mx[2] - mn[2]) / CELL);
     const xs = [], ys = [], zs = [];
     colStart = new Int32Array(NX * NZ); colCount = new Uint8Array(NX * NZ);

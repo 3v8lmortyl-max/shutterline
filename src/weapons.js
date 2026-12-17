@@ -324,6 +324,14 @@ const WP = (() => {
     EV.emit('nadeThrow', { so, g });
     return g;
   }
+  // a cooked grenade let go when its thrower goes down: it falls from the hand at chest height, fuse still running
+  function dropNade(so, cooked) {
+    const p = [so.pos[0], so.pos[1] + 1.1, so.pos[2]];
+    const g = { p, v: [so.vel[0] * 0.5, 0.6, so.vel[2] * 0.5], fuse: Math.max(0.2, GRENADE.fuse - cooked), owner: so, spin: 0, rest: false, id: (nades.idc = (nades.idc || 0) + 1) };
+    nades.push(g);
+    EV.emit('nadeThrow', { so, g, dropped: true });
+    return g;
+  }
   function updateNades(dt) {
     for (let i = nades.length - 1; i >= 0; i--) {
       const g = nades[i];
@@ -365,5 +373,5 @@ const WP = (() => {
   }
   function clearNades() { nades.length = 0; }
 
-  return { DEFS, PRIMARY, SECONDARY, OPTICS, ATTACH, GRENADE, CAMOS, camoU, stats, slot, setTargets, spread, fire, trace, update, startReload, throwNade, updateNades, clearNades, nades, get targets() { return targets; } };
+  return { DEFS, PRIMARY, SECONDARY, OPTICS, ATTACH, GRENADE, CAMOS, camoU, stats, slot, setTargets, spread, fire, trace, update, startReload, throwNade, dropNade, updateNades, clearNades, nades, get targets() { return targets; } };
 })();

@@ -54,15 +54,23 @@ const SO = (() => {
       this.eyeCalc();
       EV.emit('spawn', { so: this });
     }
+    jumpNow() {
+      if (this.crouch > 0.5) { this.crouchHeld = false; return; } // stand up first
+      const B = this.body; this.vel[1] = 4.7; B.jumped = true; B.ground = false; EV.emit('jump', { so: this });
+    }
     canFire() { return this.alive && this.sprint < 0.25 && this.equip >= 1 && this.throwT < 0 && this.cook < 0 && !this.mantle && this.swTo < 0; }
     // camera kick for a shot; returns nothing, changes the aim
     recoil(s, n) {
       const r = this.rnd;
       const first = n === 1 ? 0.6 : 1;
       const v = s.rv * first * (0.85 + r() * 0.3) * (this.crouch > 0.5 ? 0.85 : 1) * lerp(1, 0.9, this.ads);
-      // side kick: a weapon-specific drift plus noise; the drift flips after a few rounds
+      // side kick: a weapon-specific drift plus a wandering push that carries from shot to shot and grows as the burst
+      // goes on, so a long spray snakes left and right instead of climbing in a straight line every time
       const bias = s.rb * (Math.floor(n / 9) % 2 ? -1 : 1);
-      const h = s.rh * (bias + (r() * 2 - 1)) * (this.crouch > 0.5 ? 0.85 : 1);
+      if (n === 1) this.recW = 0;
+      this.recW = (this.recW || 0) * 0.78 + (r() * 2 - 1) * 0.7;
+      const grow = Math.min(1.6, 0.5 + n / 8);
+      const h = s.rh * (bias + this.recW * 1.7 * grow + (r() * 2 - 1) * 0.45) * (this.crouch > 0.5 ? 0.85 : 1);
       this.pitch = clamp(this.pitch + v, -1.45, 1.45); this.yaw += h;
       this.recP += v; this.recY += h; this.recT = 0.09;
       this.kick = Math.min(1.6, this.kick + s.kick * 0.55); this.kickR = clamp(this.kickR + (r() - 0.5) * s.kick * 0.6, -1, 1);
@@ -193,24 +201,32 @@ const SO = (() => {
         this.vel[0] += (tvx - this.vel[0]) * Math.min(1, dt * 1.6); this.vel[2] += (tvz - this.vel[2]) * Math.min(1, dt * 1.6);
       }
       // jump or mantle
-      if (cmd.jump && B.ground && !this.mantle) {
+      // a jump press is remembered for a moment, so running at a barrier vaults it as soon as it is in reach
+      // (also mid-hop) instead of bouncing off it until the timing happens to be right
+      this.vaultBuf = cmd.jump ? 0.5 : Math.max(0, (this.vaultBuf || 0) - dt);
+      const goingFwd = mz > 0.2 || this.sprint > 0.2;
+      if (this.vaultBuf > 0 && !this.mantle && goingFwd && (cmd.jump || !B.ground || this.vaultWait)) {
         const f = [-sy, -cy];
-        const top = (mz > 0.2 || this.sprint > 0.2) ? W.ledge(this.pos, f[0], f[1], HW, 0.45, 1.3, 0.75) : null;
+        const top = W.ledge(this.pos, f[0], f[1], HW, B.ground ? 0.45 : 0.1, 1.3, 0.75);
+        const later = top === null && B.ground && cmd.jump && [1.5, 2.3, 3.1, 3.9].some(r => W.ledge(this.pos, f[0], f[1], HW, 0.45, 1.3, r) !== null);
         if (top !== null) {
+          this.vaultBuf = 0; this.vaultWait = false;
           this.mantle = { t: 0, dur: 0.32 + (top - this.pos[1]) * 0.18, a: this.pos.slice(), b: [this.pos[0] + f[0] * 0.95, top + 0.01, this.pos[2] + f[1] * 0.95] };
           // keep the landing spot clear
           if (!W.fits(this.mantle.b, HW, H_CROUCH)) this.mantle.b = [this.pos[0] + f[0] * 0.6, top + 0.01, this.pos[2] + f[1] * 0.6];
           EV.emit('mantle', { so: this });
-        } else if (this.crouch > 0.5) { /* stand up first */ this.crouchHeld = false; }
-        else { this.vel[1] = 4.7; B.jumped = true; B.ground = false; EV.emit('jump', { so: this }); }
-      }
+        } else if (later) this.vaultWait = true; // the barrier is a step or two ahead: keep running, vault on arrival
+        else if (cmd.jump && B.ground) this.jumpNow(cmd);
+      } else if (cmd.jump && B.ground && !this.mantle) this.jumpNow(cmd);
+      if (!this.vaultBuf) this.vaultWait = false;
       const wasGround = B.ground, vy = this.vel[1];
       W.move(B, dt);
       if (!B.ground) { this.airT += dt; this.fallV = Math.min(this.fallV, this.vel[1]); }
       if (B.ground && !wasGround) {
         const v = -Math.min(vy, this.fallV);
         if (v > 3) { this.land = clamp(v / 10, 0.2, 1); this.pose.land = this.land; EV.emit('land', { so: this, v, mat: B.gmat }); }
-        if (v > 11.5) MT.damage(this, (v - 11.5) * 9, null, { weapon: 'fall', zone: 'leg', bone: 13, p: this.pos.slice(), dir: [0, -1, 0], dist: 0 });
+        // falls hurt from about 2.4 m: a 3 m drop costs ~15, the 4 m catwalk ~35, 6 m ~70, 8 m is fatal
+        if (v > 9.0) MT.damage(this, (v - 9.0) * 13, null, { weapon: 'fall', zone: 'leg', bone: 13, p: this.pos.slice(), dir: [0, -1, 0], dist: 0 });
         this.airT = 0; this.fallV = 0;
       }
       this.ground = B.ground;
@@ -237,9 +253,11 @@ const SO = (() => {
       // aim punch, smaller when aiming down sights
       const k = (dmg / 100) * (1 - this.ads * 0.5);
       this.pitch += (this.rnd() - 0.3) * 0.05 * k; this.yaw += (this.rnd() - 0.5) * 0.06 * k;
-      if (this.cook >= 0) { /* drop the cooked grenade at the feet */ }
     }
     die(info) {
+      // a grenade being cooked, or wound up but not yet thrown, falls at the feet with its fuse still running
+      const held = this.cook >= 0 ? this.cook : this.throwT >= 0 && this.throwT < 0.38 ? this.nadeCook : -1;
+      if (held >= 0 && this.nades > 0) { WP.dropNade(this, held); this.nades--; }
       this.alive = false; this.hp = 0; this.cook = -1; this.throwT = -1; this.mantle = null;
       const imp = info && info.dir ? info.dir.map(v => v * (info.blast ? 6 : 3.2)) : [0, 0, 0];
       if (info && info.blast) imp[1] += 3.5;

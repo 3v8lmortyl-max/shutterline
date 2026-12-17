@@ -325,6 +325,18 @@ const PROP = (() => {
     ctx.col(-len / 2, 0, -0.26, len / 2, 0.85, 0.26, 'concrete', W.BLOCK, 'barrier');
     ctx.end();
   }
+  // precast concrete T-wall (blast wall): a tall stem on a wide foot, extruded along local x
+  function tWall(ctx, x, y, z, yaw, len = 2.3, h = 3.4, o = {}) {
+    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    b.mat('concreteWall', o.tint || [0.86, 0.84, 0.8]);
+    const prof = [[-0.62, 0], [0.62, 0], [0.62, 0.32], [0.2, 0.42], [0.15, h], [-0.15, h], [-0.2, 0.42], [-0.62, 0.32]];
+    b.prism(prof, -len / 2, len / 2);
+    // lifting loops on top
+    b.mat('rust', [0.7, 0.55, 0.45]); for (const s of [-1, 1]) b.box(s * len * 0.3 - 0.06, h, -0.03, s * len * 0.3 + 0.06, h + 0.1, 0.03);
+    ctx.col(-len / 2, 0, -0.62, len / 2, 0.32, 0.62, 'concrete', W.BLOCK, 'twall');
+    ctx.col(-len / 2, 0.32, -0.2, len / 2, h, 0.2, 'concrete', W.BLOCK, 'twall');
+    ctx.end();
+  }
   function sandbags(ctx, x, y, z, yaw, len = 2.4, rows = 3) {
     const b = ctx.obj; ctx.at(x, y, z, yaw);
     b.mat('sandbag', [1, 1, 1]);
@@ -745,7 +757,7 @@ const PROP = (() => {
   }
 
   return {
-    C, qd, axesFor, wall, slab, stairs, railing, catwalk, column, beam, container, crate, pallet, palletStack, bigBag, barrel, jersey, sandbags, dumpster,
+    C, qd, axesFor, wall, slab, stairs, railing, catwalk, column, beam, container, crate, pallet, palletStack, bigBag, barrel, jersey, tWall, sandbags, dumpster,
     cabinet, acUnit, tires, cableReel, gasBottles, lockers, bench, desk, chair, console: console_, fluoro, bulkhead, lampPost, bollard, fence, sign, pipe,
     pipeRack, conveyor, hopper, heap, wheel, boxTruck, pickup, forklift, loader, weeds,
   };

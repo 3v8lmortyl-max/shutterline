@@ -525,7 +525,7 @@ void main() {
       GFX.full(pack);
       if (i % 4 === 3 && progress) { progress(i / COUNT); await nextFrame(); }
     }
-    signs(fOut);
+    signs();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(fOut); gl.deleteFramebuffer(fGen); GFX.delTex(t0); GFX.delTex(t1);
     gl.activeTexture(gl.TEXTURE0 + GFX.UNIT.uAlb); gl.bindTexture(gl.TEXTURE_2D_ARRAY, A); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);

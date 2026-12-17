@@ -308,7 +308,7 @@
     <button class="btn" data-go="leave">Leave match</button>
   </div>
 </div>
-<div id="boot"><h1>SHUTTERLINE</h1><div id="bootTrack"><div id="bootBar"></div></div><div id="bootMsg">Starting</div><div id="bootNote">Everything you will see and hear is generated on this device.</div></div>
+<div id="boot"><h1>SHUTTERLINE</h1><div id="bootTrack"><div id="bootBar"></div></div><div id="bootMsg">Starting</div><div id="bootNote">Most of what you see and hear is generated on this device; gunshots and impacts are recordings.</div></div>
 <div id="rotate"><div>Turn your phone sideways to play.<small id="rotateTap" class="hide">Tap for full screen.</small></div></div>
 <script>
 'use strict';
@@ -2194,7 +2194,7 @@ void main() {
       GFX.full(pack);
       if (i % 4 === 3 && progress) { progress(i / COUNT); await nextFrame(); }
     }
-    signs(fOut);
+    signs();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(fOut); gl.deleteFramebuffer(fGen); GFX.delTex(t0); GFX.delTex(t1);
     gl.activeTexture(gl.TEXTURE0 + GFX.UNIT.uAlb); gl.bindTexture(gl.TEXTURE_2D_ARRAY, A); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
@@ -3396,6 +3396,18 @@ const PROP = (() => {
     ctx.col(-len / 2, 0, -0.26, len / 2, 0.85, 0.26, 'concrete', W.BLOCK, 'barrier');
     ctx.end();
   }
+  // precast concrete T-wall (blast wall): a tall stem on a wide foot, extruded along local x
+  function tWall(ctx, x, y, z, yaw, len = 2.3, h = 3.4, o = {}) {
+    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    b.mat('concreteWall', o.tint || [0.86, 0.84, 0.8]);
+    const prof = [[-0.62, 0], [0.62, 0], [0.62, 0.32], [0.2, 0.42], [0.15, h], [-0.15, h], [-0.2, 0.42], [-0.62, 0.32]];
+    b.prism(prof, -len / 2, len / 2);
+    // lifting loops on top
+    b.mat('rust', [0.7, 0.55, 0.45]); for (const s of [-1, 1]) b.box(s * len * 0.3 - 0.06, h, -0.03, s * len * 0.3 + 0.06, h + 0.1, 0.03);
+    ctx.col(-len / 2, 0, -0.62, len / 2, 0.32, 0.62, 'concrete', W.BLOCK, 'twall');
+    ctx.col(-len / 2, 0.32, -0.2, len / 2, h, 0.2, 'concrete', W.BLOCK, 'twall');
+    ctx.end();
+  }
   function sandbags(ctx, x, y, z, yaw, len = 2.4, rows = 3) {
     const b = ctx.obj; ctx.at(x, y, z, yaw);
     b.mat('sandbag', [1, 1, 1]);
@@ -3816,7 +3828,7 @@ const PROP = (() => {
   }
 
   return {
-    C, qd, axesFor, wall, slab, stairs, railing, catwalk, column, beam, container, crate, pallet, palletStack, bigBag, barrel, jersey, sandbags, dumpster,
+    C, qd, axesFor, wall, slab, stairs, railing, catwalk, column, beam, container, crate, pallet, palletStack, bigBag, barrel, jersey, tWall, sandbags, dumpster,
     cabinet, acUnit, tires, cableReel, gasBottles, lockers, bench, desk, chair, console: console_, fluoro, bulkhead, lampPost, bollard, fence, sign, pipe,
     pipeRack, conveyor, hopper, heap, wheel, boxTruck, pickup, forklift, loader, weeds,
   };
@@ -4006,7 +4018,9 @@ const MAP = (() => {
     mm(gx0, -8, gx1, 8, team === 'blue' ? 'B' : 'R');
 
     // ---- west plaza between the garage and the hall
-    P('jersey', -28.5, 0, -1.6, PI / 2, 3.0);
+    // a row of T-walls across the shutter door: the wash hall's west door lines up with the garage door, so without
+    // it a player in the hall could see (and shoot) straight into the spawn. The exits now turn north or south.
+    for (const zz of [-2.3, 0, 2.3]) P('tWall', -29.0, 0, zz, PI / 2, 2.3);
     P('jersey', -24.6, 0, 6.2, PI / 2, 3.0);
     P('jersey', -25.5, 0, -6.4, 0, 3.0);
     P('palletStack', -30.2, 0, 5.0, 0.1, 4);
@@ -7025,6 +7039,14 @@ const WP = (() => {
     EV.emit('nadeThrow', { so, g });
     return g;
   }
+  // a cooked grenade let go when its thrower goes down: it falls from the hand at chest height, fuse still running
+  function dropNade(so, cooked) {
+    const p = [so.pos[0], so.pos[1] + 1.1, so.pos[2]];
+    const g = { p, v: [so.vel[0] * 0.5, 0.6, so.vel[2] * 0.5], fuse: Math.max(0.2, GRENADE.fuse - cooked), owner: so, spin: 0, rest: false, id: (nades.idc = (nades.idc || 0) + 1) };
+    nades.push(g);
+    EV.emit('nadeThrow', { so, g, dropped: true });
+    return g;
+  }
   function updateNades(dt) {
     for (let i = nades.length - 1; i >= 0; i--) {
       const g = nades[i];
@@ -7066,7 +7088,7 @@ const WP = (() => {
   }
   function clearNades() { nades.length = 0; }
 
-  return { DEFS, PRIMARY, SECONDARY, OPTICS, ATTACH, GRENADE, CAMOS, camoU, stats, slot, setTargets, spread, fire, trace, update, startReload, throwNade, updateNades, clearNades, nades, get targets() { return targets; } };
+  return { DEFS, PRIMARY, SECONDARY, OPTICS, ATTACH, GRENADE, CAMOS, camoU, stats, slot, setTargets, spread, fire, trace, update, startReload, throwNade, dropNade, updateNades, clearNades, nades, get targets() { return targets; } };
 })();
 
 // ==== fx.js ====
@@ -8725,15 +8747,23 @@ const SO = (() => {
       this.eyeCalc();
       EV.emit('spawn', { so: this });
     }
+    jumpNow() {
+      if (this.crouch > 0.5) { this.crouchHeld = false; return; } // stand up first
+      const B = this.body; this.vel[1] = 4.7; B.jumped = true; B.ground = false; EV.emit('jump', { so: this });
+    }
     canFire() { return this.alive && this.sprint < 0.25 && this.equip >= 1 && this.throwT < 0 && this.cook < 0 && !this.mantle && this.swTo < 0; }
     // camera kick for a shot; returns nothing, changes the aim
     recoil(s, n) {
       const r = this.rnd;
       const first = n === 1 ? 0.6 : 1;
       const v = s.rv * first * (0.85 + r() * 0.3) * (this.crouch > 0.5 ? 0.85 : 1) * lerp(1, 0.9, this.ads);
-      // side kick: a weapon-specific drift plus noise; the drift flips after a few rounds
+      // side kick: a weapon-specific drift plus a wandering push that carries from shot to shot and grows as the burst
+      // goes on, so a long spray snakes left and right instead of climbing in a straight line every time
       const bias = s.rb * (Math.floor(n / 9) % 2 ? -1 : 1);
-      const h = s.rh * (bias + (r() * 2 - 1)) * (this.crouch > 0.5 ? 0.85 : 1);
+      if (n === 1) this.recW = 0;
+      this.recW = (this.recW || 0) * 0.78 + (r() * 2 - 1) * 0.7;
+      const grow = Math.min(1.6, 0.5 + n / 8);
+      const h = s.rh * (bias + this.recW * 1.7 * grow + (r() * 2 - 1) * 0.45) * (this.crouch > 0.5 ? 0.85 : 1);
       this.pitch = clamp(this.pitch + v, -1.45, 1.45); this.yaw += h;
       this.recP += v; this.recY += h; this.recT = 0.09;
       this.kick = Math.min(1.6, this.kick + s.kick * 0.55); this.kickR = clamp(this.kickR + (r() - 0.5) * s.kick * 0.6, -1, 1);
@@ -8864,24 +8894,32 @@ const SO = (() => {
         this.vel[0] += (tvx - this.vel[0]) * Math.min(1, dt * 1.6); this.vel[2] += (tvz - this.vel[2]) * Math.min(1, dt * 1.6);
       }
       // jump or mantle
-      if (cmd.jump && B.ground && !this.mantle) {
+      // a jump press is remembered for a moment, so running at a barrier vaults it as soon as it is in reach
+      // (also mid-hop) instead of bouncing off it until the timing happens to be right
+      this.vaultBuf = cmd.jump ? 0.5 : Math.max(0, (this.vaultBuf || 0) - dt);
+      const goingFwd = mz > 0.2 || this.sprint > 0.2;
+      if (this.vaultBuf > 0 && !this.mantle && goingFwd && (cmd.jump || !B.ground || this.vaultWait)) {
         const f = [-sy, -cy];
-        const top = (mz > 0.2 || this.sprint > 0.2) ? W.ledge(this.pos, f[0], f[1], HW, 0.45, 1.3, 0.75) : null;
+        const top = W.ledge(this.pos, f[0], f[1], HW, B.ground ? 0.45 : 0.1, 1.3, 0.75);
+        const later = top === null && B.ground && cmd.jump && [1.5, 2.3, 3.1, 3.9].some(r => W.ledge(this.pos, f[0], f[1], HW, 0.45, 1.3, r) !== null);
         if (top !== null) {
+          this.vaultBuf = 0; this.vaultWait = false;
           this.mantle = { t: 0, dur: 0.32 + (top - this.pos[1]) * 0.18, a: this.pos.slice(), b: [this.pos[0] + f[0] * 0.95, top + 0.01, this.pos[2] + f[1] * 0.95] };
           // keep the landing spot clear
           if (!W.fits(this.mantle.b, HW, H_CROUCH)) this.mantle.b = [this.pos[0] + f[0] * 0.6, top + 0.01, this.pos[2] + f[1] * 0.6];
           EV.emit('mantle', { so: this });
-        } else if (this.crouch > 0.5) { /* stand up first */ this.crouchHeld = false; }
-        else { this.vel[1] = 4.7; B.jumped = true; B.ground = false; EV.emit('jump', { so: this }); }
-      }
+        } else if (later) this.vaultWait = true; // the barrier is a step or two ahead: keep running, vault on arrival
+        else if (cmd.jump && B.ground) this.jumpNow(cmd);
+      } else if (cmd.jump && B.ground && !this.mantle) this.jumpNow(cmd);
+      if (!this.vaultBuf) this.vaultWait = false;
       const wasGround = B.ground, vy = this.vel[1];
       W.move(B, dt);
       if (!B.ground) { this.airT += dt; this.fallV = Math.min(this.fallV, this.vel[1]); }
       if (B.ground && !wasGround) {
         const v = -Math.min(vy, this.fallV);
         if (v > 3) { this.land = clamp(v / 10, 0.2, 1); this.pose.land = this.land; EV.emit('land', { so: this, v, mat: B.gmat }); }
-        if (v > 11.5) MT.damage(this, (v - 11.5) * 9, null, { weapon: 'fall', zone: 'leg', bone: 13, p: this.pos.slice(), dir: [0, -1, 0], dist: 0 });
+        // falls hurt from about 2.4 m: a 3 m drop costs ~15, the 4 m catwalk ~35, 6 m ~70, 8 m is fatal
+        if (v > 9.0) MT.damage(this, (v - 9.0) * 13, null, { weapon: 'fall', zone: 'leg', bone: 13, p: this.pos.slice(), dir: [0, -1, 0], dist: 0 });
         this.airT = 0; this.fallV = 0;
       }
       this.ground = B.ground;
@@ -8908,9 +8946,11 @@ const SO = (() => {
       // aim punch, smaller when aiming down sights
       const k = (dmg / 100) * (1 - this.ads * 0.5);
       this.pitch += (this.rnd() - 0.3) * 0.05 * k; this.yaw += (this.rnd() - 0.5) * 0.06 * k;
-      if (this.cook >= 0) { /* drop the cooked grenade at the feet */ }
     }
     die(info) {
+      // a grenade being cooked, or wound up but not yet thrown, falls at the feet with its fuse still running
+      const held = this.cook >= 0 ? this.cook : this.throwT >= 0 && this.throwT < 0.38 ? this.nadeCook : -1;
+      if (held >= 0 && this.nades > 0) { WP.dropNade(this, held); this.nades--; }
       this.alive = false; this.hp = 0; this.cook = -1; this.throwT = -1; this.mantle = null;
       const imp = info && info.dir ? info.dir.map(v => v * (info.blast ? 6 : 3.2)) : [0, 0, 0];
       if (info && info.blast) imp[1] += 3.5;
@@ -8924,12 +8964,13 @@ const SO = (() => {
 // ==== nav.js ====
 // ---------- navigation: layered walkable grid sampled from the collision world, A*, path smoothing, cover spots ----------
 const NAV = (() => {
-  const CELL = 0.5, R = 0.27, STEP = 0.52, H = 1.72;
+  const CELL = 0.5, R = 0.31, STEP = 0.52, H = 1.72; // R covers the soldier body (a 0.3 half-width box), so no node sits where a body cannot stand
   let X0 = 0, Z0 = 0, NX = 0, NZ = 0;
   let n = 0, px, py, pz, nb, colStart, colCount, comp, coverList = [];
   const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-  function build(mn = [-42.2, 0, -32.2], mx = [42.2, 0, 32.2]) {
+  // the grid is centred on x = 0 (cell centres at +-0.25, +-0.75 ...) so the mirrored halves of a map get mirrored cells
+  function build(mn = [-42.0, 0, -32.2], mx = [42.0, 0, 32.2]) {
     X0 = mn[0]; Z0 = mn[2]; NX = Math.floor((mx[0] - mn[0]) / CELL); NZ = Math.floor((mx[2] - mn[2]) / CELL);
     const xs = [], ys = [], zs = [];
     colStart = new Int32Array(NX * NZ); colCount = new Uint8Array(NX * NZ);
@@ -9201,6 +9242,24 @@ const BOT = (() => {
     return best[0];
   }
 
+  // does a throw from where the bot stands fly clear for its first 8 m? a throw that hits cover right in front
+  // bounces back to the thrower's feet (the playtest saw grenades kill their own throwers about once a match)
+  function nadeArcClear(so, at) {
+    const d = V3.distXZ(at, so.pos), yaw = yawTo(at[0] - so.pos[0], at[2] - so.pos[2]);
+    const b = camBasis(yaw, nadePitch(d * 0.95) + 0.12), e = [so.pos[0], so.pos[1] + 1.55, so.pos[2]];
+    const p = [e[0] + b.f[0] * 0.4, e[1] + b.f[1] * 0.4 - 0.05, e[2] + b.f[2] * 0.4], v = [b.f[0] * 17, b.f[1] * 17 + 2.2, b.f[2] * 17];
+    if (!W.clear(e, p, 1)) return false;
+    const q = [0, 0, 0];
+    for (let t = 0; t < 1.6; t += 1 / 30) {
+      v[1] -= 9.81 * 1.75 / 30;
+      q[0] = p[0] + v[0] / 30; q[1] = p[1] + v[1] / 30; q[2] = p[2] + v[2] / 30;
+      if (!W.clear(p, q, 1)) return Math.hypot(q[0] - so.pos[0], q[2] - so.pos[2]) > 8;
+      p[0] = q[0]; p[1] = q[1]; p[2] = q[2];
+      if (Math.hypot(p[0] - so.pos[0], p[2] - so.pos[2]) > 8) return true;
+    }
+    return true;
+  }
+
   const tE = [0, 0, 0], tT = [0, 0, 0];
   class Brain {
     constructor(so, diff, lane, all) {
@@ -9213,7 +9272,7 @@ const BOT = (() => {
       this.nadeT = 0; this.nadeCool = 6 + this.rnd() * 10; this.coverP = null; this.coverT = 0; this.hurtFrom = null; this.lookYaw = so.yaw; this.timeAlive = 0;
       this.time = 0; this.reactT = 0; this.aimBone = 2; this.holdT = 0; this.holdCrouch = false; this.watch = null; this.lastRecP = 0; this.lastRecY = 0;
     }
-    reset() { this.mem.clear(); this.target = null; this.state = 'roam'; this.goal = null; this.path = null; this.coverP = null; this.timeAlive = 0; this.hurtFrom = null; this.nadeCool = 5 + this.rnd() * 10; this.holdT = 0; this.lastRecP = 0; this.lastRecY = 0; }
+    reset() { this.mem.clear(); this.target = null; this.state = 'roam'; this.goal = null; this.path = null; this.coverP = null; this.timeAlive = 0; this.hurtFrom = null; this.nadeCool = 5 + this.rnd() * 10; this.holdT = 0; this.leanT = 0; this.leanDir = 0; this.lastRecP = 0; this.lastRecY = 0; }
     // stop at a point and watch the most open direction toward the enemy side (or the nearest fight)
     startHold() {
       const so = this.so, e = so.eye, side = MT.mode === 'ffa' ? 0 : so.team === 'blue' ? 1 : -1;
@@ -9356,6 +9415,18 @@ const BOT = (() => {
       this.goal = g; this.path = g ? NAV.path(this.so.pos, g) : null; this.pi = 1; this.repath = 2.5 + this.rnd();
       if (!this.path) this.goal = null;
     }
+    // which way to lean to see a point that a wall or a box edge hides from the straight-up eye: -1, 1 or 0
+    peekSide(p) {
+      const so = this.so, head = [p[0], p[1] + 1.5, p[2]];
+      if (W.clear(so.eyeBase, head)) return 0;
+      const cy = Math.cos(so.yaw), sy = Math.sin(so.yaw), q = [0, so.eyeBase[1] - 0.06, 0];
+      for (const side of this.rnd() < 0.5 ? [-1, 1] : [1, -1]) {
+        q[0] = so.eyeBase[0] + cy * side * 0.42; q[2] = so.eyeBase[2] - sy * side * 0.42;
+        if (!W.clear(so.eyeBase, q, 1)) continue; // a wall right at the shoulder
+        if (W.clear(q, head)) return side;
+      }
+      return 0;
+    }
     // ------------------------------------------------ main tick: returns a command for the soldier
     update(dt) {
       const so = this.so, D = this.D;
@@ -9388,6 +9459,9 @@ const BOT = (() => {
         this.strafeT -= dt;
         if (this.strafeT <= 0) { this.strafeT = 0.35 + this.rnd() * 0.9; this.strafe = this.rnd() < D.strafe ? (this.rnd() < 0.5 ? -1 : 1) : 0; this.crouch = dist > 18 && this.rnd() < 0.35; }
         cmd.mx = this.strafe;
+        // holding still behind something: peek around it by leaning, like the player can
+        if (this.leanT === undefined || (this.leanT -= dt) <= 0) { this.leanT = 0.3; this.leanDir = this.strafe ? 0 : this.peekSide(e.pos); }
+        cmd.lean = this.leanDir;
         const ideal = s.id === 'breacher' ? 5 : s.id === 'wasp' || s.id === 'hornet' ? 10 : s.id === 'lance' ? 30 : s.id === 'heron' ? 38 : 18;
         if (dist > ideal + 8) { moveTo = e.pos; } else if (dist < ideal * 0.4 && s.id !== 'breacher') cmd.mz = -0.6;
         cmd.crouch = this.crouch;
@@ -9406,7 +9480,7 @@ const BOT = (() => {
         // grenade at someone behind cover
         this.nadeCool -= dt;
         const d = V3.distXZ(lk.p, so.pos);
-        if (this.nadeCool <= 0 && so.nades > 0 && d > 9 && d < 28 && this.rnd() < D.nade && !this.teamNear(lk.p, 6)) { this.nadeT = 0.9; this.nadeAt = lk.p.slice(); this.nadeCool = 14 + this.rnd() * 10; }
+        if (this.nadeCool <= 0 && so.nades > 0 && d > 9 && d < 28 && this.rnd() < D.nade && !this.teamNear(lk.p, 6) && nadeArcClear(so, lk.p)) { this.nadeT = 0.9; this.nadeAt = lk.p.slice(); this.nadeCool = 14 + this.rnd() * 10; }
       } else if (this.state === 'hide') {
         if (!this.coverP && this.hurtFrom) { const c = NAV.cover(so.pos, this.hurtFrom.p, 10); this.coverP = c ? [c.x, c.y, c.z] : null; this.coverT = 4; }
         if (this.coverP) moveTo = this.coverP;
@@ -9435,6 +9509,7 @@ const BOT = (() => {
         cmd.dyaw = clamp(angDiff(so.yaw, yawT), -D.turn * dt, D.turn * dt);
         cmd.dpitch = clamp(nadePitch(d * 0.95) - so.pitch, -D.turn * dt, D.turn * dt);
         cmd.nade = this.nadeT > 0.25;
+        cmd.crouch = false; // throw standing: a crouched throw is slower and falls short of the aimed arc
         aimAt = null;
         moveTo = null;
       }
@@ -9570,13 +9645,16 @@ const MT = (() => {
     RULES.killLimit = o.killLimit || 40; RULES.limit = limitFor(st.mode, RULES.killLimit); RULES.time = o.time || 600;
     st.zones = st.mode === 'zone' ? (ctx.def.zones || []).map(z => ({ id: z.id, name: z.name, p: z.p.slice(), r: z.r, own: null, prog: 0, nb: 0, nr: 0, contested: false })) : [];
     st.zoneT = 0;
-    // free-for-all spawns: both garages plus the ground-level lane points, each facing the middle of the map
-    st.ffaSpawns = ctx.spawns.blue.concat(ctx.spawns.red).map(s => ({ p: s.p.slice(), yaw: s.yaw }));
+    // free-for-all spawns: the ground-level lane points, each facing the middle of the map. The garages are only used
+    // when a map has too few lane points: as dead ends with one door they turned into camping spots (the playtest saw
+    // 192 kills made from inside or at the mouth of a garage in 6 free-for-all matches)
+    st.ffaSpawns = [];
     if (st.mode === 'ffa') for (const c of ctx.cps) {
       if (c.lane === 'U') continue;
       const i = NAV.count ? NAV.nearest(c.p, 2) : -1, p = i >= 0 ? NAV.node(i) : c.p.slice();
       st.ffaSpawns.push({ p, yaw: yawTo(-p[0], -p[2] * 0.3) });
     }
+    if (st.ffaSpawns.length < 12) st.ffaSpawns.push(...ctx.spawns.blue.concat(ctx.spawns.red).map(s => ({ p: s.p.slice(), yaw: s.yaw })));
     st.rnd = RNG(o.seed || ((Date.now() & 0xffff) + 1)).f;
     st.soldiers = []; st.bots = []; st.player = null; st.recentDeaths = []; hot.length = 0;
     const names = BOT.NAMES.slice(); for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(st.rnd() * (i + 1)); const t = names[i]; names[i] = names[j]; names[j] = t; }
@@ -10633,8 +10711,11 @@ const HUD = (() => {
       if (s === P) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(s.yaw) * 14, y - Math.cos(s.yaw) * 14); g.stroke(); }
     }
     g.fillStyle = 'rgba(232,230,225,0.85)'; g.font = 'bold 13px system-ui, sans-serif'; g.textAlign = 'center';
-    for (const [x, z, n] of st.labels)
-      g.fillText(n, (x - B.mn[0]) * k, (z - B.mn[2]) * k);
+    // keep every label inside the map: names near the edges (the garages) would otherwise run off it
+    for (const [x, z, n] of st.labels) {
+      const w = g.measureText(n).width / 2 + 4, px = clamp((x - B.mn[0]) * k, w, c.width - w), py = clamp((z - B.mn[2]) * k, 14, c.height - 4);
+      g.fillText(n, px, py);
+    }
   }
 
   // ------------------------------------------------ scoreboard and end screen
@@ -10677,7 +10758,7 @@ const HUD = (() => {
       const won = win !== 'draw' && win === P;
       txt(E.endTitle, won ? 'VICTORY' : win === 'draw' && place === 1 ? 'DRAW' : place ? nth(place).toUpperCase() + ' PLACE' : 'MATCH OVER');
       E.endTitle.className = won ? 'win' : place && place <= 3 ? '' : 'lose';
-      txt(E.endSub, `${win === 'draw' ? 'Tied at the top' : esc(win.name) + ' wins'} with ${mvp.k} kills · ${why}`);
+      txt(E.endSub, `${win === 'draw' ? 'Tied at the top' : win.name + ' wins'} with ${mvp.k} kills · ${why}`);
     } else {
       txt(E.endTitle, win === 'draw' ? 'DRAW' : win === mine ? 'VICTORY' : 'DEFEAT');
       E.endTitle.className = win === 'draw' ? '' : win === mine ? 'win' : 'lose';

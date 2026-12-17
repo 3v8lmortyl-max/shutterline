@@ -181,7 +181,9 @@ const MAP = (() => {
     mm(gx0, -8, gx1, 8, team === 'blue' ? 'B' : 'R');
 
     // ---- west plaza between the garage and the hall
-    P('jersey', -28.5, 0, -1.6, PI / 2, 3.0);
+    // a row of T-walls across the shutter door: the wash hall's west door lines up with the garage door, so without
+    // it a player in the hall could see (and shoot) straight into the spawn. The exits now turn north or south.
+    for (const zz of [-2.3, 0, 2.3]) P('tWall', -29.0, 0, zz, PI / 2, 2.3);
     P('jersey', -24.6, 0, 6.2, PI / 2, 3.0);
     P('jersey', -25.5, 0, -6.4, 0, 3.0);
     P('palletStack', -30.2, 0, 5.0, 0.1, 4);

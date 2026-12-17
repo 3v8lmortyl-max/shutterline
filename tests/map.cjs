@@ -74,6 +74,14 @@ for (const [ax, az] of blueEx) for (const [bx, bz] of redEx) for (const y of [1.
   total++; if (W.clear([ax, y, az], [bx, y, bz])) { open++; if (openList.length < 6) openList.push(`(${ax}, ${y}, ${az.toFixed(1)}) -> (${bx}, ${bz.toFixed(1)})`); }
 }
 ok(open === 0, `${open} of ${total} spawn-to-spawn sight lines are open: ${openList.join(', ')}`);
+// Saltworks: no sight line from inside the wash hall's end doors into either garage (spawn kills from the hall)
+if (ctx.id === 'saltworks') {
+  let hOpen = 0, hTot = 0;
+  for (const s of [-1, 1]) for (let z = -3.0; z <= 3.0; z += 0.5) for (const sp of ctx.spawns[s < 0 ? 'blue' : 'red']) for (const y of [1.0, 1.55]) {
+    hTot++; if (W.clear([s * 18.6, y, z], [sp.p[0], y, sp.p[2]])) hOpen++;
+  }
+  ok(hOpen === 0, `${hOpen} of ${hTot} hall-door-to-spawn sight lines are open`);
+}
 // soldiers can walk: drop a body at every spawn and walk it east 3 m
 for (const s of ctx.spawns.blue.slice(0, 2)) {
   const B = { p: s.p.slice(), v: [6, 0, 0], hw: 0.3, h: 1.8, ground: true };
