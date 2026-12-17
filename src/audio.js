@@ -168,12 +168,72 @@ const AU = (() => {
       else if (kind === 'glass') {
         burst(x, 0, 5000, 0.7, 0.0002, 0.003, 0.8);
         for (let j = 0; j < 36; j++) grain(x, len(rr(0, 0.3)), rr(3500, 9500), rr(0.01, 0.04), rr(0.03, 0.12) * Math.exp(-j / 30));
-      } else if (kind === 'flesh') { thud(x, 0, 140, 0.03, 0.8, 40); burst(x, 0, 380, 0.7, 0.002, 0.03, 0.9); }
+      } else if (kind === 'flesh') {
+        // a bullet into a body: the slap of fabric and skin, a deep thump, a short wet crunch
+        burst(x, 0, rr(1500, 2100), 0.9, 0.0002, 0.0035, 0.75);
+        thud(x, 0, rr(85, 105), 0.045, 1, 70);
+        burst(x, len(0.001), rr(400, 520), 0.9, 0.001, 0.022, 0.55);
+        burst(x, 0, 3800, 0.6, 0.0005, 0.018, 0.12);
+        for (let j = 0; j < 6; j++) grain(x, len(rr(0.003, 0.03)), rr(800, 1700), 0.003, rr(0.03, 0.08));
+      }
       else if (kind === 'soft') { thud(x, 0, 120, 0.03, 0.6); burst(x, 0, 600, 0.7, 0.001, 0.025, 0.5); }
       else { // concrete and other hard stone
         burst(x, 0, 3600, 0.6, 0.0002, 0.0025, 0.9); thud(x, 0, 120, 0.015, 0.5);
         for (let j = 0; j < 22; j++) grain(x, len(rr(0.003, 0.16)), rr(2500, 7000), 0.002, rr(0.03, 0.1) * Math.exp(-j / 18));
       }
+    }, 0.8);
+  }
+  // ------------------------------------------------ recorded impacts (Kenney, CC0; src/sfxdata.js): one MP3 strip decoded at
+  // load and cut into clips, each with a short synthesized layer on top for the crack of a bullet rather than a blow.
+  // If the strip cannot be decoded the synthesized impacts stay in use.
+  const LAYER = {
+    flesh: x => { burst(x, 0, rr(1500, 2100), 0.9, 0.0002, 0.0035, 0.35); for (let j = 0; j < 5; j++) grain(x, len(rr(0.003, 0.025)), rr(800, 1700), 0.003, rr(0.02, 0.05)); },
+    hard: x => { burst(x, 0, 3600, 0.6, 0.0002, 0.0022, 0.5); for (let j = 0; j < 16; j++) grain(x, len(rr(0.004, 0.14)), rr(2500, 7000), 0.002, rr(0.02, 0.07) * Math.exp(-j / 14)); },
+    metal: x => { burst(x, 0, 4400, 0.8, 0.0002, 0.0014, 0.4); },
+    grate: x => { burst(x, 0, 4000, 0.8, 0.0002, 0.0015, 0.4); for (let j = 0; j < 6; j++) grain(x, len(rr(0, 0.05)), rr(2500, 4500), 0.004, 0.06); },
+    wood: x => { burst(x, 0, 2600, 0.9, 0.0002, 0.003, 0.35); for (let j = 0; j < 7; j++) grain(x, len(rr(0.005, 0.06)), rr(1800, 3500), 0.004, 0.05); },
+    glass: x => { burst(x, 0, 5200, 0.7, 0.0002, 0.002, 0.3); for (let j = 0; j < 18; j++) grain(x, len(rr(0.01, 0.3)), rr(3500, 9500), rr(0.01, 0.03), rr(0.02, 0.08) * Math.exp(-j / 16)); },
+    soft: x => { burst(x, 0, 1200, 0.8, 0.0003, 0.004, 0.25); },
+    dirt: x => { burst(x, 0, 1800, 0.6, 0.001, 0.015, 0.35); for (let j = 0; j < 34; j++) grain(x, len(rr(0, 0.22)), rr(1500, 6000), 0.003, rr(0.02, 0.07)); },
+  };
+  // which recorded group each surface uses (dirt and salt: a soft thud under synthesized grit)
+  const REC = { flesh: 'flesh', hard: 'hard', metal: 'metal', grate: 'grate', wood: 'wood', glass: 'glass', soft: 'soft', dirt: 'soft', salt: 'soft' };
+  async function recorded() {
+    if (typeof SFXD === 'undefined') return false;
+    let buf;
+    try {
+      const bin = atob(SFXD.mp3), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      buf = await new Promise((ok, no) => { const p = ac.decodeAudioData(u8.buffer, ok, no); if (p && p.catch) p.catch(no); });
+    } catch (e) { return false; }
+    const ch = buf.getChannelData(0), r = buf.sampleRate;
+    // MP3 encoders put a little silence in front: line the strip up on the first clip's first sound
+    let on = 0; while (on < ch.length && Math.abs(ch[on]) < 0.015) on++;
+    const shift = Math.max(0, on - Math.round(4 / 22050 * r) - Math.round(0.0005 * r));
+    const cut = ([s, l]) => ch.slice(shift + Math.round(s * r), shift + Math.round((s + l) * r));
+    // for tests: how far into each cut clip its first loud sample sits (ms), and the largest level in the gap after it
+    st.recCheck = Object.values(SFXD.clips).flat().map(c => { const x = cut(c); let m = 0; for (const v of x) m = Math.max(m, Math.abs(v)); let i = 0; while (i < x.length && Math.abs(x[i]) < m * 0.1) i++; const g = ch.slice(shift + Math.round((c[0] + c[1] + 0.008) * r), shift + Math.round((c[0] + c[1] + 0.04) * r)); let gm = 0; for (const v of g) gm = Math.max(gm, Math.abs(v)); return [+(i / r * 1000).toFixed(1), +gm.toFixed(3)]; });
+    const mixed = (clip, layer, g = 1) => {
+      const x = new Float32Array(Math.max(clip.length + len(0.01), layer ? len(0.15) : 0));
+      for (let i = 0; i < clip.length; i++) x[i] = clip[i] * g;
+      if (layer) layer(x);
+      fade(x, 0.015); peak([x], 0.85); return mk([x]);
+    };
+    for (const kind in REC) for (const w of ['l', 'm', 'h']) {
+      const g = SFXD.clips[REC[kind] + '_' + w]; if (!g) continue;
+      BUF['imp_' + kind + '_' + w] = g.map(c => mixed(cut(c), LAYER[kind] || LAYER.hard, kind === 'dirt' || kind === 'salt' ? 0.7 : 1));
+    }
+    // hit confirmations: a short punch for the body, a helmet for the head, each with a dry tick on top
+    if (SFXD.clips.flesh_l) BUF.hit = SFXD.clips.flesh_l.map(c => mixed(cut(c).slice(0, len(0.14)), x => { burst(x, 0, 3200, 1.1, 0.0001, 0.0016, 0.5); }));
+    if (SFXD.clips.head) BUF.hitHead = SFXD.clips.head.map(c => mixed(cut(c), x => { burst(x, 0, 5200, 0.9, 0.0001, 0.0012, 0.35); thud(x, 0, 200, 0.01, 0.25, 80); }));
+    return true;
+  }
+  // under a big round's impact: a low punch and falling grit
+  function heavyLayer() {
+    return mono(0.45, x => {
+      thud(x, 0, rr(55, 70), 0.07, 1, 50);
+      burst(x, 0, 260, 0.7, 0.001, 0.05, 0.5);
+      for (let j = 0; j < 18; j++) grain(x, len(rr(0.04, 0.35)), rr(1800, 5000), 0.003, rr(0.02, 0.05) * Math.exp(-j / 14));
     }, 0.8);
   }
   function whiz() {
@@ -211,8 +271,9 @@ const AU = (() => {
     shellCase: [0.15, x => { modes(x, [[rr(900, 1300), 0.03, 0.4], [rr(2200, 2600), 0.015, 0.2]]); burst(x, 0, 2600, 0.8, 0.0002, 0.002, 0.3); }],
     hurt: [0.3, x => { thud(x, 0, 70, 0.06, 1, 50); burst(x, 0, 300, 0.7, 0.002, 0.04, 0.9); }],
     heart: [0.45, x => { thud(x, 0, 52, 0.05, 1, 20); thud(x, len(0.21), 48, 0.06, 0.75, 20); }],
-    hit: [0.12, x => { modes(x, [[2650, 0.018, 0.8], [5300, 0.01, 0.25]]); burst(x, 0, 6000, 0.7, 0.0001, 0.001, 0.4); }],
-    hitHead: [0.3, x => { modes(x, [[4100, 0.07, 0.55], [6200, 0.05, 0.35], [8300, 0.03, 0.2]]); burst(x, 0, 7000, 0.7, 0.0001, 0.0012, 0.5); }],
+    // hit confirmations: a dry thwack for the body, a helmet's short metallic tink for the head (inharmonic, so not a beep)
+    hit: [0.12, x => { burst(x, 0, 3200, 1.1, 0.0001, 0.0016, 0.9); thud(x, 0, 170, 0.012, 0.55, 90); burst(x, len(0.0008), 900, 0.9, 0.0003, 0.006, 0.35); }],
+    hitHead: [0.3, x => { burst(x, 0, 5200, 0.9, 0.0001, 0.0012, 0.7); modes(x, [[rr(3050, 3250), 0.035, 0.5], [rr(4380, 4520), 0.022, 0.32], [rr(6750, 7000), 0.014, 0.2], [rr(9100, 9400), 0.008, 0.1]], 0, 0.02); thud(x, 0, 200, 0.01, 0.35, 80); }],
     kill: [0.3, x => { modes(x, [[1900, 0.03, 0.7], [3800, 0.015, 0.25]]); modes(x, [[2500, 0.05, 0.8], [5000, 0.02, 0.3]], len(0.07)); thud(x, 0, 90, 0.05, 0.5); }],
     radio: [0.32, x => { click(x, 0, 2500, 0.5); burst(x, len(0.01), 1800, 0.9, 0.003, 0.2, 0.45, 0.22); click(x, len(0.24), 2200, 0.5); }],
     ui: [0.06, x => { modes(x, [[1800, 0.008, 0.7], [3600, 0.005, 0.2]]); }],
@@ -335,7 +396,7 @@ const AU = (() => {
     const steps = [
       () => { for (const k in GUN) { BUF['gun_' + k] = [gunNear(GUN[k]), gunNear(GUN[k])]; } },
       () => { for (const k in GUN) BUF['far_' + k] = [gunFar(GUN[k])]; BUF.boom = [boomNear()]; BUF.boomFar = [gunFar({ f0: 34, td: 0.4, crack: 0.6, bd: 0.4, body: 1.6 }, 1.8)]; },
-      () => { for (const k of ['hard', 'soft', 'metal', 'grate', 'dirt', 'salt', 'water', 'wood']) { BUF['step_' + k] = [0, 1, 2, 3].map(() => stepSound(k)); BUF['imp_' + k] = [0, 1, 2].map(() => impactSound(k)); } BUF.imp_glass = [impactSound('glass'), impactSound('glass')]; BUF.imp_flesh = [impactSound('flesh'), impactSound('flesh')]; },
+      () => { for (const k of ['hard', 'soft', 'metal', 'grate', 'dirt', 'salt', 'water', 'wood']) { BUF['step_' + k] = [0, 1, 2, 3].map(() => stepSound(k)); BUF['imp_' + k] = [0, 1, 2].map(() => impactSound(k)); } BUF.imp_glass = [impactSound('glass'), impactSound('glass')]; BUF.imp_flesh = [0, 1, 2].map(() => impactSound('flesh')); BUF.imp_heavy = [heavyLayer(), heavyLayer()]; },
       () => { for (const k in FOLEY) BUF[k] = [mono(FOLEY[k][0], FOLEY[k][1], 0.8), mono(FOLEY[k][0], FOLEY[k][1], 0.8)]; BUF.whiz = [whiz(), whiz(), whiz()]; BUF.brass = [brass(), brass(), brass(), brass()]; BUF.horn = [horn()]; BUF.gull = [gull(), gull(), gull()]; BUF.freight = [freightHorn(), freightHorn()]; BUF.clank = [clank(), clank(), clank()]; },
       () => {
         BUF.wind = windLoop(); BUF.surf = surfLoop(); BUF.hum = humLoop(); BUF.rain = rainLoop(); BUF.roof = roofLoop();
@@ -345,7 +406,9 @@ const AU = (() => {
         revSend.connect(cin); revSend.connect(cout); cin.connect(revInG); cout.connect(revOutG); revInG.connect(sfxBus); revOutG.connect(sfxBus);
       },
     ];
-    for (const s of steps) { s(); await nextFrame(); }
+    // recorded impacts last: they replace the synthesized hit confirmations made with the foley
+    steps.push(async () => { st.rec = await recorded(); });
+    for (const s of steps) { await s(); await nextFrame(); }
     // ambience beds
     st.amb = {};
     for (const k of ['wind', 'surf', 'hum', 'rain', 'roof']) {
@@ -444,8 +507,16 @@ const AU = (() => {
     if (d > 40 || e.exit) return;
     st.impN++;
     const kind = m === 'glass' ? 'glass' : m === 'flesh' ? 'flesh' : (STEPM[m] || 'hard');
-    play('imp_' + kind, { p: e.p, vol: kind === 'flesh' ? 0.9 : 0.75, ref: 3, max: 40, rev: 0.15 });
+    // each weapon class hits with its own weight: louder and deeper for big rounds, lighter and sharper for pistols,
+    // quieter per pellet for shotguns
+    const c = CAL[e.snd] || CAL.ar, base = kind === 'flesh' ? 0.9 : 0.75;
+    // recorded clips by the round's weight (light, rifle, big), falling back to the nearest weight, then to synthesis
+    const w = c[3], name = ['imp_' + kind + '_' + w, 'imp_' + kind + '_m', 'imp_' + kind + '_l', 'imp_' + kind + '_h', 'imp_' + kind].find(k => BUF[k]);
+    play(name, { p: e.p, vol: base * c[0], rate: name !== 'imp_' + kind ? 1 + (c[1] - 1) * 0.5 : c[1], ref: 3, max: 40, rev: 0.15 });
+    if (c[2] && kind !== 'water') play('imp_heavy', { p: e.p, vol: 0.6 * c[2], ref: 4, max: 50, rev: 0.25 });
   });
+  // [volume, playback rate, heavy layer, recorded weight]
+  const CAL = { pistol: [0.8, 1.12, 0, 'l'], pdw: [0.75, 1.15, 0, 'l'], smg: [0.78, 1.1, 0, 'l'], ar: [1, 1, 0, 'm'], burst: [1, 1.02, 0, 'm'], lmg: [1.05, 0.95, 0.3, 'm'], br: [1.1, 0.94, 0.4, 'h'], dmr: [1.2, 0.9, 0.6, 'h'], revolver: [1.15, 0.92, 0.5, 'h'], sniper: [1.35, 0.82, 1, 'h'], sg: [0.5, 1.06, 0, 'l'] };
   onShow('nearMiss', e => { if (L.so && L.so.alive) play('whiz', { p: e.p, vol: clamp(1.2 - e.dist / 3, 0.2, 1), ref: 1, max: 6, occl: false }); });
   onShow('hit', e => {
     if (me(e.a) && e.v !== e.a) play(e.info.zone === 'head' ? 'hitHead' : 'hit', { vol: e.info.zone === 'head' ? 0.65 : 0.5, jit: 0.02 });
@@ -551,7 +622,7 @@ const AU = (() => {
   function duck(k) { duckK = k; if (ac) sfxBus.gain.setTargetAtTime(VOL.sfx * k, ac.currentTime, 0.3); }
   function ui(name) { play(name === 'hover' ? 'uiHover' : 'ui', { vol: 0.4, jit: 0.02 }); }
   return { setMap,
-    init, unlock, play, listen, update, music, setVol, ui, duck, VOL, L, st,
+    init, unlock, play, listen, update, music, setVol, ui, duck, VOL, L, st, BUF,
     get ready() { return ready; }, get ctx() { return ac; }, get unlocked() { return unlocked; },
     set muted(v) { muted = !!v; if (master) master.gain.setTargetAtTime(v ? 0 : VOL.master, ac.currentTime, 0.05); }, get muted() { return muted; },
   };

@@ -1,7 +1,10 @@
 // ---------- input: keyboard and mouse (pointer lock), gamepad, touch layout (floating stick, look drag, action buttons) ----------
 // Each frame IN.cmd() merges every device into one soldier command (same shape as MT.IDLE).
 const IN = (() => {
-  const S = { sens: 1, touchSens: 1, padSens: 1, invertY: false, adsSens: 0.85, toggleAds: false, toggleCrouch: true, assist: true, vibrate: true, holdSprint: true };
+  // adsMode / leanMode: 'tap' (press to switch on, press again to switch off), 'hold' (on while held) or 'mixed' (a quick tap
+  // switches it on, a long press holds it); gyro: 'off', 'scope' (only while aiming) or 'on'; gyroSens / gyroAds: 1 turns the
+  // view as far as the phone turns (aiming divides by the optic's zoom, like the aiming sensitivity)
+  const S = { sens: 1, touchSens: 1, padSens: 1, invertY: false, adsSens: 0.85, adsMode: 'hold', leanMode: 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, assist: true, vibrate: true };
   const BIND = {
     fwd: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
     sprint: ['ShiftLeft', 'ShiftRight'], crouch: ['KeyC'], crouchHold: ['ControlLeft'], jump: ['Space'], reload: ['KeyR'], nade: ['KeyG'],
@@ -12,6 +15,19 @@ const IN = (() => {
   let mdx = 0, mdy = 0, mL = false, mR = false, mLedge = false, wheel = 0;
   let mode = 'kbm', enabled = false, cv = null, root = null, locked = false, lockWanted = false, lockFailed = false;
   const st = { crouchT: false, adsT: false, lean: 0, autoRun: false, padSprint: false, lastPad: null, assistK: 1 };
+  // switches that follow the tap / hold / mixed setting: aim, peek left, peek right
+  const LA = { ads: { on: false, t0: 0, set: false }, lL: { on: false, t0: 0, set: false }, lR: { on: false, t0: 0, set: false } };
+  function press(L, m) {
+    if (m !== 'hold' && L.on) { L.on = false; L.set = false; }
+    else { L.on = true; L.set = true; }
+    L.t0 = performance.now();
+    if (L === LA.lL && L.on) LA.lR.on = false; if (L === LA.lR && L.on) LA.lL.on = false;
+  }
+  function release(L, m) {
+    if (L.set && (m === 'hold' || (m === 'mixed' && performance.now() - L.t0 > 280))) L.on = false;
+    L.set = false;
+  }
+  const kPrev = { leanL: false, leanR: false, lt: false, dl: false, dr: false };
   const ui = { pause: false, score: false, map: false, any: false };
   const listeners = {};
   const emit = (n, d) => (listeners[n] || []).forEach(f => f(d));
@@ -35,7 +51,7 @@ const IN = (() => {
     if (!enabled) return;
     mode = 'kbm';
     if (e.button === 0) { if (down && !mL) mLedge = true; mL = down; }
-    if (e.button === 2) { if (down && S.toggleAds) st.adsT = !st.adsT; mR = down; }
+    if (e.button === 2 && down !== mR) { if (down) press(LA.ads, S.adsMode); else release(LA.ads, S.adsMode); mR = down; }
   }
   // ------------------------------------------------ touch
   const T = { ptr: new Map(), stick: null, look: [0, 0], fire: 0, fireEdge: false, nade: false, jump: false, reload: false, sw: -1, mx: 0, mz: 0, sprint: false, scoreHeld: false };
@@ -53,13 +69,14 @@ const IN = (() => {
       p.kind = 'btn'; p.el = b; p.act = b.dataset.a; b.classList.add('on');
       const a = p.act;
       if (a === 'fire') { T.fire++; T.fireEdge = true; }
-      else if (a === 'ads') { st.adsT = !st.adsT; b.classList.toggle('lit', st.adsT); }
+      else if (a === 'ads') press(LA.ads, S.adsMode);
       else if (a === 'crouch') { st.crouchT = !st.crouchT; st.autoRun = false; T.crouchEdge = true; }
+      else if (a === 'run') { st.autoRun = !st.autoRun; if (st.autoRun) st.crouchT = false; if (stickEl) stickEl.classList.toggle('run', st.autoRun); }
       else if (a === 'jump') T.jump = true;
       else if (a === 'reload') T.reload = true;
       else if (a === 'nade') T.nade = true;
-      else if (a === 'leanL') st.lean = st.lean === -1 ? 0 : -1;
-      else if (a === 'leanR') st.lean = st.lean === 1 ? 0 : 1;
+      else if (a === 'leanL') press(LA.lL, S.leanMode);
+      else if (a === 'leanR') press(LA.lR, S.leanMode);
       else if (a === 'sw') T.sw = +b.dataset.s;
       else if (a === 'score') T.scoreHeld = true;
       else if (a === 'pause') emit('pause');
@@ -103,13 +120,48 @@ const IN = (() => {
       if (p.act === 'fire') T.fire = Math.max(0, T.fire - 1);
       if (p.act === 'nade') T.nade = false;
       if (p.act === 'score') T.scoreHeld = false;
+      if (p.act === 'ads') release(LA.ads, S.adsMode);
+      if (p.act === 'leanL') release(LA.lL, S.leanMode);
+      if (p.act === 'leanR') release(LA.lR, S.leanMode);
     } else if (p.kind === 'stick') {
       // let go while pushed into the sprint zone: keep running forward until the stick is touched again
       st.autoRun = T.sprint;
       T.stick = null; T.mx = 0; T.mz = 0; if (!st.autoRun) T.sprint = false;
-      if (stickEl) { stickEl.classList.remove('on'); stickEl.classList.toggle('run', st.autoRun); }
+      if (stickEl) { stickEl.classList.remove('on'); stickEl.classList.toggle('run', st.autoRun); stickHome(); }
       if (knobEl) knobEl.style.transform = '';
     }
+  }
+  // the stick rests where the layout puts it and comes back there when the thumb lets go
+  const SH = { x: 0, y: 0, k: 1 };
+  function stickHome() { if (stickEl && SH.x) { stickEl.style.left = SH.x + 'px'; stickEl.style.top = SH.y + 'px'; } }
+  function setStick(x, y, k) { SH.x = x; SH.y = y; SH.k = k; STICK_R = Math.max(44, Math.min(70, innerHeight * 0.09)) * k; if (stickEl) stickEl.style.setProperty('--ss', k); if (!T.stick) stickHome(); }
+
+  // ------------------------------------------------ gyroscope (phones): rotation rate in degrees per second, read from
+  // devicemotion and turned into yaw and pitch for the screen's current orientation
+  const GY = { on: false, dyaw: 0, dpitch: 0, last: 0, asked: false, ok: false };
+  function onMotion(e) {
+    const r = e.rotationRate; if (!r || r.alpha === null) return;
+    GY.ok = true;
+    if (!GY.on || !enabled) return;
+    const now = e.timeStamp || performance.now(), dt = GY.last ? clamp((now - GY.last) / 1000, 0, 0.1) : (e.interval > 1 ? e.interval / 1000 : e.interval || 0.016);
+    GY.last = now;
+    const ang = (screen.orientation && screen.orientation.angle !== undefined) ? screen.orientation.angle : (window.orientation || 0);
+    const a = ((ang % 360) + 360) % 360;
+    let yaw, pitch; // degrees per second around the screen's up and right axes
+    const bx = r.beta || 0, gy = r.gamma || 0;
+    if (a === 90) { yaw = bx; pitch = -gy; } else if (a === 270) { yaw = -bx; pitch = gy; } else if (a === 180) { yaw = -gy; pitch = -bx; } else { yaw = gy; pitch = bx; }
+    const dead = 0.6; // drift and hand tremor below this many degrees per second are ignored
+    yaw = Math.abs(yaw) < dead ? 0 : yaw - Math.sign(yaw) * dead; pitch = Math.abs(pitch) < dead ? 0 : pitch - Math.sign(pitch) * dead;
+    GY.dyaw += yaw * DEG * dt; GY.dpitch += pitch * DEG * dt;
+  }
+  // iPhones ask for motion access; the request must come from a tap, so menus call this from their click handlers
+  function gyroAsk() {
+    const DM = window.DeviceMotionEvent;
+    if (GY.asked || !DM) return Promise.resolve(!!DM);
+    GY.asked = true;
+    if (typeof DM.requestPermission === 'function') return DM.requestPermission().then(s => { if (s === 'granted') addEventListener('devicemotion', onMotion); return s === 'granted'; }, () => false);
+    addEventListener('devicemotion', onMotion);
+    return Promise.resolve(true);
   }
   function buzz(ms) { if (S.vibrate && mode === 'touch' && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) { } }
 
@@ -144,7 +196,10 @@ const IN = (() => {
         const zk = lerp(1, S.adsSens / (v.zoom || 1), v.ads || 0) * S.padSens * st.assistK;
         c.dyaw -= cur(lx) * 3.6 * dt * zk; c.dpitch -= cur(ly) * 2.6 * dt * zk * (S.invertY ? -1 : 1);
         c.fire = b(PAD.rt); c.firePressed = c.fire && !was(PAD.rt);
-        c.ads = b(PAD.lt);
+        const lt = b(PAD.lt), dl = b(PAD.left), dr = b(PAD.right);
+        if (lt !== kPrev.lt) { if (lt) press(LA.ads, S.adsMode); else release(LA.ads, S.adsMode); kPrev.lt = lt; }
+        if (dl !== kPrev.dl) { if (dl) press(LA.lL, S.leanMode); else release(LA.lL, S.leanMode); kPrev.dl = dl; }
+        if (dr !== kPrev.dr) { if (dr) press(LA.lR, S.leanMode); else release(LA.lR, S.leanMode); kPrev.dr = dr; }
         if (b(PAD.l3) && !was(PAD.l3)) st.padSprint = !st.padSprint;
         if (c.mz < 0.3) st.padSprint = false;
         c.sprint = st.padSprint;
@@ -153,7 +208,6 @@ const IN = (() => {
         c.reload = b(PAD.x) && !was(PAD.x);
         if (b(PAD.y) && !was(PAD.y)) c.sw = (v.cur === 0 ? 1 : 0);
         c.nade = b(PAD.rb);
-        c.lean = (b(PAD.right) ? 1 : 0) - (b(PAD.left) ? 1 : 0);
         c.respawn = c.firePressed || c.jump;
       }
       for (let i = 0; i < g.buttons.length; i++) padPrev[i] = b(i);
@@ -167,13 +221,12 @@ const IN = (() => {
     if (kx || kz) { c.mx = kx; c.mz = kz; }
     if (mL) c.fire = true;
     if (mLedge) c.firePressed = true;
-    if (S.toggleAds ? st.adsT && mode === 'kbm' : mR) c.ads = true;
     if (held('sprint') && kz > 0) c.sprint = true;
     if (hit('crouch')) { st.crouchT = !st.crouchT; cEdge = true; }
     if (hit('jump')) { c.jump = true; if (st.crouchT && (v.crouch || 0) > 0.5) st.crouchT = false; }
     if (hit('reload')) c.reload = true;
     if (held('nade')) c.nade = true;
-    if (held('leanL')) c.lean -= 1; if (held('leanR')) c.lean += 1;
+    for (const [k, L] of [['leanL', LA.lL], ['leanR', LA.lR]]) { const h = held(k); if (h !== kPrev[k]) { if (h) press(L, S.leanMode); else release(L, S.leanMode); kPrev[k] = h; } }
     if (hit('slot1')) c.sw = 0; if (hit('slot2')) c.sw = 1;
     if (hit('swap') || wheel) c.sw = v.cur === 0 ? 1 : 0;
     if (c.firePressed || c.jump || keys.Enter) c.respawn = true;
@@ -184,20 +237,28 @@ const IN = (() => {
       c.dyaw -= T.look[0] * tk; c.dpitch -= T.look[1] * tk * 0.85 * (S.invertY ? -1 : 1);
       if (T.fire > 0) c.fire = true;
       if (T.fireEdge) { c.firePressed = true; c.respawn = true; }
-      if (st.adsT) c.ads = true;
       if (T.jump) { c.jump = true; c.respawn = true; if (st.crouchT) st.crouchT = false; }
       if (T.reload) c.reload = true;
       if (T.nade) c.nade = true;
       if (T.sw >= 0) c.sw = T.sw;
-      c.lean += st.lean;
     }
-    c.lean = clamp(c.lean, -1, 1);
+    // gyroscope: only for touch play, always or while aiming
+    GY.on = S.gyro !== 'off' && mode === 'touch';
+    if (GY.on && v.alive && (S.gyro === 'on' || (v.ads || 0) > 0.5)) {
+      const gk = lerp(S.gyroSens, S.gyroAds / (v.zoom || 1), v.ads || 0);
+      c.dyaw += GY.dyaw * gk; c.dpitch += GY.dpitch * gk * (S.invertY ? -1 : 1);
+    }
+    GY.dyaw = 0; GY.dpitch = 0;
+    st.adsT = LA.ads.on; st.lean = (LA.lR.on ? 1 : 0) - (LA.lL.on ? 1 : 0);
+    if (st.adsT) c.ads = true;
+    c.lean = clamp(c.lean + st.lean, -1, 1);
+    if (root && mode === 'touch') for (const el of root.children) { const a = el.dataset && el.dataset.a; if (!a) continue; const lit = a === 'ads' ? st.adsT : a === 'leanL' ? LA.lL.on : a === 'leanR' ? LA.lR.on : a === 'run' ? st.autoRun : a === 'crouch' ? st.crouchT : null; if (lit !== null && el.classList.contains('lit') !== lit) el.classList.toggle('lit', lit); }
     // crouch while sprinting slides (and stays crouched); sprinting from a crouch stands you up
     if (c.sprint && c.mz > 0.5 && st.crouchT && !cEdge && (v.crouch || 0) > 0.9 && !(v.slide > 0)) st.crouchT = false;
     // firing or aiming stops an auto-run
     if ((c.ads || c.fire) && st.autoRun && !T.stick) { st.autoRun = false; if (stickEl) stickEl.classList.remove('run'); }
     c.crouch = st.crouchT || held('crouchHold');
-    if (!v.alive) { st.crouchT = false; st.adsT = false; st.lean = 0; st.autoRun = false; }
+    if (!v.alive) { st.crouchT = false; offLatches(); st.autoRun = false; }
     ui.score = ui.score || T.scoreHeld;
     flush();
     return c;
@@ -246,7 +307,8 @@ const IN = (() => {
     enabled = !!v;
     if (!enabled) { mL = mR = false; T.fire = 0; T.nade = false; for (const p of T.ptr.values()) if (p.el) p.el.classList.remove('on'); T.ptr.clear(); T.stick = null; T.mx = T.mz = 0; st.autoRun = false; if (stickEl) stickEl.classList.remove('on', 'run'); }
   }
-  function resetToggles() { st.crouchT = false; st.adsT = false; st.lean = 0; st.autoRun = false; root && root.querySelectorAll('.lit').forEach(e => e.classList.remove('lit')); }
+  function offLatches() { for (const k in LA) { LA[k].on = false; LA[k].set = false; } st.adsT = false; st.lean = 0; }
+  function resetToggles() { st.crouchT = false; offLatches(); st.autoRun = false; root && root.querySelectorAll('.lit').forEach(e => e.classList.remove('lit')); }
   const ARROWS = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
   function keyName(code) {
     if (ARROWS[code]) return ARROWS[code];
@@ -254,7 +316,7 @@ const IN = (() => {
   }
   function on(n, f) { (listeners[n] || (listeners[n] = [])).push(f); }
   return {
-    S, BIND, NAMES, ui, st, T, init, cmd, lock, unlock, setEnabled, resetToggles, on, buzz, keyName, flush,
+    S, BIND, NAMES, ui, st, T, GY, init, cmd, lock, unlock, setEnabled, resetToggles, on, buzz, keyName, flush, setStick, gyroAsk,
     get mode() { return mode; }, set mode(m) { mode = m; }, get locked() { return locked; }, get enabled() { return enabled; },
     set assist(k) { st.assistK = k; },
   };

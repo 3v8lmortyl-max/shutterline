@@ -15,10 +15,19 @@
   };
   const DEF = {
     name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: touch ? 'low' : 'high', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
-    invertY: false, toggleAds: false, assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, killcam: true, fullscreen: true,
+    invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
+    assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
   };
-  const PREF = Object.assign({}, DEF, store.get('prefs', {}));
+  const stored = store.get('prefs', {});
+  // the old mouse-only "toggle aim" switch became the tap / hold setting for aiming on every device
+  if (stored.toggleAds && !stored.adsMode) stored.adsMode = 'tap';
+  delete stored.toggleAds;
+  const PREF = Object.assign({}, DEF, stored);
+  const MODES3 = ['tap', 'hold', 'mixed'];
+  if (!MODES3.includes(PREF.adsMode)) PREF.adsMode = DEF.adsMode; if (!MODES3.includes(PREF.leanMode)) PREF.leanMode = DEF.leanMode;
+  if (!['off', 'scope', 'on'].includes(PREF.gyro)) PREF.gyro = 'off';
+  if (!PREF.touchLayout || typeof PREF.touchLayout !== 'object') PREF.touchLayout = {};
   // stored or passed-in loadouts may name weapons that no longer exist: fall back to the defaults
   function cleanLoadout(L) {
     L = Object.assign({}, DEF.loadout, L || {});
@@ -87,7 +96,11 @@
     if (label) $('bootMsg').textContent = label;
   }
   function applyPrefs() {
-    Object.assign(IN.S, { sens: PREF.sens, touchSens: PREF.touchSens, padSens: PREF.padSens, invertY: PREF.invertY, toggleAds: PREF.toggleAds, adsSens: PREF.adsSens, assist: PREF.assist });
+    Object.assign(IN.S, { sens: PREF.sens, touchSens: PREF.touchSens, padSens: PREF.padSens, invertY: PREF.invertY, adsSens: PREF.adsSens, assist: PREF.assist, adsMode: PREF.adsMode, leanMode: PREF.leanMode, gyro: PREF.gyro, gyroSens: PREF.gyroSens, gyroAds: PREF.gyroAds });
+    // Android and others need no permission for motion data; iPhones ask on a tap (gyroOn)
+    if (PREF.gyro !== 'off' && !(window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function')) IN.gyroAsk();
+    HUD.st.dmgOn = PREF.dmgNums !== false;
+    TUI.apply(PREF.touchLayout, PREF.touchAlpha);
     AU.setVol(PREF.vol, PREF.sfx, PREF.music);
     RP.st.enabled = PREF.killcam !== false;
   }
@@ -300,31 +313,55 @@
     const P = $('mSettings');
     const rng = (id, label, min, max, step, v, fmt = x => x) => `<label class="field">${label}<span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}"><span class="v" id="${id}V">${fmt(v)}</span></span></label>`;
     const tog = (id, label, v) => `<div class="field">${label}<span id="${id}">${opts([[1, 'On'], [0, 'Off']], v ? 1 : 0)}</span></div>`;
+    const PRESS = [['tap', 'Tap'], ['hold', 'Hold'], ['mixed', 'Mixed']];
+    const touchUI = touch || IN.mode === 'touch' || document.body.classList.contains('touch');
     P.innerHTML = `<h2>Settings</h2>
+      <h3>Controls</h3>
+      <div class="field">Scope (aim) <span id="sAdsM">${opts(PRESS, PREF.adsMode)}</span></div>
+      <div class="field">Peek (lean) <span id="sLeanM">${opts(PRESS, PREF.leanMode)}</span></div>
+      <p class="muted">Tap: press once to switch on, again to switch off. Hold: on while held. Mixed: a quick tap switches it on, a long press holds it.</p>
+      ${touchUI ? rng('sTouch', 'Touch sensitivity', 0.2, 3, 0.05, PREF.touchSens) : rng('sSens', 'Mouse sensitivity', 0.2, 3, 0.05, PREF.sens)}
+      ${rng('sAds', 'Aiming sensitivity', 0.3, 1.5, 0.05, PREF.adsSens)}
+      ${touchUI ? rng('sSens', 'Mouse sensitivity', 0.2, 3, 0.05, PREF.sens) : rng('sTouch', 'Touch sensitivity', 0.2, 3, 0.05, PREF.touchSens)}
+      ${rng('sPad', 'Gamepad sensitivity', 0.3, 2.5, 0.05, PREF.padSens)}
+      ${tog('sInv', 'Invert look', PREF.invertY)}${tog('sAssist', 'Aim slowdown (touch, pad)', PREF.assist)}
+      ${touchUI ? `<h3>Touch and gyroscope</h3>
+      <div class="field">Gyroscope <span id="sGyro">${opts([['off', 'Off'], ['scope', 'Scope only'], ['on', 'Always']], PREF.gyro)}</span></div>
+      <div class="field">Touch buttons <span><button class="btn small" data-go="hudEdit">Customise layout</button></span></div>
+      ${rng('sGyroS', 'Gyro sensitivity (no scope)', 0.1, 4, 0.05, PREF.gyroSens, x => Math.round(x * 100) + '%')}
+      ${rng('sGyroA', 'Gyro sensitivity (scope)', 0.1, 4, 0.05, PREF.gyroAds, x => Math.round(x * 100) + '%')}` : ''}
+      <h3>Display</h3>
+      ${tog('sDmg', 'Damage numbers (body and head)', PREF.dmgNums !== false)}
       <div class="field">Graphics <span id="sQ">${opts([['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], qname)}</span></div>
       ${rng('sScale', 'Render scale', 0.5, 1, 0.05, PREF.scale, x => Math.round(x * 100) + '%')}
       ${rng('sFov', 'Field of view', 70, 110, 1, PREF.fov, x => x + '°')}
-      ${rng('sSens', 'Mouse sensitivity', 0.2, 3, 0.05, PREF.sens)}
-      ${rng('sTouch', 'Touch sensitivity', 0.2, 3, 0.05, PREF.touchSens)}
-      ${rng('sPad', 'Gamepad sensitivity', 0.3, 2.5, 0.05, PREF.padSens)}
-      ${rng('sAds', 'Aiming sensitivity', 0.3, 1.5, 0.05, PREF.adsSens)}
-      ${tog('sInv', 'Invert look', PREF.invertY)}${tog('sTAds', 'Toggle aim (mouse)', PREF.toggleAds)}${tog('sAssist', 'Aim slowdown (touch, pad)', PREF.assist)}
       ${rng('sFx', 'Helmet-cam lens', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
       ${rng('sBob', 'Head bob', 0, 1, 0.05, PREF.bob, x => Math.round(x * 100) + '%')}
+      ${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
+      ${touch && FS.can() ? tog('sFull', 'Full screen (hides the browser bars)', PREF.fullscreen !== false) : ''}
+      <h3>Sound</h3>
       ${rng('sVol', 'Master volume', 0, 1, 0.05, PREF.vol, x => Math.round(x * 100) + '%')}
       ${rng('sSfx', 'Effects volume', 0, 1, 0.05, PREF.sfx, x => Math.round(x * 100) + '%')}
       ${rng('sMus', 'Music volume', 0, 1, 0.05, PREF.music, x => Math.round(x * 100) + '%')}
-      ${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
-      ${touch && FS.can() ? tog('sFull', 'Full screen (hides the browser bars)', PREF.fullscreen !== false) : ''}
       <p class="muted" id="sNote"></p>
       <div class="row" style="justify-content:flex-start"><button class="btn" data-go="back">Back</button><button class="btn small" data-go="reset">Reset to defaults</button></div>`;
     const bindR = (id, key, after) => { const el = $(id); el.addEventListener('input', () => { PREF[key] = +el.value; $(id + 'V').textContent = el.parentElement.querySelector('.v').textContent = fmtOf(id)(+el.value); save(); applyPrefs(); if (after) after(); }); };
-    const pct = x => Math.round(x * 100) + '%', fmts = { sScale: pct, sFov: x => x + '°', sFx: pct, sBob: pct, sVol: pct, sSfx: pct, sMus: pct };
+    const pct = x => Math.round(x * 100) + '%', fmts = { sScale: pct, sFov: x => x + '°', sFx: pct, sBob: pct, sVol: pct, sSfx: pct, sMus: pct, sGyroS: pct, sGyroA: pct };
     const fmtOf = id => fmts[id] || (x => x);
     bindR('sScale', 'scale', size); bindR('sFov', 'fov'); bindR('sSens', 'sens'); bindR('sTouch', 'touchSens'); bindR('sPad', 'padSens'); bindR('sAds', 'adsSens');
     bindR('sFx', 'fx'); bindR('sBob', 'bob'); bindR('sVol', 'vol'); bindR('sSfx', 'sfx'); bindR('sMus', 'music');
     bindOpts(P, '#sInv .opts', v => { PREF.invertY = v === '1'; save(); applyPrefs(); });
-    bindOpts(P, '#sTAds .opts', v => { PREF.toggleAds = v === '1'; save(); applyPrefs(); });
+    bindOpts(P, '#sAdsM .opts', v => { PREF.adsMode = v; save(); applyPrefs(); });
+    bindOpts(P, '#sLeanM .opts', v => { PREF.leanMode = v; save(); applyPrefs(); });
+    bindOpts(P, '#sDmg .opts', v => { PREF.dmgNums = v === '1'; save(); applyPrefs(); });
+    if ($('sGyro')) {
+      bindR('sGyroS', 'gyroSens'); bindR('sGyroA', 'gyroAds');
+      bindOpts(P, '#sGyro .opts', v => {
+        PREF.gyro = v; save(); applyPrefs();
+        // the tap that picks it is the moment an iPhone may ask for motion access
+        if (v !== 'off') IN.gyroAsk().then(ok => { $('sNote').textContent = ok ? '' : 'Motion access was refused, so the gyroscope cannot be used. Allow motion and orientation access for this site in the browser settings.'; });
+      });
+    }
     bindOpts(P, '#sAssist .opts', v => { PREF.assist = v === '1'; save(); applyPrefs(); });
     bindOpts(P, '#sFps .opts', v => { PREF.showFps = v === '1'; save(); });
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
@@ -349,7 +386,7 @@
         <span>${k('pause')}</span><span>Pause</span>
       </div>
       <p class="muted">Gamepad: left stick moves, right stick looks, right trigger fires, left trigger aims, A jump, B crouch, X reload, Y switch, right bumper grenade, left stick click sprint, d-pad lean, Start pause.<br>
-      Touch: drag the left side to move (push the stick up past the ring to run), drag the right side to look, the large button fires (drag it to aim while firing). Aim, crouch, jump, reload, grenade and lean have their own buttons; tap a weapon name to switch and the minimap to open the big map. On phones and tablets the game goes full screen when you tap (switch it off in Settings); on an iPhone, add it to your home screen for full screen.</p>
+      Touch: drag the left side to move (push the stick up past the ring to run), drag the right side to look, the large button fires (drag it to aim while firing). Scope, crouch, jump, reload, grenade, peek left and right, and sprint lock have their own buttons; move and resize them in Settings, Customise layout, where you can also switch on the gyroscope. Tap a weapon name to switch and the minimap to open the big map. On phones and tablets the game goes full screen when you tap (switch it off in Settings); on an iPhone, add it to your home screen for full screen.</p>
       <div class="row" style="justify-content:flex-start"><button class="btn" data-go="back">Back</button></div>`;
   }
   // every menu button goes through here
@@ -357,10 +394,19 @@
     const b = e.target.closest('[data-go]'); if (!b) return;
     const go = b.dataset.go;
     AU.unlock(); AU.ui(); if (go !== 'reload') FS.enter();
+    if ((go === 'start' || go === 'again' || go === 'resume') && PREF.gyro !== 'off') IN.gyroAsk();
     if (go === 'play') { playPanel(); panel('mPlay'); }
     else if (go === 'start' || go === 'again') startMatch();
     else if (go === 'loadout') { if (state === 'end') back = 'end'; else if (state !== 'play') back = $('mPlay').classList.contains('hide') ? 'mHome' : 'mPlay'; loadoutPanel(); if (state === 'end') { $('end').classList.add('hide'); } panel('mLoadout'); }
     else if (go === 'settings') { settingsPanel(); panel('mSettings'); }
+    else if (go === 'hudEdit') {
+      // the editor sits over the live map (the menu's bot match, or the paused match); the menu comes back after it
+      hideMenu();
+      TUI.edit(PREF.touchLayout, PREF.touchAlpha, res => {
+        if (res) { PREF.touchLayout = res.layout; PREF.touchAlpha = res.alpha; save(); applyPrefs(); }
+        settingsPanel(); panel('mSettings'); if (state === 'play') $('menu').classList.add('over');
+      });
+    }
     else if (go === 'career') { careerPanel(); panel('mCareer'); }
     else if (go === 'careerReset') { if (b.dataset.sure) { CR.reset(); PREF.loadout = cleanLoadout(PREF.loadout); save(); careerPanel(); rankBox(); } else { b.dataset.sure = '1'; b.textContent = 'Erase all progress? Click again'; } }
     else if (go === 'help') { helpPanel(); panel('mHelp'); }
@@ -411,7 +457,7 @@
   }
   // Esc both releases the pointer lock and may arrive as a key press: ignore a second toggle right after the first
   let pauseAt = 0;
-  IN.on('pause', () => { const n = performance.now(); if (n - pauseAt < 400) return; pauseAt = n; if (state === 'play') (paused ? resume() : pause()); });
+  IN.on('pause', () => { if (TUI.editing) return; const n = performance.now(); if (n - pauseAt < 400) return; pauseAt = n; if (state === 'play') (paused ? resume() : pause()); });
   EV.on('end', () => { if (state === 'play') { state = 'ending'; endT = 2.8; } });
   IN.on('skip', () => RP.stop());
   $('kc').addEventListener('click', () => RP.stop());
@@ -615,7 +661,7 @@
     player: () => { const P = MT.player; return P ? { pos: P.pos.slice(), yaw: P.yaw, pitch: P.pitch, hp: P.hp, alive: P.alive, ammo: P.w && P.w.ammo, weapon: P.w && P.w.s.id, k: P.st.k, d: P.st.d } : null; },
     pause, resume, home, prefs: PREF, CAM, fs: FS,
     // the modules themselves, for tests and debugging
-    mod: { GFX, TG, W, MAP, SC, MD, AN, WP, FX, AU, IN, SO, NAV, BOT, MT, HUD, EV, RP, CR },
+    mod: { GFX, TG, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
   };
   boot();
 })();

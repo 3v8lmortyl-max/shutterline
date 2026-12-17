@@ -78,6 +78,10 @@
   #hitm i:nth-child(1) { transform: rotate(45deg) translateX(-11px); } #hitm i:nth-child(2) { transform: rotate(135deg) translateX(-11px); }
   #hitm i:nth-child(3) { transform: rotate(225deg) translateX(-11px); } #hitm i:nth-child(4) { transform: rotate(315deg) translateX(-11px); }
   #hitm.head i { background: var(--amber); width: 14px; } #hitm.kill i { background: #ff4030; width: 15px; height: 3px; }
+  #dmgn { position: absolute; inset: 0; overflow: hidden; } #hud.replay #dmgn { display: none; }
+  #dmgn b { position: absolute; left: 0; top: 0; margin: -11px 0 0 -20px; width: 40px; text-align: center; font: 800 17px/22px var(--sans); color: #f4f2ec; text-shadow: 0 0 3px #000, 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+  #dmgn b.head { color: #ffcf3a; font-size: 21px; } #dmgn b.head::before { content: '◎'; font-size: 12px; margin-right: 2px; vertical-align: 2px; }
+  #dmgn b.kill { color: #ff5a3c; } #dmgn b.pop { animation: dpop 0.18s ease-out; } @keyframes dpop { 0% { scale: 1.5; } 100% { scale: 1; } }
   #arcs { position: absolute; left: 50%; top: 50%; width: 260px; height: 260px; margin: -130px 0 0 -130px; }
   #arcs i { position: absolute; inset: 0; border-radius: 50%; border-top: 5px solid rgba(255, 50, 30, 0.85); border-right: 5px solid transparent; border-left: 5px solid transparent; border-bottom: 5px solid transparent; opacity: 0; -webkit-mask: linear-gradient(#000 0 30%, transparent 30%); mask: linear-gradient(#000 0 30%, transparent 30%); }
   #medals { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -151,7 +155,9 @@
   #menu.sub h1, #menu.sub .tag { display: none; }
   #menu.sub, #menu.sub.over { background: linear-gradient(90deg, rgba(8, 9, 10, 0.9) 0%, rgba(8, 9, 10, 0.8) 70%, rgba(8, 9, 10, 0.55) 100%); }
   #mSettings { max-width: 1000px; display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 9px 36px; align-content: start; }
-  #mSettings > h2, #mSettings > .muted, #mSettings > .row { grid-column: 1 / -1; }
+  #mSettings > h2, #mSettings > h3, #mSettings > .muted, #mSettings > .row { grid-column: 1 / -1; }
+  #mSettings > h3 { margin: 10px 0 0; padding-bottom: 5px; border-bottom: 1px solid var(--line); font-size: 11px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--amber); }
+  #mSettings > .muted { margin: -2px 0 2px; }
   #mLoadout, #mHelp, #mPlay { max-width: 720px; }
   .panel h2 { margin: 0 0 4px; font-size: 13px; letter-spacing: 0.24em; color: var(--amber); text-transform: uppercase; }
   .btn { appearance: none; border: 0; background: rgba(255, 255, 255, 0.06); padding: 12px 18px; text-align: left; font-size: 15px; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; border-left: 3px solid transparent; transition: background 0.12s, border-color 0.12s; }
@@ -200,28 +206,28 @@
   .xpc { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; } .xpc span { font-size: 12px; color: var(--amber); }
   #menu.over { background: rgba(8, 9, 10, 0.72); }
   /* ---------- touch controls ---------- */
-  #touch { position: fixed; inset: 0; z-index: 12; touch-action: none; }
-  #touch .tb { position: absolute; width: 58px; height: 58px; border-radius: 50%; background: rgba(20, 22, 23, 0.32); border: 1.5px solid rgba(240, 238, 232, 0.42); display: flex; align-items: center; justify-content: center; touch-action: none; }
-  #touch .tb svg { width: 56%; height: 56%; fill: none; stroke: rgba(245, 243, 236, 0.9); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-  #touch .tb.on { background: rgba(242, 180, 72, 0.35); } #touch .tb.lit { border-color: var(--amber); background: rgba(242, 180, 72, 0.22); }
-  #touch .fire { width: 86px; height: 86px; border-width: 2px; }
-  #tFire { right: calc(7vmin + var(--sr)); bottom: calc(17vmin + var(--sb)); }
-  #tFire2 { left: calc(122px + 4vmin + var(--sl)); top: 36%; width: 62px; height: 62px; }
-  #tAds { right: calc(25vmin + var(--sr)); bottom: calc(31vmin + var(--sb)); }
-  #tJump { right: calc(4vmin + var(--sr)); bottom: calc(45vmin + var(--sb)); }
-  #tCrouch { right: calc(16vmin + var(--sr)); bottom: calc(3vmin + var(--sb)); }
-  #tReload { right: calc(30vmin + var(--sr)); bottom: calc(12vmin + var(--sb)); width: 50px; height: 50px; }
-  #tNade { right: calc(30vmin + var(--sr)); bottom: calc(50vmin + var(--sb)); width: 50px; height: 50px; }
-  #tLeanL { left: calc(150px + var(--sl)); top: calc(56px + var(--st)); width: 46px; height: 46px; }
-  #tLeanR { left: calc(204px + var(--sl)); top: calc(56px + var(--st)); width: 46px; height: 46px; }
-  #tPause { right: calc(16px + var(--sr)); top: calc(14px + var(--st)); width: 40px; height: 40px; }
-  #tScore { right: calc(64px + var(--sr)); top: calc(14px + var(--st)); width: 40px; height: 40px; }
-  #stick { position: absolute; left: calc(17vmin + var(--sl)); top: 70%; width: 0; height: 0; }
-  #stick::before { content: ''; position: absolute; width: 124px; height: 124px; left: -62px; top: -62px; border-radius: 50%; border: 1.5px solid rgba(240, 238, 232, 0.3); background: rgba(20, 22, 23, 0.18); }
-  #stick::after { content: 'RUN'; position: absolute; left: -20px; top: -112px; width: 40px; text-align: center; font-size: 10px; letter-spacing: 0.2em; color: rgba(240, 238, 232, 0.25); }
-  #stick.run::after { color: var(--amber); } #stick.on::before { border-color: rgba(240, 238, 232, 0.55); }
-  #knob { position: absolute; width: 52px; height: 52px; left: -26px; top: -26px; border-radius: 50%; background: rgba(240, 238, 232, 0.45); }
-  #stick.run #knob { background: rgba(242, 180, 72, 0.7); }
+  /* buttons are placed by the layout code (TUI): centre at left/top, size from the layout; --ta is the opacity setting */
+  #touch { position: fixed; inset: 0; z-index: 12; touch-action: none; --ta: 0.85; }
+  .tb { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: rgba(10, 12, 13, 0.36); border: 1.5px solid rgba(240, 238, 232, 0.5); display: flex; align-items: center; justify-content: center; touch-action: none; color: rgba(246, 244, 238, 0.94); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18), inset 0 0 10px rgba(0, 0, 0, 0.25); }
+  #touch .tb { opacity: var(--ta); }
+  .tb svg { width: 62%; height: 62%; pointer-events: none; overflow: visible; }
+  .tb svg .s { fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; } .tb svg .f { fill: currentColor; } .tb svg .d { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; opacity: 0.55; } .tb svg .k { fill: none; stroke: rgba(10, 12, 13, 0.6); stroke-width: 1.2; }
+  .tb.fire { border-width: 2px; background: rgba(10, 12, 13, 0.42); } .tb.small svg { width: 56%; height: 56%; }
+  #touch .tb.on { background: rgba(242, 180, 72, 0.38); } #touch .tb.lit { border-color: var(--amber); color: var(--amber); background: rgba(242, 180, 72, 0.18); }
+  #stick { position: absolute; width: 0; height: 0; --ss: 1; opacity: var(--ta); }
+  #stick::before { content: ''; position: absolute; width: calc(124px * var(--ss)); height: calc(124px * var(--ss)); left: calc(-62px * var(--ss)); top: calc(-62px * var(--ss)); border-radius: 50%; border: 1.5px solid rgba(240, 238, 232, 0.34); background: rgba(10, 12, 13, 0.2); }
+  #stick::after { content: ''; position: absolute; left: -9px; top: calc(-62px * var(--ss) - 26px); width: 0; height: 0; border: 9px solid transparent; border-bottom: 11px solid rgba(240, 238, 232, 0.28); }
+  #stick.run::after { border-bottom-color: var(--amber); } #stick.on::before { border-color: rgba(240, 238, 232, 0.6); }
+  #knob { position: absolute; width: calc(52px * var(--ss)); height: calc(52px * var(--ss)); left: calc(-26px * var(--ss)); top: calc(-26px * var(--ss)); border-radius: 50%; background: rgba(240, 238, 232, 0.5); }
+  #stick.run #knob { background: rgba(242, 180, 72, 0.75); }
+  /* touch layout editor: the buttons over the live map, a toolbar on top */
+  #hudEdit { position: fixed; inset: 0; z-index: 45; touch-action: none; font-family: var(--sans); background: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.12)), repeating-linear-gradient(0deg, transparent 0 39px, rgba(255, 255, 255, 0.04) 39px 40px), repeating-linear-gradient(90deg, transparent 0 39px, rgba(255, 255, 255, 0.04) 39px 40px); }
+  #hudEdit .tb { cursor: grab; opacity: var(--ta); } #hudEdit .tb.sel { border: 2px dashed var(--amber); color: var(--amber); } #hudEdit .tb.off { opacity: 0.28; border-style: dotted; }
+  #hudEdit .tb.stickE { background: rgba(10, 12, 13, 0.2); } #hudEdit .tb.stickE i { width: 42%; height: 42%; border-radius: 50%; background: rgba(240, 238, 232, 0.5); pointer-events: none; }
+  #hudEdit .tb em { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 3px; font-style: normal; font-size: 10px; letter-spacing: 0.06em; white-space: nowrap; color: rgba(246, 244, 238, 0.85); text-shadow: 0 1px 2px #000; pointer-events: none; }
+  #heBar { position: absolute; left: 50%; top: calc(8px + var(--st)); transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; max-width: calc(100vw - 260px); padding: 7px 10px; background: var(--panel); border: 1px solid var(--line); font-size: 12px; z-index: 2; }
+  #heBar b { color: var(--amber); min-width: 86px; text-align: center; } #heBar label { display: flex; align-items: center; gap: 6px; color: var(--dim); } #heBar input[type=range] { width: 92px; accent-color: var(--amber); }
+  #heBar .btn { padding: 6px 11px; font-size: 12px; } #heBar .btn.go { background: var(--amber); color: #111; border-color: var(--amber); }
   body.touch #slots { bottom: calc(6px + var(--sb)); pointer-events: auto; } body.touch #slots div { padding: 9px 16px; }
   body.touch #ammoBox { right: auto; left: 50%; transform: translateX(-50%); bottom: calc(52px + var(--sb)); text-align: center; display: flex; align-items: baseline; gap: 10px; }
   body.touch #aMag { font-size: 26px; } body.touch #aName, body.touch #aOpt { display: none; } body.touch #reloadBar { margin: 0; }
@@ -254,6 +260,7 @@
     <path d="M-2 12H2M-3 22H3M-2 32H2M-12 -2V2M-22 -3V3M-32 -2V2M12 -2V2M22 -3V3M32 -2V2"/></g><circle r="0.9" fill="#ff3a24"/></svg></div>
   <div id="xh"><i class="l"></i><i class="r"></i><i class="u"></i><i class="d"></i><b></b></div>
   <div id="hitm"><i></i><i></i><i></i><i></i></div>
+  <div id="dmgn"></div>
   <div id="arcs"></div>
   <div id="protect" class="hide">Spawn protection</div>
   <div id="streak" class="hide"></div>
@@ -272,18 +279,8 @@
 </div>
 <div id="touch" class="hide">
   <div id="stick"><div id="knob"></div></div>
-  <div class="tb fire" id="tFire" data-a="fire"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></div>
-  <div class="tb" id="tFire2" data-a="fire"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></div>
-  <div class="tb" id="tAds" data-a="ads"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg></div>
-  <div class="tb" id="tJump" data-a="jump"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/><path d="M5 20h14"/></svg></div>
-  <div class="tb" id="tCrouch" data-a="crouch"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/><path d="M5 20h14"/></svg></div>
-  <div class="tb" id="tReload" data-a="reload"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5"/><path d="M19 4v5h-5"/></svg></div>
-  <div class="tb" id="tNade" data-a="nade"><svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="6"/><path d="M10 8V5h4v3M14 6h4"/></svg></div>
-  <div class="tb" id="tLeanL" data-a="leanL"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></div>
-  <div class="tb" id="tLeanR" data-a="leanR"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></div>
-  <div class="tb" id="tScore" data-a="score"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14"/></svg></div>
-  <div class="tb" id="tPause" data-a="pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></div>
 </div>
+<div id="hudEdit" class="hide"></div>
 <div id="menu" class="hide">
   <h1>SHUTTERLINE</h1>
   <div class="tag" id="tagLine">4 v 4 team deathmatch · Saltworks · helmet camera</div>

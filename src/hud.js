@@ -2,7 +2,7 @@
 const HUD = (() => {
   const $ = id => document.getElementById(id);
   const E = {};
-  const st = { labels: [], zones: [], shown: false, hitT: 0, hitK: 0, hitHead: false, arcs: [], medalQ: [], medalT: 0, feed: [], noteT: 0, rec: 0, last: {}, mmBg: null, mmScale: 4, big: false, killer: null, deathInfo: null, endShown: false, spotted: new Map(), scoreTally: 0, tallyT: 0, streakT: 0 };
+  const st = { labels: [], zones: [], shown: false, hitT: 0, hitK: 0, hitHead: false, arcs: [], medalQ: [], medalT: 0, feed: [], noteT: 0, rec: 0, last: {}, mmBg: null, mmScale: 4, big: false, killer: null, deathInfo: null, endShown: false, spotted: new Map(), scoreTally: 0, tallyT: 0, streakT: 0, nums: [], dmgOn: true };
   const WNAME = id => id === 'frag' ? 'Frag' : id === 'fall' ? 'Fall' : (WP.DEFS[id] ? WP.DEFS[id].name : id);
   // set text only when it changed (cheap per-frame updates)
   function txt(el, v) { v = String(v); if (el && el.__t !== v) { el.textContent = v; el.__t = v; } }
@@ -11,7 +11,7 @@ const HUD = (() => {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
   function init() {
-    for (const id of ['endXp', 'hud', 'rec', 'recT', 'recL', 'kc', 'kcName', 'kcInfo', 'kcBar', 'kcSkip', 'camId', 'camTime', 'sBlue', 'sRed', 'clock', 'bBlue', 'bRed', 'goal', 'mini', 'feed', 'xh', 'hitm', 'arcs', 'medals', 'note', 'hpBar', 'hpN', 'hpWrap', 'aMag', 'aRes', 'aName', 'aOpt', 'nades', 'death', 'dName', 'dInfo', 'dTime', 'board', 'boardBlue', 'boardRed', 'end', 'endTitle', 'endSub', 'endMe', 'endBoard', 'scope', 'fps', 'bigmap', 'bigmapC', 'tally', 'reloadBar', 'protect', 'streak', 'sw0', 'sw1', 'tName0', 'tName1', 'sBlueL', 'sRedL', 'zones', 'zmarks', 'zcap', 'zcapT', 'zcapBar'])
+    for (const id of ['endXp', 'hud', 'rec', 'recT', 'recL', 'kc', 'kcName', 'kcInfo', 'kcBar', 'kcSkip', 'camId', 'camTime', 'sBlue', 'sRed', 'clock', 'bBlue', 'bRed', 'goal', 'mini', 'feed', 'xh', 'hitm', 'arcs', 'medals', 'note', 'hpBar', 'hpN', 'hpWrap', 'aMag', 'aRes', 'aName', 'aOpt', 'nades', 'death', 'dName', 'dInfo', 'dTime', 'board', 'boardBlue', 'boardRed', 'end', 'endTitle', 'endSub', 'endMe', 'endBoard', 'scope', 'fps', 'bigmap', 'bigmapC', 'tally', 'reloadBar', 'protect', 'streak', 'sw0', 'sw1', 'tName0', 'tName1', 'sBlueL', 'sRedL', 'zones', 'zmarks', 'zcap', 'zcapT', 'zcapBar', 'dmgn'])
       E[id] = $(id);
     E.mctx = E.mini.getContext('2d');
     E.bctx = E.bigmapC.getContext('2d');
@@ -73,7 +73,7 @@ const HUD = (() => {
   });
   EV.on('hit', e => {
     const P = MT.player; if (!P) return;
-    if (e.a === P && e.v !== P) { st.hitT = 0.28; st.hitK = e.kill ? 2 : 1; st.hitHead = e.info.zone === 'head'; }
+    if (e.a === P && e.v !== P) { st.hitT = 0.28; st.hitK = e.kill ? 2 : 1; st.hitHead = e.info.zone === 'head'; if (st.dmgOn && e.dmg > 0) dmgNum(e); }
     if (e.v === P && e.info.weapon !== 'fall') {
       const src = e.a ? e.a.pos : e.info.p, dx = src[0] - P.pos[0], dz = src[2] - P.pos[2];
       // angle of the attacker relative to where the player looks (0 = ahead, clockwise)
@@ -99,6 +99,39 @@ const HUD = (() => {
   // killcam: the killer's hit markers come from the replayed events (a "show" listener); the skip hint follows the input in use
   EV.on('hit', e => { if (RP.st.on && e.a === RP.st.k && e.v !== e.a) { st.hitT = 0.28; st.hitK = e.kill ? 2 : 1; st.hitHead = e.info.zone === 'head'; } }, true);
   EV.on('replay', e => { if (e.on) { st.hitT = 0; txt(E.kcSkip, IN.mode === 'touch' ? 'Tap here to skip' : IN.mode === 'pad' ? 'Press A to skip' : 'Click or press Space to skip'); } });
+
+  // damage numbers: hits on one target in quick succession add up, body and head in separate numbers (head in amber)
+  function dmgNum(e) {
+    const head = e.info.zone === 'head', p = e.info.p || e.v.eye;
+    let n = st.nums.find(o => o.v === e.v && o.head === head && o.t < 0.9);
+    if (!n) {
+      if (st.nums.length >= 8) { const o = st.nums.shift(); o.el.remove(); }
+      const el = document.createElement('b'); el.className = head ? 'head' : '';
+      E.dmgn.appendChild(el);
+      n = { v: e.v, head, total: 0, t: 0, p: [0, 0, 0], el, side: head ? 1.6 : -1.6 };
+      st.nums.push(n);
+    }
+    n.total += e.dmg; n.t = 0; V3.copy(n.p, p);
+    n.el.textContent = Math.max(1, Math.round(n.total));
+    if (e.kill) n.el.classList.add('kill');
+    n.el.classList.remove('pop'); void n.el.offsetWidth; n.el.classList.add('pop');
+  }
+  const nd = [0, 0, 0];
+  function dmgNums(v, dt) {
+    const cam = v.cam, W2 = innerWidth, H2 = innerHeight;
+    for (let i = st.nums.length - 1; i >= 0; i--) {
+      const n = st.nums[i]; n.t += dt;
+      const life = 1.15;
+      if (n.t > life || !cam || !cam.b || !st.dmgOn) { n.el.remove(); st.nums.splice(i, 1); continue; }
+      V3.set(nd, n.p[0] - cam.eye[0], n.p[1] + 0.25 + n.t * 0.5 - cam.eye[1], n.p[2] - cam.eye[2]);
+      const dz = V3.dot(nd, cam.b.f), tf = Math.tan(cam.fov / 2);
+      if (dz < 0.3) { css(n.el, 'display', 'none'); continue; }
+      const sx = W2 / 2 + V3.dot(nd, cam.b.r) / dz / tf * (H2 / 2) + n.side * 16, sy = H2 / 2 - V3.dot(nd, cam.b.u) / dz / tf * (H2 / 2);
+      css(n.el, 'display', '');
+      css(n.el, 'transform', `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px)`);
+      css(n.el, 'opacity', clamp((life - n.t) / 0.45, 0, 1).toFixed(2));
+    }
+  }
 
   function addFeed(e) {
     if (!E.feed) return;
@@ -148,6 +181,7 @@ const HUD = (() => {
     txt(E.goal, lim >= 99999 ? '' : `FIRST TO ${lim}${mode === 'ffa' ? ' KILLS' : mode === 'zone' ? ' POINTS' : ''}`);
     if (P) { cls(E.hud, 'teamRed', mode !== 'ffa' && P.team === 'red'); }
     if (mode === 'zone') zoneHud(P, v);
+    if (st.nums.length) dmgNums(v, dt);
     // health
     if (P) {
       const hp = Math.max(0, Math.ceil(P.hp));
@@ -403,6 +437,7 @@ const HUD = (() => {
   function reset() {
     st.killer = null; st.deathInfo = null; st.scoreTally = 0; st.medalQ.length = 0; if (E.medals) E.medals.innerHTML = ''; for (const a of st.arcs) a.t = 0; st.hitT = 0; st.big = false;
     for (const f of st.feed) f.el.remove(); st.feed.length = 0;
+    for (const n of st.nums) n.el.remove(); st.nums.length = 0;
     st.endShown = false; st.endData = null; cls(E.end, 'hide', true); cls(E.hud, 'ended', false);
   }
   return { init, setMap, update, board, endScreen, show, reset, st, E, esc, WNAME, set big(v) { st.big = v; }, get big() { return st.big; } };
