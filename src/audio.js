@@ -198,19 +198,47 @@ const AU = (() => {
   };
   // which recorded group each surface uses (dirt and salt: a soft thud under synthesized grit)
   const REC = { flesh: 'flesh', hard: 'hard', metal: 'metal', grate: 'grate', wood: 'wood', glass: 'glass', soft: 'soft', dirt: 'soft', salt: 'soft' };
+  // one strip: decoded, lined up on its first sound (MP3 decoders add a little silence in front, more or less by browser),
+  // and a cutter that returns a clip by its [start, length] in seconds; null if the browser cannot decode it
+  async function decodeStrip(b64, lead) {
+    try {
+      const bin = atob(b64), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const buf = await new Promise((ok, no) => { const p = ac.decodeAudioData(u8.buffer, ok, no); if (p && p.catch) p.catch(no); });
+      const ch = buf.getChannelData(0), r = buf.sampleRate;
+      let on = 0; while (on < ch.length && Math.abs(ch[on]) < 0.015) on++;
+      const shift = Math.max(0, on - Math.round(((lead === undefined ? 4 / 22050 : lead) + 0.0005) * r));
+      return { ch, r, shift, cut: ([s, l]) => ch.slice(shift + Math.round(s * r), shift + Math.round((s + l) * r)) };
+    } catch (e) { return null; }
+  }
+  // recorded gunshots (The Free Firearm Sound Library, CC0): the close-up shot with a little of the weapon's own action on
+  // top, louder for bigger rounds; the far one muffled, with the same rolling echoes as the synthesized far shots
+  async function recordedGuns() {
+    if (typeof SFXD === 'undefined' || !SFXD.guns) return false;
+    const [N, F] = await Promise.all([decodeStrip(SFXD.guns.mp3, SFXD.guns.lead), decodeStrip(SFXD.far.mp3, SFXD.far.lead)]);
+    if (!N) return false;
+    for (const k in GUN) {
+      const g = GUN[k], c = SFXD.guns.clips[k]; if (!c) continue;
+      BUF['gun_' + k] = c.map(cl => {
+        const s = N.cut(cl), x = new Float32Array(s.length + len(0.02));
+        x.set(s); modes(x, g.mech, len(0.004), 0.05);
+        fade(x, 0.02); peak([x], 0.95 * Math.min(1, 0.55 + 0.32 * g.body)); return mk([x]);
+      });
+      const f = F && SFXD.far.clips[k]; if (!f) continue;
+      BUF['far_' + k] = f.map(cl => {
+        const s = F.cut(cl), x = new Float32Array(s.length + len(0.9));
+        x.set(s); filt(x, 'lp', 2600);
+        const dry = x.slice();
+        for (const [d, a] of [[0.16, 0.45], [0.31, 0.3], [0.55, 0.2], [0.82, 0.12]]) add(x, dry, a, len(d));
+        filt(x, 'lp', 1800); fade(x, 0.3); peak([x], 0.9); return mk([x]);
+      });
+    }
+    return true;
+  }
   async function recorded() {
     if (typeof SFXD === 'undefined') return false;
-    let buf;
-    try {
-      const bin = atob(SFXD.mp3), u8 = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-      buf = await new Promise((ok, no) => { const p = ac.decodeAudioData(u8.buffer, ok, no); if (p && p.catch) p.catch(no); });
-    } catch (e) { return false; }
-    const ch = buf.getChannelData(0), r = buf.sampleRate;
-    // MP3 encoders put a little silence in front: line the strip up on the first clip's first sound
-    let on = 0; while (on < ch.length && Math.abs(ch[on]) < 0.015) on++;
-    const shift = Math.max(0, on - Math.round(4 / 22050 * r) - Math.round(0.0005 * r));
-    const cut = ([s, l]) => ch.slice(shift + Math.round(s * r), shift + Math.round((s + l) * r));
+    const D = await decodeStrip(SFXD.mp3, SFXD.lead); if (!D) return false;
+    const { ch, r, shift, cut } = D;
     // for tests: how far into each cut clip its first loud sample sits (ms), and the largest level in the gap after it
     st.recCheck = Object.values(SFXD.clips).flat().map(c => { const x = cut(c); let m = 0; for (const v of x) m = Math.max(m, Math.abs(v)); let i = 0; while (i < x.length && Math.abs(x[i]) < m * 0.1) i++; const g = ch.slice(shift + Math.round((c[0] + c[1] + 0.008) * r), shift + Math.round((c[0] + c[1] + 0.04) * r)); let gm = 0; for (const v of g) gm = Math.max(gm, Math.abs(v)); return [+(i / r * 1000).toFixed(1), +gm.toFixed(3)]; });
     const mixed = (clip, layer, g = 1) => {
@@ -408,6 +436,7 @@ const AU = (() => {
     ];
     // recorded impacts last: they replace the synthesized hit confirmations made with the foley
     steps.push(async () => { st.rec = await recorded(); });
+    steps.push(async () => { st.recGuns = await recordedGuns(); });
     for (const s of steps) { await s(); await nextFrame(); }
     // ambience beds
     st.amb = {};
