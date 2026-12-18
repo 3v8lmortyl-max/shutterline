@@ -3,17 +3,17 @@
  "light": {
   "file": "light.bin",
   "probes": "probes.bin",
-  "bytes": 2109485,
-  "probeBytes": 482343,
+  "bytes": 2561494,
+  "probeBytes": 482382,
   "W": 2048,
-  "H": 992,
-  "charts": 4971,
-  "hash": 305501028,
+  "H": 1012,
+  "charts": 5083,
+  "hash": 2130491626,
   "lmMax": 2048,
   "density": 9,
   "lo": -12,
   "hi": 2,
-  "spp": 2048,
+  "spp": 384,
   "bounces": 3
  },
  "tex": {
@@ -30,13 +30,13 @@
     "id": "worn_corrugated_iron",
     "layer": "corrugated",
     "size": 1.8,
-    "metal": 0.169
+    "metal": 0.173
    },
    {
     "id": "green_metal_rust",
     "layer": "paint",
     "size": 1,
-    "metal": 0.012
+    "metal": 0.016
    },
    {
     "id": "dry_ground_01",
@@ -73,10 +73,45 @@
     "layer": "wood",
     "size": 1.5,
     "metal": 0
+   },
+   {
+    "id": "grey_plaster_02",
+    "layer": "plaster",
+    "size": 1.5,
+    "metal": 0
+   },
+   {
+    "id": "rusty_metal_02",
+    "layer": "rust",
+    "size": 1,
+    "metal": 0.227
+   },
+   {
+    "id": "gravel_floor",
+    "layer": "gravel",
+    "size": 2.25,
+    "metal": 0
+   },
+   {
+    "id": "plywood",
+    "layer": "plywood",
+    "size": 1.2,
+    "metal": 0
+   },
+   {
+    "id": "dense_sand",
+    "layer": "salt",
+    "size": 1.8,
+    "metal": 0
    }
   ],
   "bc": {
    "bytes": [
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
     2271968,
     2271968,
     2271968,
@@ -90,6 +125,11 @@
   },
   "etc": {
    "bytes": [
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
     2271968,
     2271968,
     2271968,

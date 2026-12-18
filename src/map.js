@@ -500,6 +500,24 @@ const MAP = (() => {
     perimeter(ctx);
     scenery(ctx);
   }
+  // years of use on the open ground: oil drips, grime, cracks, tyre marks and salt crust scattered over every open
+  // spot (not under boxes or in water), denser near walls and doors where trucks turned and people stood
+  function wear(ctx, seed) {
+    const r = RNG(seed), K = [TG.D.grime, TG.D.grime, TG.D.oil, TG.D.crack, TG.D.stain, TG.D.tyre, TG.D.scuff, TG.D.salt];
+    let n = 0;
+    for (let i = 0; i < 900 && n < 220; i++) {
+      const x = r.r(-41, 41), z = r.r(-31, 31);
+      if (W.overlaps(x - 0.6, 0.02, z - 0.6, x + 0.6, 0.4, z + 0.6)) continue;
+      if (W.waterAt && W.waterAt(x, z) > -1e8) continue;
+      const g = W.groundAt(x, z, 0.3, 0); if (!(g > -0.2 && g < 0.2)) continue;
+      // near a wall or a box: more likely to keep the spot
+      const nearWall = W.overlaps(x - 2.2, 0.3, z - 2.2, x + 2.2, 2.0, z + 2.2);
+      if (!nearWall && r.f() < 0.55) continue;
+      const k = K[Math.floor(r.f() * K.length)];
+      ctx.decal(x, g, z, [0, 1, 0], k, r.r(0.8, k === TG.D.tyre ? 2.6 : 2.0), [1, 1, 1], r.r(0.35, 0.75), r.r(0, TAU));
+      n++;
+    }
+  }
 
   // ------------------------------------------------ map registry
   // Every map shares one footprint (BOUNDS), mirrored across x = 0 with blue in the west, so the light probe grid,
@@ -529,6 +547,7 @@ const MAP = (() => {
     ctx.id = id; ctx.def = DEFS[id];
     ctx.def.build(ctx);
     W.build([-46, 0, -36], [46, 0, 36]);
+    wear(ctx, 0x5a17 + id.length * 131);
     // resolve lamp rooms (-2 marks street lamps that only light the outside)
     for (const l of ctx.lamps) if (l.room === -1) {
       l.room = ctx.rooms.findIndex(r => l.p[0] > r.mn[0] - 0.3 && l.p[0] < r.mx[0] + 0.3 && l.p[1] > r.mn[1] - 0.3 && l.p[1] < r.mx[1] + 0.3 && l.p[2] > r.mn[2] - 0.3 && l.p[2] < r.mx[2] + 0.3);

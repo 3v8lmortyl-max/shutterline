@@ -1,6 +1,6 @@
 // Bakes the HD pack's light for a map: the game runs in headless Edge, pt.js path-traces the lightmap and probes on
 // the GPU, and the result is written to hd/<map>/light.bin and probes.bin (gzip), described in hd/<map>/pack.json.
-// usage: node build.mjs && node tools/hd/bake.mjs [map] [--quick]
+// usage: node build.mjs && node tools/hd/bake.mjs [map] [--quick]   (or SPP=384 for a middle quality)
 // Re-run it whenever the map's geometry changes: the game checks the chart layout and bakes on the device if it differs.
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -13,7 +13,9 @@ import { paeth, packSizes } from './common.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const map = process.argv.slice(2).find(a => !a.startsWith('--')) || 'saltworks';
 const quick = process.argv.includes('--quick');
-const OPT = quick ? { iters: 2, sppEarly: 24, spp: 48, per: 8, denoise: 3, probeSpp: 256, lampReach: 2 } : { iters: 3, sppEarly: 256, spp: 2048, per: 16, denoise: 3, probeSpp: 4096, lampReach: 2 };
+// SPP=n sets a middle quality (for software GPUs, where the full bake takes hours): n samples a texel on the last bounce
+const SPP = +(process.env.SPP || 0);
+const OPT = SPP ? { iters: 3, sppEarly: Math.max(16, SPP >> 2), spp: SPP, per: 16, denoise: 3, probeSpp: SPP * 4, lampReach: 2 } : quick ? { iters: 2, sppEarly: 24, spp: 48, per: 8, denoise: 3, probeSpp: 256, lampReach: 2 } : { iters: 3, sppEarly: 256, spp: 2048, per: 16, denoise: 3, probeSpp: 4096, lampReach: 2 };
 const ATLAS = { lmMax: 2048, density: +(process.env.DENSITY || 9) };
 const t0 = Date.now(), say = m => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)} s] ${m}`);
 
@@ -24,8 +26,8 @@ try {
   await B.go(`http://127.0.0.1:${port}/?q=high&hd=0`);
   // 1. the game's own bake at the pack's atlas size seeds the first bounce
   const info = await B.eval(`
-    for (let i = 0; i < 400 && !(window.__sl && __sl.ready); i++) await new Promise(r => setTimeout(r, 100));
-    if (!window.__sl || !__sl.ready) throw new Error('the game did not start');
+    for (let i = 0; i < 1500 && !(window.__sl && __sl.ready); i++) await new Promise(r => setTimeout(r, 100));
+    if (!window.__sl || !__sl.ready) throw new Error('the game did not start (' + location.href + ', ' + document.readyState + ', ' + (document.body ? document.body.innerText.slice(0, 160).replace(/\\s+/g, ' ') : '') + ')');
     __sl.paused = true;
     if (__sl.mod.MAP.current !== ${JSON.stringify(map)}) await __sl.map(${JSON.stringify(map)});
     await __sl.mod.SC.build(__sl.ctx, { lmMax: ${ATLAS.lmMax}, density: ${ATLAS.density}, shadow: 4096, dirs: 192, dirSize: 2048 }, null);

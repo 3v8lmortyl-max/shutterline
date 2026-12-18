@@ -1,6 +1,7 @@
 HD pack for Saltworks
 
 light.bin and probes.bin: light path-traced by tools/hd/bake.mjs from the game's own map. No outside material.
+(Re-baked in Dec 2026 after the garage T-walls were added, at SPP=384 on a software GPU.)
 
 tex/: scanned materials from Poly Haven (https://polyhaven.com), CC0 1.0 public domain
 (https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; it is given anyway.
@@ -19,3 +20,8 @@ tools/hd/tex.mjs: resized to 1024 pixels, colour matched to the generated materi
 | factory_brick        | https://polyhaven.com/a/factory_brick          | brick                                 |
 | container_side       | https://polyhaven.com/a/container_side         | container (shipping containers; used as greyscale) |
 | wood_planks          | https://polyhaven.com/a/wood_planks            | wood                                  |
+| grey_plaster_02      | https://polyhaven.com/a/grey_plaster_02        | plaster                               |
+| rusty_metal_02       | https://polyhaven.com/a/rusty_metal_02         | rust                                  |
+| gravel_floor         | https://polyhaven.com/a/gravel_floor           | gravel                                |
+| plywood              | https://polyhaven.com/a/plywood                | plywood                               |
+| dense_sand           | https://polyhaven.com/a/dense_sand             | salt (salt piles and crust)           |

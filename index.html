@@ -736,7 +736,7 @@ vec4 finalOut(vec3 c) {
 // ---------- WebGL2 renderer: HDR + MSAA, PBR, sun shadows, sprites, decals, bloom, exposure, helmet-cam lens ----------
 const GFX = (() => {
   let gl = null, cv = null;
-  const st = { w: 1, h: 1, scale: 1, cssW: 1, cssH: 1, msaa: 4, quality: 2 };
+  const st = { w: 1, h: 1, scale: 1, cssW: 1, cssH: 1, msaa: 4, quality: 2, antitile: false };
   const caps = { cbf: false, fblend: false, aniso: null, maxAniso: 1, maxSamples: 0, ldr: false };
   const stats = { draws: 0, tris: 0 };
   const FR = new Float32Array(SH.FRAME_FLOATS); let ubo = null;
@@ -777,14 +777,46 @@ void material(vec2 uv, float lay, out vec4 A, out vec4 Bn) {
     A = texture(uAlb, t); Bn = texture(uNrm, t);
   }
 }`;
+  // Anti-tiling (medium and high): a large, slow noise picks one of eight offsets of the texture for each patch of a
+  // surface and blends two neighbouring offsets, so a stain or a rust blot no longer repeats on a visible grid
+  // (after Inigo Quilez's "texture repetition" technique 3). Translation only, so the tangent frame stays valid.
+  const ANTI = `
+void materialAT(vec2 uv, float lay, out vec4 A, out vec4 Bn) {
+  vec4 h = uHD[int(lay + 0.5)];
+  float k = texture(uNoise, uv * 0.21 + vec2(0.13, 0.71)).b * 1.6 + texture(uNoise, uv * 0.7).r * 0.4;
+  float l = k * 8.0, f = fract(l), ia = floor(l), ib = ia + 1.0;
+  vec2 oa = sin(vec2(3.0, 7.0) * ia), ob = sin(vec2(3.0, 7.0) * ib);
+  vec4 a1, a2, n1, n2;
+  if (h.x >= 0.0) {
+    // scanned (HD) layer: same idea in the scan's own uv
+    vec2 su = uv * h.y, gx = dFdx(uv) * h.y, gy = dFdy(uv) * h.y;
+    vec3 ta = vec3(su + oa, h.x), tb = vec3(su + ob, h.x);
+    a1 = vec4(textureGrad(uHDA, ta, gx, gy).rgb, 1.0); a2 = vec4(textureGrad(uHDA, tb, gx, gy).rgb, 1.0);
+    n1 = vec4(textureGrad(uHDN, ta, gx, gy).rg, textureGrad(uHDR, ta, gx, gy).r, h.w);
+    n2 = vec4(textureGrad(uHDN, tb, gx, gy).rg, textureGrad(uHDR, tb, gx, gy).r, h.w);
+  } else {
+    vec2 gx = dFdx(uv), gy = dFdy(uv);
+    a1 = textureGrad(uAlb, vec3(uv + oa, lay), gx, gy); a2 = textureGrad(uAlb, vec3(uv + ob, lay), gx, gy);
+    n1 = textureGrad(uNrm, vec3(uv + oa, lay), gx, gy); n2 = textureGrad(uNrm, vec3(uv + ob, lay), gx, gy);
+  }
+  float m = smoothstep(0.2, 0.8, f - 0.1 * dot(a1.rgb - a2.rgb, vec3(1.0)));
+  A = mix(a1, a2, m); Bn = mix(n1, n2, m);
+}`;
   const FS_WORLD = `
 uniform sampler2DArray uAlb; uniform sampler2DArray uNrm; uniform sampler2D uLM; uniform sampler2D uNoise;
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; in vec2 vL; flat in vec2 vB; in vec4 vC;
 out vec4 oC;
 ` + HDMAT + NMAP + `
+#if defined(ANTITILE) && !defined(CUT)
+` + ANTI + `
+#endif
 void main() {
   vec4 A, Bn;
+#if defined(ANTITILE) && !defined(CUT)
+  materialAT(vU, vB.x, A, Bn);
+#else
   material(vU, vB.x, A, Bn);
+#endif
 #ifdef CUT
   if (A.a < 0.5) discard;
 #endif
@@ -1232,8 +1264,9 @@ void main() {
     ubo = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, ubo); gl.bufferData(gl.UNIFORM_BUFFER, FR.byteLength, gl.DYNAMIC_DRAW);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
     emptyVAO = gl.createVertexArray();
-    program('world', VS_WORLD, FS_WORLD);
-    program('worldCut', VS_WORLD, FS_WORLD, '#define CUT\n');
+    const at = st.antitile ? '#define ANTITILE\n' : '';
+    program('world', VS_WORLD, FS_WORLD, at);
+    program('worldCut', VS_WORLD, FS_WORLD, at + '#define CUT\n');
     program('obj', VS_OBJ, FS_OBJ);
     program('skin', VS_OBJ, FS_OBJ, '#define SKIN\n');
     program('water', VS_WORLD, FS_WATER);
@@ -4337,6 +4370,24 @@ const MAP = (() => {
     perimeter(ctx);
     scenery(ctx);
   }
+  // years of use on the open ground: oil drips, grime, cracks, tyre marks and salt crust scattered over every open
+  // spot (not under boxes or in water), denser near walls and doors where trucks turned and people stood
+  function wear(ctx, seed) {
+    const r = RNG(seed), K = [TG.D.grime, TG.D.grime, TG.D.oil, TG.D.crack, TG.D.stain, TG.D.tyre, TG.D.scuff, TG.D.salt];
+    let n = 0;
+    for (let i = 0; i < 900 && n < 220; i++) {
+      const x = r.r(-41, 41), z = r.r(-31, 31);
+      if (W.overlaps(x - 0.6, 0.02, z - 0.6, x + 0.6, 0.4, z + 0.6)) continue;
+      if (W.waterAt && W.waterAt(x, z) > -1e8) continue;
+      const g = W.groundAt(x, z, 0.3, 0); if (!(g > -0.2 && g < 0.2)) continue;
+      // near a wall or a box: more likely to keep the spot
+      const nearWall = W.overlaps(x - 2.2, 0.3, z - 2.2, x + 2.2, 2.0, z + 2.2);
+      if (!nearWall && r.f() < 0.55) continue;
+      const k = K[Math.floor(r.f() * K.length)];
+      ctx.decal(x, g, z, [0, 1, 0], k, r.r(0.8, k === TG.D.tyre ? 2.6 : 2.0), [1, 1, 1], r.r(0.35, 0.75), r.r(0, TAU));
+      n++;
+    }
+  }
 
   // ------------------------------------------------ map registry
   // Every map shares one footprint (BOUNDS), mirrored across x = 0 with blue in the west, so the light probe grid,
@@ -4366,6 +4417,7 @@ const MAP = (() => {
     ctx.id = id; ctx.def = DEFS[id];
     ctx.def.build(ctx);
     W.build([-46, 0, -36], [46, 0, 36]);
+    wear(ctx, 0x5a17 + id.length * 131);
     // resolve lamp rooms (-2 marks street lamps that only light the outside)
     for (const l of ctx.lamps) if (l.room === -1) {
       l.room = ctx.rooms.findIndex(r => l.p[0] > r.mn[0] - 0.3 && l.p[0] < r.mx[0] + 0.3 && l.p[1] > r.mn[1] - 0.3 && l.p[1] < r.mx[1] + 0.3 && l.p[2] > r.mn[2] - 0.3 && l.p[2] < r.mx[2] + 0.3);
@@ -5629,7 +5681,7 @@ const HD = (() => {
   // pre-baked light for this map, if it has arrived
   const lightFor = id => (st.want && light && light.map === id ? light : null);
   // download size in MB for this device (filled in by the tools in tools/hd)
-  const SIZE = { light: 2.5, bc: 19.5, etc: 19.5 };
+  const SIZE = { light: 2.9, bc: 30.3, etc: 30.3 };
   const MB = () => { const f = GFX.gl && family(), v = SIZE.light + (f ? SIZE[f.id] : 0); return v < 10 ? +v.toFixed(1) : Math.round(v); };
   const hasTex = () => SIZE.bc > 0 || SIZE.etc > 0;
   return { st, ev, want, setMap, light: lightFor, family, MB, hasTex, MAPS };
@@ -10787,18 +10839,37 @@ const HUD = (() => {
   const $ = id => document.getElementById(id);
   const cv = $('cv');
   const QUALITY = {
-    low: { scale: 0.75, msaa: 0, tex: 256, lmMax: 1024, density: 3.2, shadow: 2048, dirs: 48, dirSize: 1024 },
-    medium: { scale: 1.0, msaa: 2, tex: 512, lmMax: 2048, density: 4.5, shadow: 4096, dirs: 96, dirSize: 1536 },
-    high: { scale: 1.0, msaa: 4, tex: 512, lmMax: 2048, density: 6, shadow: 4096, dirs: 160, dirSize: 2048 },
+    low: { scale: 0.75, msaa: 0, tex: 256, lmMax: 1024, density: 3.2, shadow: 2048, dirs: 48, dirSize: 1024, anti: false },
+    medium: { scale: 1.0, msaa: 2, tex: 512, lmMax: 2048, density: 4.5, shadow: 4096, dirs: 96, dirSize: 1536, anti: true },
+    high: { scale: 1.0, msaa: 4, tex: 512, lmMax: 2048, density: 6, shadow: 4096, dirs: 160, dirSize: 2048, anti: true },
   };
   const touch = matchMedia('(pointer: coarse)').matches;
+  // Graphics "auto": desktops get high; phones are sorted by their GPU. Recent Adreno (640 and up), Mali G76 and later,
+  // Immortalis, Xclipse and Apple GPUs get medium (scanned materials, anti-aliasing, full-size render);
+  // everything else keeps low, the fallback that runs on any WebGL 2 phone.
+  function autoQ() {
+    if (!touch) return 'high';
+    let r = '';
+    try {
+      const g = document.createElement('canvas').getContext('webgl2');
+      if (g) {
+        const e = g.getExtension('WEBGL_debug_renderer_info');
+        r = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER) || '');
+        const lose = g.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+      }
+    } catch (e) { }
+    const a = /Adreno[^0-9]*(\d{3})/i.exec(r); if (a) return +a[1] >= 640 ? 'medium' : 'low';
+    if (/Immortalis|Xclipse|Apple/i.test(r)) return 'medium';
+    const m = /Mali-G(\d+)/i.exec(r); if (m) { const n = +m[1]; return (n >= 76 && n < 100) || n >= 610 ? 'medium' : 'low'; }
+    return 'low';
+  }
   // ------------------------------------------------ preferences (kept in local storage)
   const store = {
     get(k, d) { try { const v = localStorage.getItem('shutterline.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('shutterline.' + k, JSON.stringify(v)); } catch (e) { } },
   };
   const DEF = {
-    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: touch ? 'low' : 'high', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
+    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: 'auto', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
     invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
     assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
@@ -10808,6 +10879,8 @@ const HUD = (() => {
   if (stored.toggleAds && !stored.adsMode) stored.adsMode = 'tap';
   delete stored.toggleAds;
   const PREF = Object.assign({}, DEF, stored);
+  // phones used to be saved with "low": move them to "auto" once (a later pick is kept)
+  if (!stored.gfxV) { if (touch && PREF.q === 'low') PREF.q = 'auto'; PREF.gfxV = 1; }
   const MODES3 = ['tap', 'hold', 'mixed'];
   if (!MODES3.includes(PREF.adsMode)) PREF.adsMode = DEF.adsMode; if (!MODES3.includes(PREF.leanMode)) PREF.leanMode = DEF.leanMode;
   if (!['off', 'scope', 'on'].includes(PREF.gyro)) PREF.gyro = 'off';
@@ -10828,11 +10901,13 @@ const HUD = (() => {
   if (!MT.MODES[PREF.mode]) PREF.mode = 'tdm';
   const tagLine = () => { const D = MAP.DEFS[MAP.current] || MAP.DEFS.saltworks; $('tagLine').textContent = `${MT.MODES[PREF.mode].tag} · ${D.name} · helmet camera`; };
   const params = new URLSearchParams(location.search);
-  const qname = params.get('q') || PREF.q;
+  const qname = params.get('q') || (PREF.q === 'auto' ? autoQ() : PREF.q);
   const q = QUALITY[qname] || QUALITY.high;
   const save = () => store.set('prefs', PREF);
   // HD pack test (Saltworks): ?hd=1 switches it on and keeps it on, ?hd=0 switches it off
   if (params.has('hd')) { PREF.hd = params.get('hd') === '1'; save(); }
+  // until it is set, it follows the graphics tier: on for medium and high, off for low
+  else if (PREF.hd === undefined) PREF.hd = qname !== 'low';
 
   let ctx = null, t = 0, last = 0, ready = false, state = 'boot', paused = false, endT = 0, fpsN = 0, fpsT = 0, fps = 0;
   const CAM = { eye: [0, 2, 0], yaw: 0, pitch: 0, roll: 0, fov: 70 * DEG, b: null, land: 0, shake: 0, dYaw: 0, dPitch: 0, specT: 0, spec: null, deathYaw: 0, deathPitch: 0, deathInit: false, first: true };
@@ -10913,6 +10988,7 @@ const HUD = (() => {
   // ------------------------------------------------ boot
   async function boot() {
     try {
+      GFX.st.antitile = q.anti;
       GFX.init(cv);
       GFX.setMSAA(q.msaa);
       size();
@@ -11173,7 +11249,7 @@ const HUD = (() => {
       ${rng('sGyroA', 'Gyro sensitivity (scope)', 0.1, 4, 0.05, PREF.gyroAds, x => Math.round(x * 100) + '%')}` : ''}
       <h3>Display</h3>
       ${tog('sDmg', 'Damage numbers (body and head)', PREF.dmgNums !== false)}
-      <div class="field">Graphics <span id="sQ">${opts([['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], qname)}</span></div>
+      <div class="field">Graphics <span id="sQ">${opts([['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], PREF.q)}</span></div>
       ${tog('sHD', 'HD test on Saltworks', PREF.hd)}
       <p class="muted" id="sHDNote">${hdText()}</p>
       ${rng('sScale', 'Render scale', 0.5, 1, 0.05, PREF.scale, x => Math.round(x * 100) + '%')}
@@ -11211,7 +11287,7 @@ const HUD = (() => {
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
     bindOpts(P, '#sHD .opts', v => { PREF.hd = v === '1'; save(); HD.want(PREF.hd, MAP.current); hdT = 0; hdNote(); relight(); });
-    bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = v === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
+    bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = (v === 'auto' ? autoQ() : v) === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
   }
   function helpPanel() {
     const k = a => IN.BIND[a].map(c => `<kbd>${IN.keyName(c)}</kbd>`).join(' ');

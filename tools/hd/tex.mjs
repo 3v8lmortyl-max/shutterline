@@ -26,6 +26,13 @@ const MATS = [
   { id: 'factory_brick', layer: 'brick', size: 1.5 },
   { id: 'container_side', layer: 'container', size: 1.94, neutral: true },
   { id: 'wood_planks', layer: 'wood', size: 1.5 },
+  // added Dec 2026; metal_plate, metal_plate_02 and dirty_tiles were tried for plate, galv and tile but are too dark
+  // for those layers (the colour match ran into its gain limit of 5), so those keep the generated textures
+  { id: 'grey_plaster_02', layer: 'plaster', size: 1.5 },
+  { id: 'rusty_metal_02', layer: 'rust', size: 1 },
+  { id: 'gravel_floor', layer: 'gravel', size: 2.25 },
+  { id: 'plywood', layer: 'plywood', size: 1.2 },
+  { id: 'dense_sand', layer: 'salt', size: 1.8 },
 ];
 
 // ---------- image processing (runs in the workers)
@@ -144,7 +151,7 @@ if (!isMainThread) {
   try {
     await B.go(`http://127.0.0.1:${port}/?q=high&hd=0`);
     means = await B.eval(`
-      for (let i = 0; i < 400 && !(window.__sl && __sl.ready); i++) await new Promise(r => setTimeout(r, 100));
+      for (let i = 0; i < 1500 && !(window.__sl && __sl.ready); i++) await new Promise(r => setTimeout(r, 100));
       if (!window.__sl || !__sl.ready) throw new Error('the game did not start');
       const { GFX, TG } = __sl.mod, gl = GFX.gl, n = TG.LIST.length;
       const t = GFX.tex2D(n, 1, { internal: gl.RGBA32F, type: gl.FLOAT, filter: 'nearest' }), f = GFX.fbo([t], null);

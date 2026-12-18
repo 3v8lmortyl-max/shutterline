@@ -3,18 +3,37 @@
   const $ = id => document.getElementById(id);
   const cv = $('cv');
   const QUALITY = {
-    low: { scale: 0.75, msaa: 0, tex: 256, lmMax: 1024, density: 3.2, shadow: 2048, dirs: 48, dirSize: 1024 },
-    medium: { scale: 1.0, msaa: 2, tex: 512, lmMax: 2048, density: 4.5, shadow: 4096, dirs: 96, dirSize: 1536 },
-    high: { scale: 1.0, msaa: 4, tex: 512, lmMax: 2048, density: 6, shadow: 4096, dirs: 160, dirSize: 2048 },
+    low: { scale: 0.75, msaa: 0, tex: 256, lmMax: 1024, density: 3.2, shadow: 2048, dirs: 48, dirSize: 1024, anti: false },
+    medium: { scale: 1.0, msaa: 2, tex: 512, lmMax: 2048, density: 4.5, shadow: 4096, dirs: 96, dirSize: 1536, anti: true },
+    high: { scale: 1.0, msaa: 4, tex: 512, lmMax: 2048, density: 6, shadow: 4096, dirs: 160, dirSize: 2048, anti: true },
   };
   const touch = matchMedia('(pointer: coarse)').matches;
+  // Graphics "auto": desktops get high; phones are sorted by their GPU. Recent Adreno (640 and up), Mali G76 and later,
+  // Immortalis, Xclipse and Apple GPUs get medium (scanned materials, anti-aliasing, full-size render);
+  // everything else keeps low, the fallback that runs on any WebGL 2 phone.
+  function autoQ() {
+    if (!touch) return 'high';
+    let r = '';
+    try {
+      const g = document.createElement('canvas').getContext('webgl2');
+      if (g) {
+        const e = g.getExtension('WEBGL_debug_renderer_info');
+        r = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER) || '');
+        const lose = g.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+      }
+    } catch (e) { }
+    const a = /Adreno[^0-9]*(\d{3})/i.exec(r); if (a) return +a[1] >= 640 ? 'medium' : 'low';
+    if (/Immortalis|Xclipse|Apple/i.test(r)) return 'medium';
+    const m = /Mali-G(\d+)/i.exec(r); if (m) { const n = +m[1]; return (n >= 76 && n < 100) || n >= 610 ? 'medium' : 'low'; }
+    return 'low';
+  }
   // ------------------------------------------------ preferences (kept in local storage)
   const store = {
     get(k, d) { try { const v = localStorage.getItem('shutterline.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('shutterline.' + k, JSON.stringify(v)); } catch (e) { } },
   };
   const DEF = {
-    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: touch ? 'low' : 'high', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
+    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: 'auto', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
     invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
     assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
@@ -24,6 +43,8 @@
   if (stored.toggleAds && !stored.adsMode) stored.adsMode = 'tap';
   delete stored.toggleAds;
   const PREF = Object.assign({}, DEF, stored);
+  // phones used to be saved with "low": move them to "auto" once (a later pick is kept)
+  if (!stored.gfxV) { if (touch && PREF.q === 'low') PREF.q = 'auto'; PREF.gfxV = 1; }
   const MODES3 = ['tap', 'hold', 'mixed'];
   if (!MODES3.includes(PREF.adsMode)) PREF.adsMode = DEF.adsMode; if (!MODES3.includes(PREF.leanMode)) PREF.leanMode = DEF.leanMode;
   if (!['off', 'scope', 'on'].includes(PREF.gyro)) PREF.gyro = 'off';
@@ -44,11 +65,13 @@
   if (!MT.MODES[PREF.mode]) PREF.mode = 'tdm';
   const tagLine = () => { const D = MAP.DEFS[MAP.current] || MAP.DEFS.saltworks; $('tagLine').textContent = `${MT.MODES[PREF.mode].tag} · ${D.name} · helmet camera`; };
   const params = new URLSearchParams(location.search);
-  const qname = params.get('q') || PREF.q;
+  const qname = params.get('q') || (PREF.q === 'auto' ? autoQ() : PREF.q);
   const q = QUALITY[qname] || QUALITY.high;
   const save = () => store.set('prefs', PREF);
   // HD pack test (Saltworks): ?hd=1 switches it on and keeps it on, ?hd=0 switches it off
   if (params.has('hd')) { PREF.hd = params.get('hd') === '1'; save(); }
+  // until it is set, it follows the graphics tier: on for medium and high, off for low
+  else if (PREF.hd === undefined) PREF.hd = qname !== 'low';
 
   let ctx = null, t = 0, last = 0, ready = false, state = 'boot', paused = false, endT = 0, fpsN = 0, fpsT = 0, fps = 0;
   const CAM = { eye: [0, 2, 0], yaw: 0, pitch: 0, roll: 0, fov: 70 * DEG, b: null, land: 0, shake: 0, dYaw: 0, dPitch: 0, specT: 0, spec: null, deathYaw: 0, deathPitch: 0, deathInit: false, first: true };
@@ -129,6 +152,7 @@
   // ------------------------------------------------ boot
   async function boot() {
     try {
+      GFX.st.antitile = q.anti;
       GFX.init(cv);
       GFX.setMSAA(q.msaa);
       size();
@@ -389,7 +413,7 @@
       ${rng('sGyroA', 'Gyro sensitivity (scope)', 0.1, 4, 0.05, PREF.gyroAds, x => Math.round(x * 100) + '%')}` : ''}
       <h3>Display</h3>
       ${tog('sDmg', 'Damage numbers (body and head)', PREF.dmgNums !== false)}
-      <div class="field">Graphics <span id="sQ">${opts([['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], qname)}</span></div>
+      <div class="field">Graphics <span id="sQ">${opts([['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], PREF.q)}</span></div>
       ${tog('sHD', 'HD test on Saltworks', PREF.hd)}
       <p class="muted" id="sHDNote">${hdText()}</p>
       ${rng('sScale', 'Render scale', 0.5, 1, 0.05, PREF.scale, x => Math.round(x * 100) + '%')}
@@ -427,7 +451,7 @@
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
     bindOpts(P, '#sHD .opts', v => { PREF.hd = v === '1'; save(); HD.want(PREF.hd, MAP.current); hdT = 0; hdNote(); relight(); });
-    bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = v === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
+    bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = (v === 'auto' ? autoQ() : v) === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
   }
   function helpPanel() {
     const k = a => IN.BIND[a].map(c => `<kbd>${IN.keyName(c)}</kbd>`).join(' ');

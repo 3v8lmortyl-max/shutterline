@@ -1,7 +1,7 @@
 // ---------- WebGL2 renderer: HDR + MSAA, PBR, sun shadows, sprites, decals, bloom, exposure, helmet-cam lens ----------
 const GFX = (() => {
   let gl = null, cv = null;
-  const st = { w: 1, h: 1, scale: 1, cssW: 1, cssH: 1, msaa: 4, quality: 2 };
+  const st = { w: 1, h: 1, scale: 1, cssW: 1, cssH: 1, msaa: 4, quality: 2, antitile: false };
   const caps = { cbf: false, fblend: false, aniso: null, maxAniso: 1, maxSamples: 0, ldr: false };
   const stats = { draws: 0, tris: 0 };
   const FR = new Float32Array(SH.FRAME_FLOATS); let ubo = null;
@@ -42,14 +42,46 @@ void material(vec2 uv, float lay, out vec4 A, out vec4 Bn) {
     A = texture(uAlb, t); Bn = texture(uNrm, t);
   }
 }`;
+  // Anti-tiling (medium and high): a large, slow noise picks one of eight offsets of the texture for each patch of a
+  // surface and blends two neighbouring offsets, so a stain or a rust blot no longer repeats on a visible grid
+  // (after Inigo Quilez's "texture repetition" technique 3). Translation only, so the tangent frame stays valid.
+  const ANTI = `
+void materialAT(vec2 uv, float lay, out vec4 A, out vec4 Bn) {
+  vec4 h = uHD[int(lay + 0.5)];
+  float k = texture(uNoise, uv * 0.21 + vec2(0.13, 0.71)).b * 1.6 + texture(uNoise, uv * 0.7).r * 0.4;
+  float l = k * 8.0, f = fract(l), ia = floor(l), ib = ia + 1.0;
+  vec2 oa = sin(vec2(3.0, 7.0) * ia), ob = sin(vec2(3.0, 7.0) * ib);
+  vec4 a1, a2, n1, n2;
+  if (h.x >= 0.0) {
+    // scanned (HD) layer: same idea in the scan's own uv
+    vec2 su = uv * h.y, gx = dFdx(uv) * h.y, gy = dFdy(uv) * h.y;
+    vec3 ta = vec3(su + oa, h.x), tb = vec3(su + ob, h.x);
+    a1 = vec4(textureGrad(uHDA, ta, gx, gy).rgb, 1.0); a2 = vec4(textureGrad(uHDA, tb, gx, gy).rgb, 1.0);
+    n1 = vec4(textureGrad(uHDN, ta, gx, gy).rg, textureGrad(uHDR, ta, gx, gy).r, h.w);
+    n2 = vec4(textureGrad(uHDN, tb, gx, gy).rg, textureGrad(uHDR, tb, gx, gy).r, h.w);
+  } else {
+    vec2 gx = dFdx(uv), gy = dFdy(uv);
+    a1 = textureGrad(uAlb, vec3(uv + oa, lay), gx, gy); a2 = textureGrad(uAlb, vec3(uv + ob, lay), gx, gy);
+    n1 = textureGrad(uNrm, vec3(uv + oa, lay), gx, gy); n2 = textureGrad(uNrm, vec3(uv + ob, lay), gx, gy);
+  }
+  float m = smoothstep(0.2, 0.8, f - 0.1 * dot(a1.rgb - a2.rgb, vec3(1.0)));
+  A = mix(a1, a2, m); Bn = mix(n1, n2, m);
+}`;
   const FS_WORLD = `
 uniform sampler2DArray uAlb; uniform sampler2DArray uNrm; uniform sampler2D uLM; uniform sampler2D uNoise;
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; in vec2 vL; flat in vec2 vB; in vec4 vC;
 out vec4 oC;
 ` + HDMAT + NMAP + `
+#if defined(ANTITILE) && !defined(CUT)
+` + ANTI + `
+#endif
 void main() {
   vec4 A, Bn;
+#if defined(ANTITILE) && !defined(CUT)
+  materialAT(vU, vB.x, A, Bn);
+#else
   material(vU, vB.x, A, Bn);
+#endif
 #ifdef CUT
   if (A.a < 0.5) discard;
 #endif
@@ -497,8 +529,9 @@ void main() {
     ubo = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, ubo); gl.bufferData(gl.UNIFORM_BUFFER, FR.byteLength, gl.DYNAMIC_DRAW);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
     emptyVAO = gl.createVertexArray();
-    program('world', VS_WORLD, FS_WORLD);
-    program('worldCut', VS_WORLD, FS_WORLD, '#define CUT\n');
+    const at = st.antitile ? '#define ANTITILE\n' : '';
+    program('world', VS_WORLD, FS_WORLD, at);
+    program('worldCut', VS_WORLD, FS_WORLD, at + '#define CUT\n');
     program('obj', VS_OBJ, FS_OBJ);
     program('skin', VS_OBJ, FS_OBJ, '#define SKIN\n');
     program('water', VS_WORLD, FS_WATER);

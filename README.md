@@ -66,18 +66,29 @@ Both maps are mirrored across the middle, so the two teams see the same layout. 
 ## HD test (Saltworks)
 
 A test of how much more realistic the game looks when the heavy work is done ahead of time on a PC instead of on the
-player's device. Switch it on in Settings (**HD test on Saltworks**) or open the game with `?hd=1`; `?hd=0` switches
-it off. The game starts as usual: the pack downloads in the background, and the menu applies it once it arrives.
+player's device. It is on by default on the medium and high graphics tiers and off on low; switch it in Settings
+(**HD test on Saltworks**) or open the game with `?hd=1` / `?hd=0`. The game starts as usual: the pack downloads in the
+background, and the menu applies it once it arrives.
 
 - **Light:** the light on every surface is path-traced on a PC: sky light, sunlight bouncing between surfaces and the
-  hall lamps with their shadows, with three bounces and 2048 samples a texel. Direct sunlight stays live, as before.
-  Without the pack, the game bakes a simpler estimate on the device while the map loads. The pack holds a 2048 x 992
-  light atlas (2.0 MB) and the light probes that moving objects read (0.5 MB).
-- **Materials:** nine generated materials are replaced by scans from Poly Haven: concrete floors, corrugated iron,
-  painted metal, dirt, asphalt, concrete walls, brick, shipping containers and wood. They are 1024 pixels with normal
-  and roughness maps, colour-matched to the material they replace and GPU-compressed: BC on desktops, ETC2/EAC on
-  phones (19.5 MB each). A device downloads one of the two, so the whole pack is about 22 MB.
-- **Known flaw:** on large open concrete floors the dirt stains in the scan repeat every 3 m.
+  hall lamps with their shadows, with three bounces. Direct sunlight stays live, as before. Without the pack, the game
+  bakes a simpler estimate on the device while the map loads. The pack holds a 2048 x 1012 light atlas and the light
+  probes that moving objects read. The current bake (after the garage T-walls) was made at `SPP=384` on a software
+  GPU; re-running `tools/hd/bake.mjs` on a PC with a real GPU gives the full 2048 samples a texel and less noise.
+- **Materials:** fourteen generated materials are replaced by scans from Poly Haven: concrete floors, corrugated iron,
+  painted metal, dirt, asphalt, concrete walls, brick, shipping containers, wood, plaster, rust, gravel, plywood and
+  salt. They are 1024 pixels with normal and roughness maps, colour-matched to the material they replace and
+  GPU-compressed: BC on desktops, ETC2/EAC on phones (30.3 MB each). A device downloads one of the two, so the whole
+  pack is about 34 MB.
+- **Repeats:** on medium and high, every material (generated or scanned) is sampled with anti-tiling: a slow noise
+  picks one of eight offsets of the texture per patch and blends neighbours, so stains no longer repeat on a grid.
+
+## Graphics tiers
+
+**Auto** (the default) gives desktops high and sorts phones by GPU: Adreno 640 and up, Mali G76 and later, Immortalis,
+Xclipse and Apple GPUs get medium (full-size render, 2x MSAA, anti-tiling, the HD pack); other phones keep low, the
+fallback that runs on any WebGL 2 phone. Phones saved with low from earlier versions move to auto once. Both maps also
+get a few hundred wear decals (oil, grime, cracks, tyre marks, salt crust) scattered over open ground at load.
 - **Fallbacks:** if the map's geometry no longer matches the baked light, the game bakes on the device as before. A
   device that can't read the compressed materials keeps the generated ones. If the download fails, nothing changes.
 - **Testing on a PC:** `?hdtex=etc` uses the phone formats wherever the GPU can read them (the software renderer can),
