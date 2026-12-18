@@ -1,0 +1,13 @@
+Sky pictures
+
+Both skies are HDRIs from Poly Haven (https://polyhaven.com), CC0 1.0 public domain
+(https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; it is given anyway.
+Each was downloaded as its 4K Radiance .hdr ("pure sky" version: sky only) and converted by tools/sky/make.mjs:
+turned so its sun (or moon) stands where the map's light comes from, the sun's disc cut out (its light is the map's
+direct sun), scaled to the game's light units, and written as the upper hemisphere in RGBE PNGs (4096 x 1024 and
+2048 x 512). A 128 x 32 copy is built into the game (src/skydata.js) and lights the map on every device.
+
+| Files                 | Poly Haven page                                              | Authors                                   |
+|-----------------------|--------------------------------------------------------------|-------------------------------------------|
+| saltworks-4k/2k.png   | https://polyhaven.com/a/kloofendal_38d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) |
+| ferrous-4k/2k.png     | https://polyhaven.com/a/kloppenheim_07_puresky               | Greg Zaal (original), Jarod Guest (sky edits) |
