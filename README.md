@@ -114,6 +114,18 @@ background, and the menu applies it once it arrives.
 - **Camera:** AgX tone curve with an S-curve like a camera's picture profile, per-map exposure key and white balance,
   auto exposure that closes fast and opens slowly, bloom as a small share of lens-spread light (so the sun glares),
   sensor noise that follows the signal, and only a trace of lens distortion and colour fringing.
+- **Body cam optics** (the default camera), modelled on real body-worn cameras (120 to 170 degree fisheye lenses,
+  wide dynamic range, small sensors, low-bitrate H.264):
+  - a stronger barrel: the scene is rendered about 110 degrees wide and the edges are squeezed back, so straight lines
+    bow toward the frame's edge while the centre stays about as wide as before (enemies are not made smaller);
+  - wide dynamic range (WDR): each region's exposure leans toward its own brightness, so a sunlit doorway seen from a dark
+    room keeps its detail (and anyone standing in it) instead of burning to white, with the soft halos WDR cameras show;
+  - sun flare: with the sun in the frame (checked against the depth buffer), veiling glare and a halo around it, and
+    coloured ghosts along the line from the sun through the centre (medium and high);
+  - noise that rises with the camera's gain in the dark, and compression blocks that grow on fast turns (high);
+  - light shafts indoors are a thin haze of dust (density 0.02 per metre), not a wall of light.
+- **Soldiers:** a fabric sheen at grazing angles (woven cloth scatters light forward), so a uniform shows a soft light rim
+  and reads against darker backgrounds at a distance.
 - **Medium and high:** ambient occlusion from the depth buffer (half size, depth-aware blur). The weapon is drawn in
   its own slice of the depth range so the world's depth stays readable.
 - **Every tier:** specular anti-aliasing (bumpy surfaces widen their highlights instead of sparkling), reflections that

@@ -154,7 +154,7 @@
   // 25 cm below the eyes, so it rides the torso: a heavier dip on each footfall, a sway and roll of the shoulders, and a
   // turn that trails the head a little. Aiming brings the rifle to the eye and the rig up with it, so the sights still
   // line up. Its lens is wider than the field of view setting (the final pass squeezes the edges back in a mild barrel).
-  const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 1.5, yaw: 1.1, lag: 26, lagMax: 0.035, fovAdd: 12, fovMax: 118 };
+  const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 1.5, yaw: 1.1, lag: 26, lagMax: 0.035, fovAdd: 18, fovMax: 122 };
   const bodyCam = () => PREF.cam !== 'helmet';
   const hfovDeg = () => bodyCam() ? Math.min(BODY.fovMax, PREF.fov + BODY.fovAdd) : PREF.fov;
   const vfov = () => 2 * Math.atan(Math.tan(hfovDeg() * DEG / 2) / (16 / 9));

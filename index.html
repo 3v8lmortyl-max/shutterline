@@ -797,7 +797,14 @@ const GFX = (() => {
     // Body cam (round 5): the picture of a small chest-mounted police camera. Every effect is scaled by post.body (0: the
     // helmet cam as before, 1: full body cam, times the "camera look" setting). Arrays are per tier [low, medium, high].
     cam: {
-      barrel: 0.085,                  // mild barrel of a ~100 degree rectilinear lens (centre magnified ~8 %, edges squeezed)
+      barrel: 0.17,                   // the barrel of a small wide lens: rendered at ~116 degrees, centre magnified ~13 %, straight
+                                      // lines bow toward the edges (real body cams see 120 to 170 degrees through a fisheye)
+      wdr: [0.3, 0.38, 0.42],         // wide dynamic range by tier: each region is partly exposed for its own brightness (as body
+                                      // cams do), so a sunlit doorway seen from a dark room keeps its detail and anyone in it
+      wdrHelmet: 0.22,                // the same for the helmet cam
+      flare: 1.4,                     // stray light with the sun in the frame: veiling glare, a halo and ghosts (cheap plastic optics)
+      gainNoise: 0.3,                 // more sensor noise as the exposure is pushed in the dark (per doubling of gain)
+      moveBlock: 0.7,                 // the encoder starves on fast turns: compression blocks grow and reach into the mid tones
       corner: [0.75, 0.8, 0.8],       // the image circle: darkening only in the far corners ...
       cornerR: 0.84,                  // ... starting at this share of the corner distance
       key: 0.95,                      // exposure key over the map's look (body cams meter for the scene, skies blow out)
@@ -819,7 +826,7 @@ const GFX = (() => {
       chroma: 0.0006,                 // lateral colour at the edges
     },
     // light shafts (medium, high): sunlight scattered by dusty air, marched through the sun's shadow map at half size
-    vol: { steps: [0, 7, 10], dist: 70, dOut: 0.0005, dIn: 0.1, g: 0.4, strength: 0.75, lamp: 0.0004 }, // lamp: glow of lamps in the air (x3 in rain)
+    vol: { steps: [0, 7, 10], dist: 70, dOut: 0.0005, dIn: 0.02, g: 0.4, strength: 0.75, lamp: 0.0004 }, // lamp: glow of lamps in the air (x3 in rain)
     // reflections from the screen on water and wet ground (medium, high): ray steps and the furthest reach (m)
     ssr: { steps: [0, 14, 20], dist: 60, thick: 0.4 },
   };
@@ -1042,6 +1049,12 @@ void main() {
   vec3 Rv = reflect(-V, N);
   vec3 env = mix(amb, envSky(Rv, rough), sat(pv * 1.3) * mix(pv, 1.0, smoothstep(0.0, 0.5, Rv.y)));
   col += env * envBRDF(f0, rough, NoV) * sat(pv * 1.2 + 0.1) * ao;
+#ifdef SKIN
+  // fabric sheen: woven cloth and webbing scatter light forward at grazing angles (the soft bright rim a uniform shows against
+  // the light), which is also what lets a figure read against a darker background at a distance
+  float fr = pow(1.0 - NoV, 4.0) * (1.0 - metal);
+  col += mix(alb, vec3(0.6), 0.55) * fr * (amb * 0.9 + uSunC.rgb * sh * max(dot(n, uSun.xyz) + 0.35, 0.0) * 0.5) * ao;
+#endif
   col += pointLights(vP, N, V, dc, f0, rough);
   col += alb * (vB.y * 0.06 + uParam.y);
   oC = finalOut(fogApply(col, vP));
@@ -1092,7 +1105,9 @@ void main() {
   if (uSkyP.z > 0.5) {
     c = skySharp(vec3(d.x, max(d.y, 0.0), d.z));
     if (d.y < 0.0) c = mix(c * 0.9, uGnd.rgb, clamp(-d.y * 3.5, 0.0, 1.0));
-  } else if (uSkyP.x > 0.5) c = skyL(d, 0.0);
+  // written out rather than calling skyL: with skyL here (which branches into skyAnalytic again) the program fails to link
+  // on Windows Direct3D (ANGLE), with an empty log, and the game cannot start in Chrome or Edge there
+  } else if (uSkyP.x > 0.5) { c = skyEnv(d, 0.0); if (d.y < 0.0) c = mix(c * 0.9, uGnd.rgb, clamp(-d.y * 3.5, 0.0, 1.0)); }
   else {
   c = skyAnalytic(d);
   if (uSun.w > 0.0 && d.y > 0.0) {
@@ -1394,8 +1409,12 @@ uniform vec4 uC3; // x sharpening, y compression blocks, z colour share of the n
 uniform vec4 uC4; // x screen reflections on, y weapon depth slice, zw texel
 uniform vec4 uS0; // scope: xy eye-box shadow offset, z how tight the eye box is (0 settled, 1 just raised or moving), w unused
 uniform vec4 uPj; // projection x m[0], y m[5]
+uniform vec4 uC5; // x wide dynamic range strength, y camera turn (0 still .. 1 fast), z gain noise per doubling, w -
+uniform vec4 uFl; // sun flare: xy the sun in the scene texture's uv, z strength (0 off), w -
 in vec2 vUV; out vec4 oC;
 vec3 tap(vec2 uv) { return texture(uTex, uv).rgb; }
+// a lens ghost: a soft disc with a brighter rim (the aperture's image, reflected between two elements)
+float ghost(vec2 p, float r) { float d = length(p); return smoothstep(r, r * 0.72, d) * (0.55 + 0.45 * smoothstep(r * 0.45, r * 0.92, d)); }
 void main() {
   float asp = uP3.x;
   vec2 c = (vUV - 0.5) * vec2(asp, 1.0);
@@ -1432,7 +1451,7 @@ void main() {
   if (uC4.x > 0.0 && c0.a > 0.004) { vec4 sr = texture(uSSR, suv); if (sr.a > 0.001) col = mix(col, sr.rgb / sr.a, sr.a * c0.a); }
   if (uC3.w > 0.0) col += texture(uVol, suv).rgb;
   bool ldr = uP3.z < 0.0;
-  float l;
+  float l, gainK = 1.0;
   if (!ldr) {
     float avgL = exp2(texture(uLum, vec2(0.5)).r);
     // occlusion darkens light that is not direct sun: pixels well above the frame's mean (sunlit) keep most of theirs
@@ -1441,11 +1460,13 @@ void main() {
       col *= mix(1.0, ao, uP5.z * (1.0 - 0.75 * smoothstep(1.2, 4.0, rel)));
     }
     float ex = clamp(uP4.w / max(avgL, 1e-4), uP3.z, uP3.w) * uP1.z;
+    // a small sensor in the dark: the camera pushes its gain, and the noise comes up with it
+    gainK = clamp(1.0 + uC5.z * log2(max(ex / max(uP3.z, 1e-3), 1.0)), 1.0, 2.4);
     // H.264 in the dark: detail inside an 8 px block is crushed toward the block's mean where the picture is dark and flat
     if (uC3.y > 0.0) {
       vec2 bo = (vec2(fc & ~7) + 4.0 - gl_FragCoord.xy) * uC4.zw;
       vec3 dc = (tap(suv + bo + vec2(-2.0, -2.0) * uC4.zw) + tap(suv + bo + vec2(2.0, -2.0) * uC4.zw) + tap(suv + bo + vec2(-2.0, 2.0) * uC4.zw) + tap(suv + bo + vec2(2.0, 2.0) * uC4.zw)) * 0.25;
-      float ld = luma(dc), dark = 1.0 - smoothstep(0.012, 0.07, ld * ex), fl = 1.0 - smoothstep(0.08, 0.4, abs(luma(col) - ld) / (ld + 1e-4));
+      float mo = uC5.y, ld = luma(dc), dark = 1.0 - smoothstep(0.012, 0.07 + 0.12 * mo, ld * ex), fl = 1.0 - smoothstep(0.08 + 0.05 * mo, 0.4 + 0.2 * mo, abs(luma(col) - ld) / (ld + 1e-4));
       float q = exp2(floor(log2(max(ld, 1e-6)) * 5.0 + 0.5) / 5.0) / max(ld, 1e-6);
       col = mix(col, dc * mix(1.0, q, 0.5), uC3.y * dark * fl);
     }
@@ -1455,6 +1476,30 @@ void main() {
     // blown highlights bleed warm into their surroundings; smudges on the cover glass catch bright light in the frame
     float hot = smoothstep(2.0, 12.0, luma(bl) / max(avgL, 1e-4));
     col += bl * (vec3(1.0, 0.42, 0.22) * uC2.z * hot + texture(uDirt, vUV).r * uC2.w * (0.15 + hot));
+    // the sun in the frame: stray light scattered in the lens veils the whole picture (most near the sun), and reflections
+    // between the elements leave ghosts strung on the line from the sun through the centre. Only while the sun itself shows
+    // (the sky is behind it in the depth buffer), and in units of the frame's mean, so it reads the same at any exposure.
+    if (uFl.z > 0.0) {
+      float vis = 0.0;
+      for (int i = 0; i < 5; i++) {
+        vec2 q = uFl.xy + vec2(i == 1 ? 1.0 : i == 2 ? -1.0 : 0.0, i == 3 ? 1.0 : i == 4 ? -1.0 : 0.0) * 0.008;
+        vis += (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 && texture(uDepth, q).r >= 0.99999) ? 0.2 : 0.0;
+      }
+      if (vis > 0.0) {
+        vec2 a = (suv - 0.5) * vec2(asp, 1.0), sp = (uFl.xy - 0.5) * vec2(asp, 1.0);
+        float ds = length(a - sp), E = uFl.z * vis * avgL;
+        vec3 fc = vec3(0.07 + 0.4 * exp(-ds * 5.0) + 1.4 * exp(-ds * 28.0)) * vec3(1.0, 0.94, 0.84);
+        fc += vec3(0.45, 1.0, 0.6) * ghost(a + sp * 0.3, 0.028) * 0.35;
+        fc += vec3(1.0, 0.5, 0.85) * ghost(a + sp * 0.62, 0.055) * 0.16;
+        fc += vec3(0.55, 0.75, 1.0) * ghost(a + sp * 1.0, 0.1) * 0.09;
+        fc += vec3(1.0, 0.78, 0.4) * ghost(a + sp * 1.35, 0.045) * 0.2;
+        fc += vec3(1.0, 0.9, 0.6) * ghost(a - sp * 0.4, 0.02) * 0.25;
+        col += fc * E;
+      }
+    }
+    // wide dynamic range: what a region is exposed with leans toward its own brightness (the wide blur is its local mean),
+    // so bright windows and doorways come down and dark corners come up, with the soft halos real WDR cameras show
+    if (uC5.x > 0.0) col *= clamp(pow(max(luma(bl), 1e-5) / max(avgL, 1e-4), -uC5.x), 0.28, 1.7);
     col *= ex * uP4.rgb;
     col += uP2.y * vec3(1.6, 1.55, 1.5);
     col = agx(col, uP5.x, uP5.y);
@@ -1495,7 +1540,7 @@ void main() {
   vec4 nz = texture(uNoise, gq), nz2 = texture(uNoise, gq * 1.37 + 0.5);
   float g = nz.a - 0.5;
   vec3 gc = vec3(g) + (vec3(nz2.a, fract(nz2.a * 7.13), fract(nz2.a * 3.71)) - 0.5) * uC3.z;
-  col += gc * uP0.w * (sqrt(max(l, 0.0)) * 0.6 + 0.12) * (1.0 - l * 0.6);
+  col += gc * uP0.w * gainK * (sqrt(max(l, 0.0)) * 0.6 + 0.12) * (1.0 - l * 0.6);
   col = clamp(col, 0.0, 1.0);
 #ifdef DBG_AO
   col = texture(uAO, suv).rrr;
@@ -2241,8 +2286,19 @@ void main() {
     gl.uniform4f(pr.u.uC0, blurS, C.blurMax, C.taps[bt], T.depT ? 1 : 0);
     gl.uniform4f(pr.u.uC1, clamp(rsx, -0.03, 0.03), clamp(rsy, -0.03, 0.03), C.corner[bt] * body, C.cornerR);
     gl.uniform4f(pr.u.uC2, C.clip * body, C.lift * body, C.halation * body, C.dirt[bt] * body);
-    gl.uniform4f(pr.u.uC3, C.sharpen[bt] * body, caps.ldr ? 0 : C.block[bt] * body, lerp(0.35, C.chromaN, body), volOn ? 1 : 0);
+    gl.uniform4f(pr.u.uC3, C.sharpen[bt] * body, caps.ldr ? 0 : C.block[bt] * body * (1 + C.moveBlock * clamp(Math.acos(clamp((DR[0] + DR[4] + DR[8] - 1) / 2, -1, 1)) / fdt / 3, 0, 1)), lerp(0.35, C.chromaN, body), volOn ? 1 : 0);
     gl.uniform4f(pr.u.uC4, T.ssr ? 1 : 0, TUNE.vmDepth, 1 / st.w, 1 / st.h);
+    // camera turn speed (from this frame's rotation against the last) for the encoder, and where the sun is in the frame
+    const turn = Math.acos(clamp((DR[0] + DR[4] + DR[8] - 1) / 2, -1, 1)) / fdt;
+    gl.uniform4f(pr.u.uC5, caps.ldr ? 0 : lerp(C.wdrHelmet, C.wdr[bt], body), clamp(turn / 3, 0, 1) * body, C.gainNoise * body, 0);
+    const sx = FR[84], sy = FR[85], sz = FR[86], vz = -(sx * cam.f[0] + sy * cam.f[1] + sz * cam.f[2]);
+    let fl = 0, fu = 0, fv = 0;
+    if (!caps.ldr && T.depT && !post.scope && vz < -0.2 && sy > 0) {
+      const vx = sx * cam.r[0] + sy * cam.r[1] + sz * cam.r[2], vy = sx * cam.u[0] + sy * cam.u[1] + sz * cam.u[2];
+      fu = vx / -vz * PW[0] * 0.5 + 0.5; fv = vy / -vz * PW[1] * 0.5 + 0.5;
+      fl = C.flare * lerp(0.5, 1, body) * clamp((sy - 0.02) / 0.1, 0, 1);
+    }
+    gl.uniform4f(pr.u.uFl, fu, fv, fl, 0);
     if (!lumT) setTex('uLum', one);
     full(pr);
     setTex('uDepth', one);
@@ -11183,6 +11239,9 @@ const AU = (() => {
     nadeBounce: [0.25, x => { burst(x, 0, 1800, 0.8, 0.0002, 0.003, 0.6); modes(x, [[rr(700, 900), 0.05, 0.5], [rr(1500, 1900), 0.03, 0.3]]); }],
     jump: [0.35, x => { rustle(x, 0, 0.25, 0.7); rattle(x, len(0.03), 0.15, 0.18); }],
     land: [0.35, x => { thud(x, 0, 60, 0.05, 1); rustle(x, 0, 0.2, 0.5); rattle(x, len(0.01), 0.12, 0.22); }],
+    // under the recorded boots: the body's weight arriving through the chest (low, no hiss), and the kit (buckles, mags) settling
+    landBody: [0.2, x => thud(x, 0, 55, 0.07, 1)],
+    kitSettle: [0.22, x => rattle(x, 0, 0.14, 0.16)],
     slide: [0.8, x => { const n = len(0.7), b = filt(filt(noise(n), 'bp', 900, 0.8), 'lp', 2500); for (let i = 0; i < n; i++) x[i] += b[i] * Math.min(1, i / SR / 0.03) * Math.exp(-i / SR / 0.35) * 1.1; for (let j = 0; j < 40; j++) grain(x, len(rr(0, 0.5)), rr(1500, 4000), 0.003, 0.06); rustle(x, 0, 0.5, 0.4); }],
     mantle: [0.5, x => { rustle(x, 0, 0.4, 0.8); scrape(x, len(0.05), 900, 0.15, 0.4); rattle(x, len(0.1), 0.3, 0.15); }],
     ads: [0.22, x => { rustle(x, 0, 0.16, 0.5); click(x, len(0.12), 2800, 0.15); }],
@@ -11702,8 +11761,26 @@ const AU = (() => {
       if (!st.recSteps && loud > 0.9 && rnd() < 0.5 && kind !== 'water') play(kind === 'dirt' || kind === 'salt' ? 'scuff_dirt' : kind === 'metal' || kind === 'grate' ? 'scuff_metal' : 'scuff_hard', { vol: 0.07, delay: 0.03 });
     } else play('step_' + kind + (loud > 0.9 && BUF['step_' + kind + '_run'] ? '_run' : ''), { p: e.so.pos, vol: 0.25 + loud * 0.75, ref: 2.5, max: 32, rev: 0.06, jit: 0.08 });
   });
-  onShow('land', e => soPlay(e.so, 'land', clamp(e.v / 8, 0.3, 1), { rev: 0.1 }));
-  onShow('jump', e => soPlay(e.so, 'jump', 0.6));
+  // jumping and landing are boots on the ground, so they use the same recordings as the footsteps on that surface: a jump is
+  // one hard push-off (a run step, a touch lower), a landing is both boots arriving a few hundredths of a second apart, heavier
+  // the harder the fall, with the weight thumping through the chest mount and the kit settling. The synthesized versions
+  // remain only for a browser that cannot decode the recordings.
+  const footKind = (so, mat) => (so.body && so.body.water > 0.12) ? 'water' : (STEPM[W.MATS[mat]] || 'hard');
+  const footRec = kind => 'step_' + kind + (BUF['step_' + kind + '_run'] ? '_run' : '');
+  onShow('land', e => {
+    const k = clamp(e.v / 8, 0.3, 1);
+    if (!st.recSteps) { soPlay(e.so, 'land', k, { rev: 0.1 }); return; }
+    const name = footRec(footKind(e.so, e.mat)), gap = rr(0.03, 0.06);
+    soPlay(e.so, name, 0.45 + k * 0.45, { rate: 0.9 - k * 0.06, jit: 0.04 });
+    soPlay(e.so, name, 0.3 + k * 0.35, { rate: 0.94 - k * 0.06, jit: 0.04, delay: gap });
+    if (me(e.so)) play('landBody', { vol: 0.25 + k * 0.45, delay: gap * 0.5 });
+    soPlay(e.so, 'kitSettle', 0.18 + k * 0.2, { delay: gap + 0.01 });
+  });
+  onShow('jump', e => {
+    if (!st.recSteps) { soPlay(e.so, 'jump', 0.6); return; }
+    soPlay(e.so, footRec(footKind(e.so, e.so.body && e.so.body.gmat)), 0.55, { rate: 0.93, jit: 0.04 });
+    soPlay(e.so, 'kitSettle', 0.12, { delay: 0.05 });
+  });
   onShow('slide', e => soPlay(e.so, 'slide', 0.8));
   onShow('mantle', e => soPlay(e.so, 'mantle', 0.7));
   onShow('impact', e => {
@@ -14703,7 +14780,7 @@ const HUD = (() => {
   // 25 cm below the eyes, so it rides the torso: a heavier dip on each footfall, a sway and roll of the shoulders, and a
   // turn that trails the head a little. Aiming brings the rifle to the eye and the rig up with it, so the sights still
   // line up. Its lens is wider than the field of view setting (the final pass squeezes the edges back in a mild barrel).
-  const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 1.5, yaw: 1.1, lag: 26, lagMax: 0.035, fovAdd: 12, fovMax: 118 };
+  const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 1.5, yaw: 1.1, lag: 26, lagMax: 0.035, fovAdd: 18, fovMax: 122 };
   const bodyCam = () => PREF.cam !== 'helmet';
   const hfovDeg = () => bodyCam() ? Math.min(BODY.fovMax, PREF.fov + BODY.fovAdd) : PREF.fov;
   const vfov = () => 2 * Math.atan(Math.tan(hfovDeg() * DEG / 2) / (16 / 9));

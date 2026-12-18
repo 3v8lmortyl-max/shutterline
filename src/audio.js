@@ -357,6 +357,9 @@ const AU = (() => {
     nadeBounce: [0.25, x => { burst(x, 0, 1800, 0.8, 0.0002, 0.003, 0.6); modes(x, [[rr(700, 900), 0.05, 0.5], [rr(1500, 1900), 0.03, 0.3]]); }],
     jump: [0.35, x => { rustle(x, 0, 0.25, 0.7); rattle(x, len(0.03), 0.15, 0.18); }],
     land: [0.35, x => { thud(x, 0, 60, 0.05, 1); rustle(x, 0, 0.2, 0.5); rattle(x, len(0.01), 0.12, 0.22); }],
+    // under the recorded boots: the body's weight arriving through the chest (low, no hiss), and the kit (buckles, mags) settling
+    landBody: [0.2, x => thud(x, 0, 55, 0.07, 1)],
+    kitSettle: [0.22, x => rattle(x, 0, 0.14, 0.16)],
     slide: [0.8, x => { const n = len(0.7), b = filt(filt(noise(n), 'bp', 900, 0.8), 'lp', 2500); for (let i = 0; i < n; i++) x[i] += b[i] * Math.min(1, i / SR / 0.03) * Math.exp(-i / SR / 0.35) * 1.1; for (let j = 0; j < 40; j++) grain(x, len(rr(0, 0.5)), rr(1500, 4000), 0.003, 0.06); rustle(x, 0, 0.5, 0.4); }],
     mantle: [0.5, x => { rustle(x, 0, 0.4, 0.8); scrape(x, len(0.05), 900, 0.15, 0.4); rattle(x, len(0.1), 0.3, 0.15); }],
     ads: [0.22, x => { rustle(x, 0, 0.16, 0.5); click(x, len(0.12), 2800, 0.15); }],
@@ -876,8 +879,26 @@ const AU = (() => {
       if (!st.recSteps && loud > 0.9 && rnd() < 0.5 && kind !== 'water') play(kind === 'dirt' || kind === 'salt' ? 'scuff_dirt' : kind === 'metal' || kind === 'grate' ? 'scuff_metal' : 'scuff_hard', { vol: 0.07, delay: 0.03 });
     } else play('step_' + kind + (loud > 0.9 && BUF['step_' + kind + '_run'] ? '_run' : ''), { p: e.so.pos, vol: 0.25 + loud * 0.75, ref: 2.5, max: 32, rev: 0.06, jit: 0.08 });
   });
-  onShow('land', e => soPlay(e.so, 'land', clamp(e.v / 8, 0.3, 1), { rev: 0.1 }));
-  onShow('jump', e => soPlay(e.so, 'jump', 0.6));
+  // jumping and landing are boots on the ground, so they use the same recordings as the footsteps on that surface: a jump is
+  // one hard push-off (a run step, a touch lower), a landing is both boots arriving a few hundredths of a second apart, heavier
+  // the harder the fall, with the weight thumping through the chest mount and the kit settling. The synthesized versions
+  // remain only for a browser that cannot decode the recordings.
+  const footKind = (so, mat) => (so.body && so.body.water > 0.12) ? 'water' : (STEPM[W.MATS[mat]] || 'hard');
+  const footRec = kind => 'step_' + kind + (BUF['step_' + kind + '_run'] ? '_run' : '');
+  onShow('land', e => {
+    const k = clamp(e.v / 8, 0.3, 1);
+    if (!st.recSteps) { soPlay(e.so, 'land', k, { rev: 0.1 }); return; }
+    const name = footRec(footKind(e.so, e.mat)), gap = rr(0.03, 0.06);
+    soPlay(e.so, name, 0.45 + k * 0.45, { rate: 0.9 - k * 0.06, jit: 0.04 });
+    soPlay(e.so, name, 0.3 + k * 0.35, { rate: 0.94 - k * 0.06, jit: 0.04, delay: gap });
+    if (me(e.so)) play('landBody', { vol: 0.25 + k * 0.45, delay: gap * 0.5 });
+    soPlay(e.so, 'kitSettle', 0.18 + k * 0.2, { delay: gap + 0.01 });
+  });
+  onShow('jump', e => {
+    if (!st.recSteps) { soPlay(e.so, 'jump', 0.6); return; }
+    soPlay(e.so, footRec(footKind(e.so, e.so.body && e.so.body.gmat)), 0.55, { rate: 0.93, jit: 0.04 });
+    soPlay(e.so, 'kitSettle', 0.12, { delay: 0.05 });
+  });
   onShow('slide', e => soPlay(e.so, 'slide', 0.8));
   onShow('mantle', e => soPlay(e.so, 'mantle', 0.7));
   onShow('impact', e => {
