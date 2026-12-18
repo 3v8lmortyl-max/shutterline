@@ -12,6 +12,9 @@ optional [HD test](#hd-test-saltworks) on Saltworks, which downloads light baked
   separate sensitivities for aiming and not aiming). Scope and peek work by tap, hold or mixed on every device. Damage
   numbers show body and head damage separately and can be switched off. Optics and attachments changed in the pause
   menu are fitted as soon as you resume.
+- **Weapon handling:** press **I** (or double-tap the touch reload button) to look your weapon over. Through a 3x or
+  6x scope your breathing moves the aim; hold **Shift** (or L3, or rest your look thumb on a touch screen) to hold your
+  breath and steady it for a few seconds, after which you are short of breath for a moment.
 - **Steady frame rate:** when frames fall below about 50 a second, the game lowers its resolution in steps and raises
   it again once there is headroom (Settings, **Steady frame rate**). With **Show frame rate** on, the reading includes the
   current resolution when it is lowered.

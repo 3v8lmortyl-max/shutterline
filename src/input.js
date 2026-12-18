@@ -9,8 +9,9 @@ const IN = (() => {
     fwd: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
     sprint: ['ShiftLeft', 'ShiftRight'], crouch: ['KeyC'], crouchHold: ['ControlLeft'], jump: ['Space'], reload: ['KeyR'], nade: ['KeyG'],
     leanL: ['KeyQ'], leanR: ['KeyE'], slot1: ['Digit1'], slot2: ['Digit2'], swap: ['KeyX'], score: ['Tab'], pause: ['Escape', 'KeyP'], map: ['KeyM'],
+    inspect: ['KeyI'], // guns-agent (round 5): look the weapon over
   };
-  const NAMES = { fwd: 'Forward', back: 'Back', left: 'Left', right: 'Right', sprint: 'Sprint', crouch: 'Crouch (toggle)', crouchHold: 'Crouch (hold)', jump: 'Jump / mantle', reload: 'Reload', nade: 'Grenade (hold to cook)', leanL: 'Lean left', leanR: 'Lean right', slot1: 'Primary', slot2: 'Sidearm', swap: 'Swap weapon', score: 'Scoreboard', pause: 'Pause', map: 'Big map' };
+  const NAMES = { fwd: 'Forward', back: 'Back', left: 'Left', right: 'Right', sprint: 'Sprint', crouch: 'Crouch (toggle)', crouchHold: 'Crouch (hold)', jump: 'Jump / mantle', reload: 'Reload', nade: 'Grenade (hold to cook)', leanL: 'Lean left', leanR: 'Lean right', slot1: 'Primary', slot2: 'Sidearm', swap: 'Swap weapon', score: 'Scoreboard', pause: 'Pause', map: 'Big map', inspect: 'Inspect weapon' };
   const keys = Object.create(null), edge = Object.create(null);
   let mdx = 0, mdy = 0, mL = false, mR = false, mLedge = false, wheel = 0;
   let mode = 'kbm', enabled = false, cv = null, root = null, locked = false, lockWanted = false, lockFailed = false;
@@ -28,7 +29,8 @@ const IN = (() => {
     L.set = false;
   }
   const kPrev = { leanL: false, leanR: false, lt: false, dl: false, dr: false };
-  const ui = { pause: false, score: false, map: false, any: false };
+  // inspect / breath: read by AN.vmUpdate (visual inspection; holding the breath while looking through a scope)
+  const ui = { pause: false, score: false, map: false, any: false, inspect: false, breath: false };
   const listeners = {};
   const emit = (n, d) => (listeners[n] || []).forEach(f => f(d));
   const isKey = (act, code) => BIND[act] && BIND[act].includes(code);
@@ -46,6 +48,7 @@ const IN = (() => {
     if (down && isKey('pause', c)) emit('pause');
     if (isKey('score', c)) { ui.score = down; e.preventDefault(); }
     if (down && isKey('map', c)) ui.map = !ui.map;
+    if (down && isKey('inspect', c)) ui.inspect = true;
   }
   function onMouse(e, down) {
     if (!enabled) return;
@@ -73,7 +76,7 @@ const IN = (() => {
       else if (a === 'crouch') { st.crouchT = !st.crouchT; st.autoRun = false; T.crouchEdge = true; }
       else if (a === 'run') { st.autoRun = !st.autoRun; if (st.autoRun) st.crouchT = false; if (stickEl) stickEl.classList.toggle('run', st.autoRun); }
       else if (a === 'jump') T.jump = true;
-      else if (a === 'reload') T.reload = true;
+      else if (a === 'reload') { T.reload = true; const now = performance.now(); if (now - (T.rlTap || 0) < 380) ui.inspect = true; T.rlTap = now; } // a double tap inspects
       else if (a === 'nade') T.nade = true;
       else if (a === 'leanL') press(LA.lL, S.leanMode);
       else if (a === 'leanR') press(LA.lR, S.leanMode);
@@ -182,7 +185,7 @@ const IN = (() => {
   // v: { zoom (view zoom), ads (0..1), alive, crouch (soldier crouch 0..1) }
   function cmd(dt, v = {}) {
     const c = { mx: 0, mz: 0, dyaw: 0, dpitch: 0, fire: false, firePressed: false, ads: false, sprint: false, crouch: false, jump: false, reload: false, nade: false, lean: 0, sw: -1, respawn: false };
-    let cEdge = T.crouchEdge;
+    let cEdge = T.crouchEdge; let padL3 = false;
     const g = pad();
     if (g) {
       const b = i => g.buttons[i] && (g.buttons[i].pressed || g.buttons[i].value > 0.4);
@@ -202,6 +205,7 @@ const IN = (() => {
         if (lt !== kPrev.lt) { if (lt) press(LA.ads, S.adsMode); else release(LA.ads, S.adsMode); kPrev.lt = lt; }
         if (dl !== kPrev.dl) { if (dl) press(LA.lL, S.leanMode); else release(LA.lL, S.leanMode); kPrev.dl = dl; }
         if (dr !== kPrev.dr) { if (dr) press(LA.lR, S.leanMode); else release(LA.lR, S.leanMode); kPrev.dr = dr; }
+        padL3 = b(PAD.l3);
         if (b(PAD.l3) && !was(PAD.l3)) st.padSprint = !st.padSprint;
         if (c.mz < 0.3) st.padSprint = false;
         c.sprint = st.padSprint;
@@ -262,6 +266,10 @@ const IN = (() => {
     c.crouch = st.crouchT || held('crouchHold');
     if (!v.alive) { st.crouchT = false; offLatches(); st.autoRun = false; }
     ui.score = ui.score || T.scoreHeld;
+    // hold the breath through a scope: the sprint key or L3, or on a touch screen a resting look thumb
+    let lookF = false; for (const p of T.ptr.values()) if (p.kind === 'look' || p.act === 'fire') lookF = true;
+    st.still = lookF && Math.hypot(T.look[0], T.look[1]) < 1.5 ? (st.still || 0) + dt : 0;
+    ui.breath = held('sprint') || padL3 || st.still > 0.25;
     flush();
     return c;
   }

@@ -5,76 +5,77 @@ const WP = (() => {
   //  muzzle, sight: iron sight eye point, rail: optic mount
   // d0/d1 damage near/far, r0/r1 falloff ranges (m), rpm, mag, res (spare rounds), rl/rle reload (tactical / empty),
   // eq equip time, ads time, mv move speed factor, hip/ads/mov spread (rad), rv/rh recoil (rad per shot), pen penetration power
+  // ejectV: how the spent case leaves (m/s to the right, up, back); ejectT: case out this long after a pump or bolt shot (s)
   // pump: time to work the action after each shot (cycle 'bolt' for a bolt handle instead of a pump), burst/burstGap: rounds per
   // trigger pull and the pause after them, revolver: no casings until the reload, cylinder turns with each shot
   const DEFS = {
     kestrel: {
       name: 'Kestrel A7', cls: 'Assault rifle', kind: 'rifle', auto: true, d0: 31, d1: 23, r0: 28, r1: 62, rpm: 760, mag: 30, res: 120,
       rl: 2.05, rle: 2.55, eq: 0.42, ads: 0.22, mv: 0.95, hip: 0.048, adsS: 0.0016, mov: 0.026, rv: 0.0105, rh: 0.0045, rb: 0.3, kick: 1.0, pen: 1.0,
-      snd: 'ar', calib: '5.56', zoomIron: 1.18, sway: 1.0,
+      snd: 'ar', calib: '5.56', zoomIron: 1.18, sway: 1.0, ejectV: [2.9, 1.3, 0.3],
       pts: { grip: [0, -0.045, 0.012], fore: [0, -0.012, -0.29], mag: [0, -0.06, -0.075], stock: 0.27, muzzle: [0, 0.034, -0.58], sight: [0, 0.098, 0.02], rail: [0, 0.079, -0.06] },
       geo: { rec: [0.06, 0.072, 0.075, -0.19], hg: [-0.19, -0.42, 0.05], bar: -0.56, magT: 'curve', magL: 0.2, stockT: 'adj', col: 'black' },
     },
     bastion: {
       name: 'Bastion R62', cls: 'Battle rifle', kind: 'rifle', auto: true, d0: 42, d1: 33, r0: 34, r1: 75, rpm: 590, mag: 20, res: 80,
       rl: 2.3, rle: 2.85, eq: 0.48, ads: 0.27, mv: 0.91, hip: 0.056, adsS: 0.0018, mov: 0.03, rv: 0.0165, rh: 0.0062, rb: 0.45, kick: 1.35, pen: 1.25,
-      snd: 'br', calib: '7.62', zoomIron: 1.18, sway: 1.15,
+      snd: 'br', calib: '7.62', zoomIron: 1.18, sway: 1.15, ejectV: [3.6, 1.6, 0.2],
       pts: { grip: [0, -0.045, 0.012], fore: [0, -0.012, -0.33], mag: [0, -0.06, -0.085], stock: 0.29, muzzle: [0, 0.036, -0.68], sight: [0, 0.104, 0.03], rail: [0, 0.083, -0.08] },
       geo: { rec: [0.064, 0.078, 0.085, -0.22], hg: [-0.22, -0.48, 0.056], bar: -0.66, magT: 'box', magL: 0.17, stockT: 'fixed', col: 'tan' },
     },
     wasp: {
       name: 'Wasp S9', cls: 'Submachine gun', kind: 'rifle', auto: true, d0: 25, d1: 15, r0: 11, r1: 30, rpm: 900, mag: 32, res: 128,
       rl: 1.75, rle: 2.15, eq: 0.33, ads: 0.16, mv: 1.03, hip: 0.032, adsS: 0.0026, mov: 0.014, rv: 0.0072, rh: 0.0052, rb: -0.2, kick: 0.7, pen: 0.6,
-      snd: 'smg', calib: '9mm', zoomIron: 1.12, sway: 0.75,
+      snd: 'smg', calib: '9mm', zoomIron: 1.12, sway: 0.75, ejectV: [2.4, 2.0, 0.7],
       pts: { grip: [0, -0.04, 0.01], fore: [0, -0.06, -0.165], mag: [0, -0.05, -0.065], stock: 0.22, muzzle: [0, 0.03, -0.37], sight: [0, 0.09, 0.02], rail: [0, 0.071, -0.04] },
       geo: { rec: [0.054, 0.065, 0.065, -0.17], hg: [-0.17, -0.27, 0.045], bar: -0.35, magT: 'stick', magL: 0.22, stockT: 'fold', col: 'black', vgrip: true },
     },
     breacher: {
       name: 'Breacher 12', cls: 'Pump shotgun', kind: 'rifle', auto: false, pump: 0.82, pellets: 8, d0: 17, d1: 5, r0: 7, r1: 22, rpm: 70, mag: 6, res: 24,
       shell: 0.47, rlStart: 0.32, eq: 0.5, ads: 0.2, mv: 0.97, hip: 0.07, adsS: 0.052, pelletSpread: 0.052, mov: 0.02, rv: 0.05, rh: 0.012, rb: 0, kick: 2.2, pen: 0.25,
-      snd: 'sg', calib: '12ga', zoomIron: 1.1, sway: 1.0,
+      snd: 'sg', calib: '12ga', zoomIron: 1.1, sway: 1.0, ejectV: [2.2, 1.0, 0.4], ejectT: 0.42,
       pts: { grip: [0, -0.045, 0.012], fore: [0, -0.02, -0.33], mag: [0, -0.03, -0.07], stock: 0.31, muzzle: [0, 0.03, -0.72], sight: [0, 0.075, 0.0], rail: [0, 0.07, -0.05] },
       geo: { rec: [0.058, 0.07, 0.07, -0.2], hg: [-0.24, -0.42, 0.05], bar: -0.7, magT: 'tube', magL: 0, stockT: 'fixed', col: 'olive' },
     },
     lance: {
       name: 'Lance M8', cls: 'Marksman rifle', kind: 'rifle', auto: false, d0: 64, d1: 56, r0: 45, r1: 95, rpm: 300, mag: 10, res: 40,
       rl: 2.35, rle: 2.9, eq: 0.5, ads: 0.3, mv: 0.9, hip: 0.07, adsS: 0.0006, mov: 0.04, rv: 0.032, rh: 0.007, rb: 0.2, kick: 1.7, pen: 1.35,
-      snd: 'dmr', calib: '7.62', zoomIron: 1.2, sway: 1.3, defOptic: 'x3',
+      snd: 'dmr', calib: '7.62', zoomIron: 1.2, sway: 1.3, defOptic: 'x3', ejectV: [3.4, 1.5, 0.2],
       pts: { grip: [0, -0.045, 0.012], fore: [0, -0.012, -0.36], mag: [0, -0.06, -0.085], stock: 0.29, muzzle: [0, 0.036, -0.76], sight: [0, 0.104, 0.03], rail: [0, 0.084, -0.08] },
       geo: { rec: [0.062, 0.076, 0.085, -0.22], hg: [-0.22, -0.52, 0.054], bar: -0.74, magT: 'box', magL: 0.11, stockT: 'riser', col: 'tan' },
     },
     anvil: {
       name: 'Anvil L100', cls: 'Light machine gun', kind: 'rifle', auto: true, d0: 33, d1: 26, r0: 32, r1: 70, rpm: 700, mag: 75, res: 150,
       rl: 4.9, rle: 5.4, eq: 0.6, ads: 0.36, mv: 0.84, hip: 0.064, adsS: 0.0022, mov: 0.04, rv: 0.0112, rh: 0.0068, rb: 0.15, kick: 1.15, pen: 1.4,
-      snd: 'lmg', calib: '5.56', zoomIron: 1.15, sway: 1.4,
+      snd: 'lmg', calib: '5.56', zoomIron: 1.15, sway: 1.4, ejectV: [1.2, -0.6, 0.2],
       pts: { grip: [0, -0.045, 0.012], fore: [0, -0.01, -0.34], mag: [0, -0.07, -0.1], stock: 0.3, muzzle: [0, 0.04, -0.72], sight: [0, 0.112, 0.04], rail: [0, 0.09, -0.1] },
       geo: { rec: [0.07, 0.085, 0.09, -0.27], hg: [-0.27, -0.5, 0.06], bar: -0.7, magT: 'boxlmg', magL: 0.16, stockT: 'fixed', col: 'black', bipod: true },
     },
     talon: {
       name: 'Talon B3', cls: 'Burst rifle', kind: 'rifle', auto: false, burst: 3, burstGap: 0.2, d0: 34, d1: 25, r0: 32, r1: 70, rpm: 950, mag: 30, res: 120,
       rl: 2.15, rle: 2.7, eq: 0.44, ads: 0.23, mv: 0.95, hip: 0.05, adsS: 0.0012, mov: 0.026, rv: 0.0082, rh: 0.0032, rb: 0.45, kick: 1.0, pen: 1.05,
-      snd: 'burst', calib: '6.5', zoomIron: 1.18, sway: 0.95,
+      snd: 'burst', calib: '6.5', zoomIron: 1.18, sway: 0.95, ejectV: [3.0, 1.4, 0.4],
       pts: { grip: [0, -0.045, 0.012], fore: [0, -0.012, -0.3], mag: [0, -0.06, -0.08], stock: 0.28, muzzle: [0, 0.034, -0.61], sight: [0, 0.1, 0.02], rail: [0, 0.08, -0.06] },
       geo: { rec: [0.062, 0.074, 0.078, -0.2], hg: [-0.2, -0.45, 0.054], bar: -0.59, magT: 'curve', magL: 0.19, stockT: 'adj', col: 'olive' },
     },
     hornet: {
       name: 'Hornet K5', cls: 'Personal defence weapon', kind: 'rifle', auto: true, d0: 22, d1: 15, r0: 12, r1: 28, rpm: 1150, mag: 40, res: 160,
       rl: 1.9, rle: 2.3, eq: 0.3, ads: 0.15, mv: 1.04, hip: 0.028, adsS: 0.0028, mov: 0.012, rv: 0.0056, rh: 0.0058, rb: -0.1, kick: 0.6, pen: 0.55,
-      snd: 'pdw', calib: '5.7', zoomIron: 1.1, sway: 0.7,
+      snd: 'pdw', calib: '5.7', zoomIron: 1.1, sway: 0.7, ejectV: [2.0, 2.2, 0.8],
       pts: { grip: [0, -0.04, 0.01], fore: [0, -0.058, -0.15], mag: [0, -0.05, -0.06], stock: 0.21, muzzle: [0, 0.03, -0.33], sight: [0, 0.088, 0.02], rail: [0, 0.07, -0.04] },
       geo: { rec: [0.052, 0.062, 0.062, -0.155], hg: [-0.155, -0.245, 0.044], bar: -0.31, magT: 'stick', magL: 0.25, stockT: 'fold', col: 'tan', vgrip: true },
     },
     heron: {
       name: 'Heron B4', cls: 'Bolt-action rifle', kind: 'rifle', auto: false, pump: 1.1, cycle: 'bolt', d0: 112, d1: 100, r0: 60, r1: 120, rpm: 60, mag: 5, res: 25,
       rl: 2.7, rle: 3.3, eq: 0.6, ads: 0.36, mv: 0.88, hip: 0.1, adsS: 0.0002, mov: 0.05, rv: 0.06, rh: 0.01, rb: 0.1, kick: 2.4, pen: 1.7,
-      snd: 'sniper', calib: '.338', zoomIron: 1.25, sway: 1.5, defOptic: 'x6',
+      snd: 'sniper', calib: '.338', zoomIron: 1.25, sway: 1.5, defOptic: 'x6', ejectV: [1.4, 0.9, 0.5], ejectT: 0.56,
       pts: { grip: [0, -0.045, 0.012], fore: [0, -0.012, -0.4], mag: [0, -0.06, -0.09], stock: 0.31, muzzle: [0, 0.036, -0.92], sight: [0, 0.106, 0.03], rail: [0, 0.086, -0.09], bolt: [0.079, 0.053, 0.027] },
       geo: { rec: [0.064, 0.078, 0.09, -0.24], hg: [-0.24, -0.58, 0.056], bar: -0.88, magT: 'box', magL: 0.09, stockT: 'riser', col: 'tan', bipod: true },
     },
     picket: {
       name: 'Picket P9', cls: 'Pistol', kind: 'pistol', auto: false, d0: 28, d1: 17, r0: 10, r1: 32, rpm: 420, mag: 15, res: 60,
       rl: 1.45, rle: 1.75, eq: 0.3, ads: 0.13, mv: 1.05, hip: 0.034, adsS: 0.0028, mov: 0.014, rv: 0.018, rh: 0.007, rb: 0, kick: 1.0, pen: 0.4,
-      snd: 'pistol', calib: '9mm', zoomIron: 1.1, sway: 0.8,
+      snd: 'pistol', calib: '9mm', zoomIron: 1.1, sway: 0.8, ejectV: [1.9, 2.8, 0.5],
       pts: { grip: [0, -0.045, 0.01], fore: [0, -0.05, 0.0], mag: [0, -0.07, 0.015], stock: 0, muzzle: [0, 0.034, -0.17], sight: [0, 0.072, 0.03], rail: null },
       geo: { rec: [0.032, 0.03, 0.06, -0.17], col: 'black' },
     },
