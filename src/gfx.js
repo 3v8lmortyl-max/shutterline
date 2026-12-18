@@ -46,6 +46,7 @@ const GFX = (() => {
       taps: [4, 7, 9],                // blur samples
       readout: 0.018,                 // rolling shutter: time to read the sensor top to bottom (s)
       chroma: 0.0024,                 // lateral colour: red and blue fringes that grow toward the edges of the image circle
+      edge: 0.05,                     // a cheap fisheye's soft edges: the picture smears toward the centre near the image circle
     },
     // light shafts (medium, high): sunlight scattered by dusty air, marched through the sun's shadow map at half size
     vol: { steps: [0, 7, 10], dist: 70, dOut: 0.0005, dIn: 0.02, g: 0.4, strength: 0.75, lamp: 0.0004 }, // lamp: glow of lamps in the air (x3 in rain)
@@ -631,7 +632,7 @@ uniform vec4 uC3; // x sharpening, y compression blocks, z colour share of the n
 uniform vec4 uC4; // x screen reflections on, y weapon depth slice, zw texel
 uniform vec4 uS0; // scope: xy eye-box shadow offset, z how tight the eye box is (0 settled, 1 just raised or moving), w unused
 uniform vec4 uPj; // projection x m[0], y m[5]
-uniform vec4 uC5; // x wide dynamic range strength, y camera turn (0 still .. 1 fast), z gain noise per doubling, w -
+uniform vec4 uC5; // x wide dynamic range strength, y camera turn (0 still .. 1 fast), z gain noise per doubling, w lens edge softness
 in vec2 vUV; out vec4 oC;
 vec3 tap(vec2 uv) { return texture(uTex, uv).rgb; }
 void main() {
@@ -646,6 +647,14 @@ void main() {
   vec2 ca = ci / vec2(asp, 1.0) * uP0.y * (0.35 + r2);
   vec4 c0 = texture(uTex, suv);
   vec3 col = vec3(texture(uTex, suv + ca).r, c0.g, texture(uTex, suv - ca).b);
+  // a cheap fisheye's soft edges: toward the image circle the picture smears along the radius
+  if (uC5.w > 0.0) {
+    float er = smoothstep(0.3, 1.0, length(c) / (0.5 * sqrt(asp * asp + 1.0)));
+    if (er > 0.0) {
+      vec2 dv = -ci / vec2(asp, 1.0) * uC5.w * er * er;
+      col = (col + tap(suv + dv * 0.33) + tap(suv + dv * 0.66) + tap(suv + dv)) * 0.25;
+    }
+  }
   ivec2 fc = ivec2(gl_FragCoord.xy);
   float wn = texelFetch(uNoise, fc & 255, 0).a;
   // motion blur: where the scene point under this pixel was a frame ago (the camera's turn, reprojected through the lens)
@@ -1434,9 +1443,11 @@ void main() {
     gl.uniform4f(pr.u.uP4, wb[0] * lerp(1, C.wb[0], body), wb[1] * lerp(1, C.wb[1], body), wb[2] * lerp(1, C.wb[2], body), (lk.key || LOOK0.key) * lerp(1, C.key, body));
     gl.uniform4f(pr.u.uP5, (lk.con !== undefined ? lk.con : LOOK0.con) + C.con * body, (lk.sat || LOOK0.sat) + C.sat * body, aoK * (lk.ao === undefined ? 1 : lk.ao), 1 / B.length);
     // the lens: the body cam's own barrel; the helmet cam's comes with the frame (post.lens); none through a scope
-    const lens = post.scope ? 0 : lerp(post.lens, C.barrel, body);
+    // post.lensB: the body-cam lens alone over the helmet cam (bend, image circle, fringes, soft edges; none of its colour or encoder)
+    const lensL = Math.max(body, clamp(post.lensB || 0, 0, 1));
+    const lens = post.scope ? 0 : lerp(post.lens, C.barrel, lensL);
     st.lensK = lens;
-    gl.uniform4f(pr.u.uP0, lens, lerp(post.chroma, post.scope ? post.chroma : C.chroma, body), post.vignette, post.grain * lerp(1, C.noise[bt], body));
+    gl.uniform4f(pr.u.uP0, lens, lerp(post.chroma, post.scope ? post.chroma : C.chroma, lensL), post.vignette, post.grain * lerp(1, C.noise[bt], body));
     gl.uniform4f(pr.u.uP1, 0, 0, caps.ldr ? 1 : post.expComp, post.time || 0);
     gl.uniform4f(pr.u.uP2, post.hurt || 0, post.flash || 0, post.desat || 0, post.scope || 0);
     if (pr.u.uS0) gl.uniform4f(pr.u.uS0, post.scopeX || 0, post.scopeY || 0, post.scopeT || 0, 0);
@@ -1458,13 +1469,15 @@ void main() {
     gl.uniformMatrix3fv(pr.u.uDR, false, DR);
     gl.uniform4f(pr.u.uPj, PW[0], PW[1], 0, 0);
     gl.uniform4f(pr.u.uC0, blurS, C.blurMax, C.taps[bt], T.depT ? 1 : 0);
-    gl.uniform4f(pr.u.uC1, clamp(rsx, -0.03, 0.03), clamp(rsy, -0.03, 0.03), body, C.circle[0]);
-    gl.uniform4f(pr.u.uC2, C.clip * body, C.lift * body, C.halation * body, C.circle[1]);
+    // the lens alone keeps a soft, dark (not black) image circle, as in body-cam game footage
+    const lensOnly = !post.scope && body < lensL, cDark = post.scope ? body : lensOnly ? 0.85 * lensL : lensL;
+    gl.uniform4f(pr.u.uC1, clamp(rsx, -0.03, 0.03), clamp(rsy, -0.03, 0.03), cDark, lensOnly ? C.circle[0] - 0.1 : C.circle[0]);
+    gl.uniform4f(pr.u.uC2, C.clip * body, C.lift * body, C.halation * body, lensOnly ? C.circle[1] + 0.1 : C.circle[1]);
     gl.uniform4f(pr.u.uC3, C.sharpen[bt] * body, caps.ldr ? 0 : C.block[bt] * body * (1 + C.moveBlock * clamp(Math.acos(clamp((DR[0] + DR[4] + DR[8] - 1) / 2, -1, 1)) / fdt / 3, 0, 1)), lerp(0.35, C.chromaN, body), volOn ? 1 : 0);
     gl.uniform4f(pr.u.uC4, T.ssr ? 1 : 0, TUNE.vmDepth, 1 / st.w, 1 / st.h);
     // camera turn speed (from this frame's rotation against the last) for the encoder
     const turn = Math.acos(clamp((DR[0] + DR[4] + DR[8] - 1) / 2, -1, 1)) / fdt;
-    gl.uniform4f(pr.u.uC5, caps.ldr ? 0 : lerp(C.wdrHelmet, C.wdr[bt], body), clamp(turn / 3, 0, 1) * body, C.gainNoise * body, 0);
+    gl.uniform4f(pr.u.uC5, caps.ldr ? 0 : lerp(C.wdrHelmet, C.wdr[bt], body), clamp(turn / 3, 0, 1) * body, C.gainNoise * body, post.scope ? 0 : C.edge * lensL);
     if (!lumT) setTex('uLum', one);
     full(pr);
     setTex('uDepth', one);

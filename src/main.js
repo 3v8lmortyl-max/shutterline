@@ -175,10 +175,12 @@
   const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 2.1, yaw: 1.1, lag: 26, lagMax: 0.012, fovAdd: 6, fovMax: 132,
     turnRoll: 0.024, turnRollMax: 0.1 };
   const bodyCam = () => PREF.cam !== 'helmet';
+  // the body-cam lens alone (fisheye bend, image circle, colour fringes, soft edges) over the helmet cam's clean picture
+  const lensOn = () => PREF.lens !== false;
   // the body cam renders wide enough that, after the fisheye magnifies the centre, the middle of the picture shows about the
   // field of view setting (plus fovAdd); 1.04 is the corner of a 16:9 frame squared, where the lens is pinned
   const hfovDeg = () => {
-    if (!bodyCam()) return PREF.fov;
+    if (!bodyCam() && !lensOn()) return PREF.fov;
     const k = GFX.TUNE.cam.barrel * PREF.fx, h = (PREF.fov + BODY.fovAdd) * DEG / 2;
     return Math.min(BODY.fovMax, 2 * Math.atan(Math.tan(h) * (1 + k * 1.04)) / DEG);
   };
@@ -464,6 +466,7 @@
       ${rng('sScale', 'Render scale', 0.5, 1, 0.05, PREF.scale, x => Math.round(x * 100) + '%')}
       ${rng('sFov', 'Field of view', 70, 110, 1, PREF.fov, x => x + '°')}
       <div class="field">Camera <span id="sCam">${opts([['body', 'Body cam'], ['helmet', 'Helmet cam']], PREF.cam)}</span></div>
+      <div class="field">Body cam lens <span id="sLens">${opts([['1', 'On'], ['0', 'Off']], PREF.lens !== false ? '1' : '0')}</span></div>
       ${rng('sFx', 'Camera look (lens, blur, noise, compression)', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
       ${rng('sBob', 'Head bob', 0, 1, 0.05, PREF.bob, x => Math.round(x * 100) + '%')}
       ${tog('sDyn', 'Steady frame rate (lowers the resolution when the phone or PC falls behind)', PREF.dynRes !== false)}${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}<div class="field">Frame rate limit (lower keeps phones cooler)<span id="sCap">${opts([[30, '30'], [60, '60'], [0, 'No limit']], PREF.fpsCap | 0)}</span></div>
@@ -499,6 +502,7 @@
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
     bindOpts(P, '#sHD .opts', v => { PREF.hd = v === '1'; save(); HD.want(PREF.hd, MAP.current); hdT = 0; hdNote(); relight(); });
     bindOpts(P, '#sCam .opts', v => { PREF.cam = v; save(); tagLine(); });
+    bindOpts(P, '#sLens .opts', v => { PREF.lens = v === '1'; save(); });
     bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = (v === 'auto' ? autoQ() : v) === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
   }
   function helpPanel() {
@@ -784,7 +788,7 @@
       S.x = clamp(S.x, -0.2, 0.2); S.y = clamp(S.y, -0.2, 0.2);
     } else SCOPE.on = false;
     const post = {
-      body: bodyK, blur: fxK, prevB: camBasis(CAM.yaw - turnX, CAM.pitch - turnY, CAM.roll),
+      body: bodyK, lensB: bodyCam() ? 0 : lensOn() ? fxK : 0, blur: fxK, prevB: camBasis(CAM.yaw - turnX, CAM.pitch - turnY, CAM.roll),
       lens: CAM.scoped ? 0 : lerp(0.025, 0.01, ads) * fxK, chroma: (CAM.scoped ? 0.0004 : 0.0009) * fxK, vignette: 0.2 + FX.V.supp * 0.25 + (kc ? 0.12 : playing && !P.alive ? 0.3 : 0),
       // night maps let auto exposure open further and show more sensor noise
       grain: ((0.022 + FX.V.supp * 0.03) * fxK + 0.008 + (kc ? 0.025 : 0)) * (ctx.def.grain || 1), expComp: 1.0, expMax: expMax(), time: t, bloom: 0.04, dt,
