@@ -263,6 +263,22 @@ const AU = (() => {
     }
     return true;
   }
+  // recorded foley (Freesound, CC0): AK and rifle reloads and bolts, the dry click, brass on concrete, bullets into bodies.
+  // Each replaces the synthesized sound of the same name; the AK's own takes are used by the AK only (name_ak).
+  async function recordedFoley() {
+    if (typeof SFXD === 'undefined' || !SFXD.foley) return false;
+    const D = await decodeStrip(SFXD.foley.mp3, SFXD.foley.lead); if (!D) return false;
+    const MAP = { ak_magout: 'magOut_ak', ak_magin: 'magIn_ak', ak_bolt: 'bolt_ak', rifle_magout: 'magOut', rifle_magin: 'magIn', rifle_bolt: 'bolt', dry: 'dry', brass_hard: 'brass_hard', flesh: 'imp_flesh', hit: 'hit' };
+    for (const k in MAP) {
+      const c = SFXD.foley.clips[k]; if (!c) continue;
+      BUF[MAP[k]] = c.map(cl => { const s = D.cut(cl), x = new Float32Array(s.length + len(0.01)); x.set(s); fade(x, 0.012); peak([x], 0.85); return mk([x]); });
+    }
+    // bullets into bodies, heard in the world: the same takes for every weight of round
+    for (const w of ['l', 'm', 'h']) if (BUF.imp_flesh) BUF['imp_flesh_' + w] = BUF.imp_flesh;
+    if (BUF.brass_hard) for (const k of ['metal', 'grate', 'wood']) BUF['brass_' + k] = BUF.brass_hard;
+    if (BUF.hit) BUF.hitHead = BUF.hit; // the head shot: the same wet hit, played a little higher and louder
+    return true;
+  }
   async function recorded() {
     if (typeof SFXD === 'undefined') return false;
     const D = await decodeStrip(SFXD.mp3, SFXD.lead); if (!D) return false;
@@ -346,8 +362,8 @@ const AU = (() => {
     heart: [0.45, x => { thud(x, 0, 52, 0.05, 1, 20); thud(x, len(0.21), 48, 0.06, 0.75, 20); }],
     // hit confirmations: a dry thwack for the body, a helmet's short metallic tink for the head (inharmonic, so not a beep)
     hit: [0.12, x => { burst(x, 0, 3200, 1.1, 0.0001, 0.0016, 0.9); thud(x, 0, 170, 0.012, 0.55, 90); burst(x, len(0.0008), 900, 0.9, 0.0003, 0.006, 0.35); }],
-    hitHead: [0.3, x => { burst(x, 0, 5200, 0.9, 0.0001, 0.0012, 0.7); modes(x, [[rr(3050, 3250), 0.035, 0.5], [rr(4380, 4520), 0.022, 0.32], [rr(6750, 7000), 0.014, 0.2], [rr(9100, 9400), 0.008, 0.1]], 0, 0.02); thud(x, 0, 200, 0.01, 0.35, 80); }],
-    kill: [0.3, x => { modes(x, [[1900, 0.03, 0.7], [3800, 0.015, 0.25]]); modes(x, [[2500, 0.05, 0.8], [5000, 0.02, 0.3]], len(0.07)); thud(x, 0, 90, 0.05, 0.5); }],
+    hitHead: [0.2, x => { burst(x, 0, 5200, 0.9, 0.0001, 0.0012, 0.7); burst(x, 0, 2400, 0.9, 0.0002, 0.003, 0.4); thud(x, 0, 200, 0.012, 0.45, 80); }],
+    kill: [0.25, x => { thud(x, 0, 90, 0.05, 0.8); burst(x, 0, 1200, 0.8, 0.0003, 0.012, 0.4); }],
     radio: [0.32, x => { click(x, 0, 2500, 0.5); burst(x, len(0.01), 1800, 0.9, 0.003, 0.2, 0.45, 0.22); click(x, len(0.24), 2200, 0.5); }],
     ui: [0.06, x => { modes(x, [[1800, 0.008, 0.7], [3600, 0.005, 0.2]]); }],
     // zone control cues: a rising pair when your team takes a zone, a falling pair when one is taken from you
@@ -371,7 +387,7 @@ const AU = (() => {
     scuff_dirt: [0.3, x => { for (let j = 0; j < 45; j++) grain(x, len(rr(0, 0.2)), rr(1200, 5000), 0.003, rr(0.02, 0.07)); burst(x, 0, 1500, 0.6, 0.004, 0.05, 0.25); }],
     scuff_metal: [0.3, x => { scrape(x, 0, 1600, 0.1, 0.3); modes(x, [[rr(450, 520), 0.08, 0.08], [rr(1000, 1150), 0.05, 0.05]], len(0.02)); }],
   };
-  function brass() { return mono(0.3, x => { const k = rr(0.85, 1.2); modes(x, [[3200 * k, 0.12, 0.3], [5600 * k, 0.08, 0.2], [8400 * k, 0.05, 0.15], [1500 * k, 0.03, 0.1]]); burst(x, 0, 6000, 0.7, 0.0001, 0.001, 0.25); }, 0.5); }
+  function brass() { return mono(0.15, x => { const k = rr(0.85, 1.2); modes(x, [[3200 * k, 0.006, 0.2], [5600 * k, 0.004, 0.1]]); burst(x, 0, 6000, 0.7, 0.0001, 0.001, 0.3); }, 0.5); }
   function horn() {
     return mono(1.6, x => {
       for (const f of [110, 138.6, 164.8]) {
@@ -501,12 +517,12 @@ const AU = (() => {
         const at = len(o);
         if (kind === 'hard' || kind === 'metal' || kind === 'grate') {
           // the case rings, the floor answers: concrete is dry and bright, steel plate rings under it, a grate rattles
-          modes(x, [[3200 * k, 0.1, 0.3 * a], [5600 * k, 0.07, 0.2 * a], [8400 * k, 0.045, 0.14 * a], [1500 * k, 0.03, 0.08 * a]], at, 0.04);
+          modes(x, [[3200 * k, 0.006, 0.18 * a], [5600 * k, 0.004, 0.1 * a]], at, 0.04);
           burst(x, at, kind === 'metal' ? 3500 : 6000, 0.7, 0.0001, 0.001, 0.25 * a);
-          if (kind === 'metal') modes(x, [[rr(520, 640), 0.06, 0.08 * a], [rr(1300, 1500), 0.04, 0.06 * a]], at);
+
           if (kind === 'grate') for (let j = 0; j < 4; j++) grain(x, at + len(rr(0, 0.03)), rr(2500, 4500), 0.004, 0.05 * a);
         } else if (kind === 'wood') {
-          modes(x, [[rr(900, 1100), 0.02, 0.25 * a], [3000 * k, 0.03, 0.12 * a], [5200 * k, 0.02, 0.06 * a]], at, 0.04);
+          modes(x, [[rr(900, 1100), 0.008, 0.2 * a], [3000 * k, 0.005, 0.08 * a]], at, 0.04);
           burst(x, at, 2200, 0.8, 0.0002, 0.0015, 0.2 * a);
         } else if (kind === 'water') {
           burst(x, at, 1800, 0.8, 0.0005, 0.01, 0.3); const n = len(0.02), f0 = rr(900, 1500); let ph = 0;
@@ -525,9 +541,8 @@ const AU = (() => {
       for (const [o, a] of hits) {
         const at = len(o);
         if (kind === 'soft' || kind === 'water') { burst(x, at, 900, 0.8, 0.0005, 0.008, 0.5); continue; }
-        modes(x, [[rr(700, 900), 0.018, 0.35 * a], [rr(1500, 1800), 0.012, 0.18 * a], [rr(2600, 3000), 0.03, 0.08 * a]], at, 0.05);
+        modes(x, [[rr(700, 900), 0.008, 0.3 * a], [rr(1500, 1800), 0.005, 0.12 * a]], at, 0.05);
         burst(x, at, kind === 'metal' ? 2600 : 1800, 0.8, 0.0002, 0.002, 0.3 * a);
-        if (kind === 'metal') modes(x, [[rr(520, 640), 0.05, 0.08 * a]], at);
       }
     }, 0.6);
   }
@@ -662,6 +677,7 @@ const AU = (() => {
     // recorded impacts last: they replace the synthesized hit confirmations made with the foley
     steps.push(async () => { st.rec = await recorded(); });
     steps.push(async () => { st.recGuns = await recordedGuns(); });
+    steps.push(async () => { st.recFoley = await recordedFoley(); });
     for (const s of steps) { await s(); await nextFrame(); }
     graph();
     ready = true;
@@ -819,13 +835,14 @@ const AU = (() => {
     soPlay(e.so, 'rlStart', 0.5, { rate: r });
     if (!e.s.shell && e.s.snd !== 'revolver') soPlay(e.so, 'pouch', 0.45, { rate: r, delay: (e.empty ? e.s.rle : e.s.rl) * 0.34 });
   });
-  onShow('magOut', e => soPlay(e.so, e.s.snd === 'lmg' ? 'coverOpen' : e.s.snd === 'revolver' ? 'cylOut' : 'magOut', 0.75, { rate: rlr(e) }));
+  const own = (n, c) => BUF[n + '_' + c] ? n + '_' + c : n; // a weapon's own recording when there is one
+  onShow('magOut', e => soPlay(e.so, e.s.snd === 'lmg' ? 'coverOpen' : e.s.snd === 'revolver' ? 'cylOut' : own('magOut', e.s.snd), 0.75, { rate: e.s.snd === 'ak' ? 1 : rlr(e) }));
   onShow('magIn', e => {
     const c = e.s.snd, r = rlr(e);
-    soPlay(e.so, c === 'lmg' ? 'coverShut' : c === 'revolver' ? 'cylIn' : 'magIn', 0.85, { rate: r });
+    soPlay(e.so, c === 'lmg' ? 'coverShut' : c === 'revolver' ? 'cylIn' : own('magIn', c), 0.85, { rate: c === 'ak' ? 1 : r });
     if (c !== 'lmg' && c !== 'revolver') soPlay(e.so, 'magTap', 0.5, { rate: r, delay: 0.1 });
   });
-  onShow('bolt', e => soPlay(e.so, e.s.snd === 'pistol' ? 'slideRel' : 'bolt', 0.8, { rate: e.s.snd === 'pistol' ? 1 : rlr(e) }));
+  onShow('bolt', e => soPlay(e.so, e.s.snd === 'pistol' ? 'slideRel' : own('bolt', e.s.snd), 0.8, { rate: e.s.snd === 'pistol' || e.s.snd === 'ak' ? 1 : rlr(e) }));
   onShow('shellIn', e => soPlay(e.so, 'shellIn', 0.7));
   onShow('pump', e => soPlay(e.so, e.so.w && e.so.w.s.cycle === 'bolt' ? 'boltAct' : 'pump', 0.8, { delay: e.delay || 0 }));
   onShow('holster', e => soPlay(e.so, 'holster', 0.5));
@@ -874,7 +891,7 @@ const AU = (() => {
   // [volume, playback rate, heavy layer, recorded weight]
   const CAL = { ak: [1.12, 0.93, 0.45, 'h'], pistol: [0.8, 1.12, 0, 'l'], pdw: [0.75, 1.15, 0, 'l'], smg: [0.78, 1.1, 0, 'l'], ar: [1, 1, 0, 'm'], burst: [1, 1.02, 0, 'm'], lmg: [1.05, 0.95, 0.3, 'm'], br: [1.1, 0.94, 0.4, 'h'], dmr: [1.2, 0.9, 0.6, 'h'], revolver: [1.15, 0.92, 0.5, 'h'], sniper: [1.35, 0.82, 1, 'h'], sg: [0.5, 1.06, 0, 'l'] };
   onShow('hit', e => {
-    if (me(e.a) && e.v !== e.a) play(e.info.zone === 'head' ? 'hitHead' : 'hit', { vol: e.info.zone === 'head' ? 0.65 : 0.5, jit: 0.02 });
+    if (me(e.a) && e.v !== e.a) play(e.info.zone === 'head' ? 'hitHead' : 'hit', { vol: e.info.zone === 'head' ? 0.65 : 0.5, jit: 0.02, rate: e.info.zone === 'head' && st.recFoley ? 1.18 : 1 });
     if (me(e.v)) { play('hurt', { vol: clamp(e.dmg / 50, 0.35, 1) }); st.muffle = Math.max(st.muffle, clamp(e.dmg / 120, 0.1, 0.6)); }
   });
   onShow('kill', e => { if (me(e.a) && e.enemy) setTimeout(() => play('kill', { vol: 0.6, jit: 0 }), 60); });
@@ -885,6 +902,8 @@ const AU = (() => {
     if (o.snd === 'brass' || o.snd === 'shellCase') {
       if (o.bounces > 2) return;
       const kind = BRASSK[STEPM[W.MATS[e.mat]] || 'hard'] || 'hard', name = (o.snd === 'brass' ? 'brass_' : 'shell_') + kind;
+      // the recorded cases already bounce in the recording: sound the first touch only
+      if (o.bounces && st.recFoley && o.snd === 'brass' && ['hard', 'metal', 'grate', 'wood'].includes(kind)) return;
       play(BUF[name] ? name : o.snd, { p: o.p, vol: clamp(e.sp / 4, 0.12, 0.75) * (o.bounces ? 0.5 : 1), ref: 1.5, max: 14, rev: 0.1, occl: false, jit: 0.12 });
       return;
     }

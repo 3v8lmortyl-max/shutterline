@@ -1,0 +1,14 @@
+Foley cut from recordings on Freesound (https://freesound.org), each released under CC0 1.0 (public domain dedication):
+free for any use, personal or commercial, no credit required. Credits kept here as thanks.
+
+  ak_magout, ak_magin   "AK-47 Assault Rifle being unloaded and reloaded" by serøutōnin depriv  https://freesound.org/s/674742/
+  ak_bolt (3 takes)     "AK-47 assault rifle being cocked 3x" by serøutōnin depriv              https://freesound.org/s/675008/
+  rifle_magout, rifle_magin, rifle_bolt
+                        "An M16 Rifle being reloaded while empty; full sequence" by serøutōnin depriv  https://freesound.org/s/725397/
+  dry                   "A rifle being dry fired once" by serøutōnin depriv                     https://freesound.org/s/725402/
+  brass_hard (6 takes)  "Brass bullet shell casing drop onto concrete, multiple takes" by GrayJoy https://freesound.org/s/210102/
+  flesh, flesh_2, flesh_3  "VisceralBulletImpacts.wav" by u1769092                               https://freesound.org/s/423301/
+  flesh_4, flesh_5      "Three Flesh Impacts.wav" by jawbutch                                    https://freesound.org/s/344409/
+  hit                   "Bullet Blood 3" by JustInvoke                                           https://freesound.org/s/138480/
+
+Cut from the Freesound high-quality previews (128 kbps MP3), trimmed and faded; packed into src/sfxdata.js by tools/sfx.mjs.

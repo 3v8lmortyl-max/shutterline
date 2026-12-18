@@ -9,6 +9,7 @@ Each file is one shot from one recording, trimmed, faded and normalised by tools
   ar: AR-15 (D_32P.wav close up, D_24P.wav further off)
   burst: Savage 10 .300 Blackout (T_27P.wav close up, T_17P.wav further off)
   lmg: AK-47 (C_28P.wav close up, C_31P.wav further off)
+  ak: AK-47 (C_28P.wav close up, C_31P.wav further off)
   br: SKS (U_14P.wav close up, U_19P.wav further off)
   dmr: Mosin Nagant (M_21P.wav close up, M_26P.wav further off)
   sniper: Tikka (W_29P.wav close up, W_24P.wav further off)
