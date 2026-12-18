@@ -6,7 +6,7 @@ const GFX = (() => {
   const stats = { draws: 0, tris: 0 };
   const FR = new Float32Array(SH.FRAME_FLOATS); let ubo = null;
   const P = {};
-  const UNIT = { uAlb: 0, uNrm: 1, uLM: 2, uShS: 3, uShD: 4, uPr0: 5, uPr1: 6, uPr2: 7, uNoise: 8, uTex: 9, uBloom: 10, uLum: 11, uSprite: 12, uDecal: 13, uTex2: 14, uTex3: 15, uHDA: 16, uHDN: 17, uHDR: 18, uEnv: 19, uSkyB: 20, uDepth: 21, uAO: 22 };
+  const UNIT = { uAlb: 0, uNrm: 1, uLM: 2, uShS: 3, uShD: 4, uPr0: 5, uPr1: 6, uPr2: 7, uNoise: 8, uTex: 9, uBloom: 10, uLum: 11, uSprite: 12, uDecal: 13, uTex2: 14, uTex3: 15, uHDA: 16, uHDN: 17, uHDR: 18, uEnv: 19, uSkyB: 20, uDepth: 21, uAO: 22, uVol: 23, uSSR: 24, uDirt: 25 };
   // Camera image and lighting constants, in one place. Tier 0 = low (any WebGL 2 phone), 1 = medium (capable phones), 2 = high.
   const TUNE = {
     // screen-space ambient occlusion (medium and high): radius in metres, darkening per sample, share applied per tier
@@ -14,6 +14,34 @@ const GFX = (() => {
     bloom: { clamp: 300, levels: 6 }, // the glow of a lens: a soft, wide halo from everything, strongest around bright light
     adapt: { up: 2.6, down: 1.1 },    // auto exposure: closes quickly in bright light, opens slowly in the dark (per second)
     vmDepth: 0.04,                    // the weapon is drawn into this slice of the depth range, so the world's depth stays readable
+    // Body cam (round 5): the picture of a small chest-mounted police camera. Every effect is scaled by post.body (0: the
+    // helmet cam as before, 1: full body cam, times the "camera look" setting). Arrays are per tier [low, medium, high].
+    cam: {
+      barrel: 0.085,                  // mild barrel of a ~100 degree rectilinear lens (centre magnified ~8 %, edges squeezed)
+      corner: [0.75, 0.8, 0.8],       // the image circle: darkening only in the far corners ...
+      cornerR: 0.84,                  // ... starting at this share of the corner distance
+      key: 0.95,                      // exposure key over the map's look (body cams meter for the scene, skies blow out)
+      con: 0.12, sat: 0.05,           // a consumer camera's punchier picture profile (added to the map's look)
+      meter: [4.2, 2.4],              // auto exposure speed (per second) closing in bright light / opening in the dark
+      clip: 0.1,                      // the sensor's hard shoulder: highlights reach white sooner than film (display gain)
+      lift: 0.0035,                   // lifted blacks (linear display light): no true black on a small sensor
+      noise: [1.25, 1.25, 1.25],      // sensor noise gain over the helmet cam's (read noise shows in the shadows) ...
+      chromaN: 0.75,                  // ... and its colour share (blotchy colour noise in the dark)
+      bloom: 0.025,                   // extra lens glow share
+      halation: 0.05,                 // warm bleed around blown highlights
+      dirt: [0.5, 0.9, 0.9],          // smudges and specks on the cover glass, lit by bright light in the frame
+      sharpen: [0, 0.45, 0.55],       // small-sensor sharpening: thin halos along contrast edges (4 taps)
+      block: [0, 0.55, 0.7],          // H.264 blocks: detail crushed to flat 8 px blocks in dark, flat areas (4 taps)
+      shutter: 1 / 50,                // exposure time (s): motion blur length from the camera's turn
+      blurMax: 0.07,                  // longest blur (uv)
+      taps: [4, 7, 9],                // blur samples
+      readout: 0.018,                 // rolling shutter: time to read the sensor top to bottom (s)
+      chroma: 0.0006,                 // lateral colour at the edges
+    },
+    // light shafts (medium, high): sunlight scattered by dusty air, marched through the sun's shadow map at half size
+    vol: { steps: [0, 7, 10], dist: 70, dOut: 0.0005, dIn: 0.1, g: 0.4, strength: 0.75, lamp: 0.0004 }, // lamp: glow of lamps in the air (x3 in rain)
+    // reflections from the screen on water and wet ground (medium, high): ray steps and the furthest reach (m)
+    ssr: { steps: [0, 14, 20], dist: 60, thick: 0.4 },
   };
   const tex = {}; // named textures bound to fixed units
 
@@ -32,6 +60,19 @@ vec3 nmap(vec3 n0, vec4 T, vec4 Bn) {
   vec3 b = cross(n, t) * (T.w < 0.0 ? -1.0 : 1.0);
   vec2 nxy = Bn.xy * 2.0 - 1.0; vec3 tn = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
   return normalize(t * tn.x + b * tn.y + n * tn.z);
+}
+// rain drops on standing water: rings that grow and fade in a jittered grid (two layers), as a normal offset in xz
+vec2 ripples(vec2 p, float t) {
+  vec2 acc = vec2(0.0);
+  for (int k = 0; k < 2; k++) {
+    vec2 q = p * (k == 0 ? 2.6 : 3.7) + float(k) * 7.31, i = floor(q), f = fract(q) - 0.5;
+    float h = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
+    vec2 d = f - (vec2(h, fract(h * 13.7)) - 0.5) * 0.5;
+    float r = length(d), ph = fract(t * 1.3 + h * 7.0), rad = ph * 0.42;
+    float ring = exp(-(r - rad) * (r - rad) * 900.0) * (1.0 - ph) * (1.0 - ph);
+    acc += d / max(r, 1e-3) * ring * sin((r - rad) * 70.0);
+  }
+  return acc * 0.9;
 }`;
   // HD pack: a listed layer samples a GPU-compressed scan instead of the generated texture.
   // uHD[layer]: x scan layer (-1: generated), y uv scale (generated tile / scan size), w metalness.
@@ -102,6 +143,7 @@ void main() {
   float ao = vC.a;
   vec4 lm = texture(uLM, vL);
   float wet = uMisc.y * sat(n.y * 4.0 - 3.0) * sat(lm.a * 2.2 - 0.25);
+  float refl = 0.0; // share of the screen-space reflection (written to alpha; water and wet ground only)
   if (wet > 0.001) {
     float pd = smoothstep(0.5, 0.64, texture(uNoise, vP.xz * 0.041).b * 0.72 + texture(uNoise, vP.xz * 0.19).r * 0.28);
     float w = wet * mix(0.62, 1.0, pd);
@@ -109,6 +151,9 @@ void main() {
     rough = mix(rough, mix(0.2, 0.025, pd), w);
     N = normalize(mix(N, n, w * (0.35 + 0.65 * pd)));
     metal *= 1.0 - w * pd;
+    // rain rings on standing water
+    if (uSkyP.w > 0.0) { vec2 rp = ripples(vP.xz, uEye.w) * uSkyP.w * w * (0.3 + 0.7 * pd); N = normalize(N + vec3(rp.x, 0.0, rp.y)); }
+    refl = w * mix(0.35, 1.0, pd) * (1.0 - rough * 2.5);
   }
   vec3 V = normalize(uEye.xyz - vP);
   rough = specAA(N, rough);
@@ -130,6 +175,7 @@ void main() {
   col += pointLights(vP, N, V, dc, f0, rough);
   col += alb * vB.y * 0.06;
   oC = finalOut(fogApply(col, vP));
+  if (refl > 0.0) oC.a = sat(refl * (0.04 + 0.96 * pow(1.0 - NoV, 5.0)) * 1.6);
 }`;
   const VS_OBJ = VIN + `
 uniform mat4 uM;
@@ -273,12 +319,14 @@ void main() {
 uniform sampler2DArray uNrm; uniform sampler2D uLM; uniform vec4 uWater; // x normal layer, yzw deep colour
 in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; in vec2 vL; flat in vec2 vB; in vec4 vC;
 out vec4 oC;
+` + NMAP + `
 void main() {
   float t = uEye.w;
   vec2 q = vP.xz;
   vec3 a = texture(uNrm, vec3(q * 0.23 + vec2(t * 0.012, t * 0.007), uWater.x)).xyz * 2.0 - 1.0;
   vec3 b = texture(uNrm, vec3(q * 0.61 + vec2(-t * 0.009, t * 0.015), uWater.x)).xyz * 2.0 - 1.0;
   vec3 N = normalize(vec3(a.x + b.x, 5.0, a.y + b.y));
+  if (uSkyP.w > 0.0) { vec2 rp = ripples(q, t) * uSkyP.w; N = normalize(N + vec3(rp.x, 0.0, rp.y) * 1.4); }
   vec3 V = normalize(uEye.xyz - vP);
   float NoV = max(dot(N, V), 0.0);
   float F = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
@@ -289,18 +337,27 @@ void main() {
   vec3 body = uWater.yzw * (lm.rgb + uSunC.rgb * sh * max(uSun.y, 0.0) * 0.35);
   vec3 col = mix(body, refl, F);
   oC = finalOut(fogApply(col, vP));
+  oC.a = sat(F * 1.15); // the reflected share: the screen-space pass puts what the screen shows there in its place
 }`;
   const VS_SPRITE = `
 layout(location = 0) in vec3 aP; layout(location = 1) in vec2 aU; layout(location = 2) in vec4 aC; layout(location = 3) in vec4 aM;
-out vec2 vU; out vec4 vC; out vec3 vP; flat out float vAdd;
-void main() { vU = aU; vC = vec4(aC.rgb * 8.0, aC.a); vP = aP; vAdd = aM.x; gl_Position = uVP * vec4(aP, 1.0); }`;
+out vec2 vU; out vec4 vC; out vec3 vP; flat out float vAdd; flat out float vMote;
+void main() { vU = aU; vC = vec4(aC.rgb * 8.0, aC.a); vP = aP; vAdd = aM.x; vMote = aM.y; gl_Position = uVP * vec4(aP, 1.0); }`;
   const FS_SPRITE = `
 uniform sampler2D uSprite;
-in vec2 vU; in vec4 vC; in vec3 vP; flat in float vAdd;
+in vec2 vU; in vec4 vC; in vec3 vP; flat in float vAdd; flat in float vMote;
 out vec4 oC;
 void main() {
   vec4 s = texture(uSprite, vU);
   float a = s.a * vC.a;
+  // dust motes (round 5): only the ones in direct sun show, brightest when looking toward the sun (forward scattering)
+  if (vMote > 0.5) {
+    vec3 sp = (uShSM * vec4(vP, 1.0)).xyz;
+    float vis = (sp.x > 0.0 && sp.x < 1.0 && sp.y > 0.0 && sp.y < 1.0) ? texture(uShS, vec3(sp.xy, sp.z - 0.0015)) : 0.0;
+    float mu = max(dot(normalize(vP - uEye.xyz), uSun.xyz), 0.0);
+    a *= vis * (0.25 + 2.5 * mu * mu * mu * mu);
+    if (a < 0.002) discard;
+  }
   vec3 rgb = vC.rgb * a;
   vec3 v = vP - uEye.xyz; float dist = length(v);
   float f = min(1.0 - exp(-uFogC.w * dist * 0.8), uFogP.w);
@@ -419,16 +476,124 @@ void main() {
   }
   oC = vec4(w > 0.0 ? s / w : 1.0, 0.0, 0.0, 1.0);
 }`;
-  // the camera: lens (slight distortion, lateral colour, vignette), bloom, exposure, white balance, AgX tone curve, sensor noise
+  // Light shafts (medium, high): sunlight scattered by dusty air between the camera and the first surface, marched through
+  // the static sun shadow map at half size; the air is dustier indoors (where the probe grid sees little sky). Lamps and
+  // flashes add their glow in the air analytically (no shadows), which reads as the halo of a lamp in rain or smoke.
+  const FS_VOL = AO_LIB + `
+uniform sampler2D uNoise;
+uniform vec4 uPP; // x steps, y furthest distance (m), z density outdoors, w density indoors (per m)
+uniform vec4 uP2; // x weapon depth slice, y anisotropy, z strength, w lamp glow density
+in vec2 vUV; out vec4 oC;
+void main() {
+  float d = texture(uDepth, vUV).r;
+  float z = d < uP2.x ? 0.3 : d >= 0.99999 ? uPP.y : min(linZ(d), uPP.y);
+  vec3 vd = vec3((vUV * 2.0 - 1.0) / uPj.xy, -1.0);
+  vec3 rd = transpose(mat3(uView)) * vd;
+  float tmax = z * length(vd); rd = normalize(rd);
+  int n = int(uPP.x);
+  float dt = tmax / float(n), jit = texelFetch(uNoise, ivec2(gl_FragCoord.xy) & 255, 0).a;
+  float mu = dot(rd, uSun.xyz), g = uP2.y, gg = g * g;
+  float ph = 0.75 * (1.0 - gg) / (4.0 * PI * pow(1.0 + gg - 2.0 * g * mu, 1.5)) + 0.25 / (4.0 * PI);
+  float acc = 0.0;
+  for (int i = 0; i < 16; i++) {
+    if (i >= n) break;
+    vec3 p = uEye.xyz + rd * ((float(i) + jit) * dt);
+    vec3 s = (uShSM * vec4(p, 1.0)).xyz;
+    float vis = (s.x > 0.0 && s.x < 1.0 && s.y > 0.0 && s.y < 1.0 && s.z < 1.0) ? texture(uShS, vec3(s.xy, s.z - 0.0012)) : 1.0;
+    acc += vis * mix(uPP.w, uPP.z, sat(probeVis(p) * 1.6 - 0.2));
+  }
+  vec3 L = uSunC.rgb * PI * ph * acc * dt * uP2.z * step(0.0, uSun.y);
+  // point lights: in-scattered light along the ray, integral of 1 / (h^2 + s^2) (closed form), cut at the light's radius
+  int nl = int(uMisc.x);
+  for (int i = 0; i < 8; i++) {
+    if (i >= nl) break;
+    vec4 lp = uLt[i * 2]; vec3 lc = uLt[i * 2 + 1].rgb;
+    vec3 w = lp.xyz - uEye.xyz; float t0 = dot(w, rd), h2 = max(dot(w, w) - t0 * t0, 0.0) + 0.04;
+    if (h2 > lp.w * lp.w) continue;
+    float h = sqrt(h2), a = atan((min(tmax, t0 + lp.w) - t0) / h) - atan((max(0.0, t0 - lp.w) - t0) / h);
+    L += lc * max(a, 0.0) / h * uP2.w;
+  }
+  oC = vec4(L, 1.0);
+}`;
+  // depth-aware blur of a half-size colour target (one axis per pass): light shafts
+  const FS_VBLUR = AO_LIB + `
+uniform sampler2D uTex; uniform vec4 uPP; // xy step in uv
+in vec2 vUV; out vec4 oC;
+void main() {
+  float z0 = linZ(texture(uDepth, vUV).r), w = 0.0; vec3 s = vec3(0.0);
+  for (int i = -3; i <= 3; i++) {
+    vec2 uv = vUV + uPP.xy * float(i);
+    float z = linZ(texture(uDepth, uv).r);
+    float k = exp(-float(i * i) * 0.15) * max(1.0 - abs(z - z0) / (0.08 * z0 + 0.1), 0.02);
+    s += texture(uTex, uv).rgb * k; w += k;
+  }
+  oC = vec4(s / w, 1.0);
+}`;
+  // Reflections from the screen (medium, high) on water and wet ground: the forward pass writes the reflected share to alpha;
+  // a ray from each such pixel is marched across the depth buffer (steps that grow with distance, then a binary search).
+  // Missed rays keep the sky and baked light the forward pass already reflected.
+  const FS_SSR = AO_LIB + `
+uniform sampler2D uTex; uniform sampler2D uNoise;
+uniform vec4 uPP; // x steps, y furthest distance, z thickness, w weapon depth slice
+uniform vec4 uP2; // x first step (m), y step growth
+in vec2 vUV; out vec4 oC;
+vec2 proj(vec3 v) { return v.xy / -v.z * uPj.xy * 0.5 + 0.5; }
+void main() {
+  float m = texture(uTex, vUV).a, d = texture(uDepth, vUV).r;
+  if (m < 0.004 || d < uPP.w || d >= 0.99999) { oC = vec4(0.0); return; }
+  vec3 P = viewPos(vUV, d);
+  vec3 wp = transpose(mat3(uView)) * P + uEye.xyz;
+  vec2 wob = (texture(uNoise, wp.xz * 0.35 + uEye.w * 0.02).rg - 0.5) * 0.05;
+  vec3 N = normalize(mat3(uView) * normalize(vec3(wob.x, 1.0, wob.y)));
+  vec3 R = reflect(normalize(P), N);
+  float jit = texelFetch(uNoise, ivec2(gl_FragCoord.xy) & 255, 0).a;
+  float t = 0.0, st = uP2.x * (0.8 + 0.4 * jit), pt = 0.0, hit = 0.0;
+  vec2 huv = vec2(0.0);
+  int n = int(uPP.x);
+  for (int i = 0; i < 24; i++) {
+    if (i >= n) break;
+    pt = t; t += st; st *= uP2.y;
+    vec3 Q = P + R * t;
+    if (Q.z > -0.06) break;
+    vec2 uv = proj(Q);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+    float sd = texture(uDepth, uv).r;
+    if (sd < uPP.w || sd >= 0.99999) continue;
+    float dz = -Q.z - linZ(sd);
+    if (dz > 0.0 && dz < max(uPP.z + t * 0.05, (t - pt) * 1.2)) { // behind the surface by less than a step: crossed it
+      float a = pt, b = t;
+      for (int j = 0; j < 4; j++) { float c = 0.5 * (a + b); vec3 M = P + R * c; if (-M.z > linZ(texture(uDepth, proj(M)).r)) b = c; else a = c; }
+      huv = proj(P + R * b);
+      vec2 e = smoothstep(0.0, 0.07, huv) * smoothstep(0.0, 0.07, 1.0 - huv);
+      hit = e.x * e.y * (1.0 - smoothstep(0.55, 1.0, b / uPP.y));
+      break;
+    }
+  }
+  oC = hit > 0.0 ? vec4(texture(uTex, huv).rgb * hit, hit) : vec4(0.0);
+}`;
+  // The camera. Helmet cam: slight barrel, lateral colour, vignette, bloom, exposure, white balance, AgX, sensor noise.
+  // Body cam adds (all from TUNE.cam, scaled by post.body): rolling shutter, motion blur reprojected from the camera's turn,
+  // small-sensor sharpening, H.264 blocks in dark flat areas, halation and cover-glass dirt lit by bright light, a hard
+  // highlight shoulder, lifted blacks, colour noise and the image circle in the far corners. Light shafts and screen
+  // reflections (medium, high) are composited here too.
   const FS_FINAL = `
 uniform sampler2D uTex; uniform sampler2D uBloom; uniform sampler2D uLum; uniform sampler2D uNoise; uniform sampler2D uAO;
+uniform sampler2D uDepth; uniform sampler2D uVol; uniform sampler2D uSSR; uniform sampler2D uDirt;
 uniform vec4 uP0; // x lens barrel, y chroma, z vignette, w grain
-uniform vec4 uP1; // xy motion blur (uv), z exposure compensation, w time
+uniform vec4 uP1; // z exposure compensation, w time
 uniform vec4 uP2; // x hurt, y white flash, z desaturation, w scope radius
 uniform vec4 uP3; // x aspect, y bloom share, z exposure min, w exposure max
 uniform vec4 uP4; // rgb white balance, w exposure key (mid grey)
 uniform vec4 uP5; // x contrast, y saturation, z ambient occlusion share (0: none), w 1 / bloom levels
+uniform mat3 uDR; // camera rotation from this frame's view space to the last frame's
+uniform vec4 uC0; // x blur scale (shutter / frame time), y longest blur, z taps, w 1: depth bound (spare the weapon)
+uniform vec4 uC1; // xy rolling shutter shift per frame height, z image circle darkening, w its start
+uniform vec4 uC2; // x highlight shoulder gain, y black lift, z halation, w cover-glass dirt
+uniform vec4 uC3; // x sharpening, y compression blocks, z colour share of the noise, w light shafts on
+uniform vec4 uC4; // x screen reflections on, y weapon depth slice, zw texel
+uniform vec4 uPj; // projection x m[0], y m[5]
 in vec2 vUV; out vec4 oC;
+vec3 tap(vec2 uv) { return texture(uTex, uv).rgb; }
 void main() {
   float asp = uP3.x;
   vec2 c = (vUV - 0.5) * vec2(asp, 1.0);
@@ -436,19 +601,34 @@ void main() {
   float rc2 = 0.25 * (asp * asp + 1.0);
   vec2 ci = c * (1.0 + k * r2) / (1.0 + k * rc2);
   vec2 suv = ci / vec2(asp, 1.0) + 0.5;
+  // rolling shutter: the sensor is read top to bottom while the camera turns, so lower rows show a later moment
+  suv += uC1.xy * (0.5 - vUV.y);
   vec2 ca = ci / vec2(asp, 1.0) * uP0.y * (0.35 + r2);
-  vec3 col;
-  vec2 mv = uP1.xy;
-  if (dot(mv, mv) < 4e-6) {
-    col = vec3(texture(uTex, suv + ca).r, texture(uTex, suv).g, texture(uTex, suv - ca).b);
-  } else {
-    col = vec3(0.0);
-    for (int i = 0; i < 6; i++) {
-      vec2 o = mv * (float(i) / 5.0 - 0.5);
-      col += vec3(texture(uTex, suv + o + ca).r, texture(uTex, suv + o).g, texture(uTex, suv + o - ca).b);
+  vec4 c0 = texture(uTex, suv);
+  vec3 col = vec3(texture(uTex, suv + ca).r, c0.g, texture(uTex, suv - ca).b);
+  ivec2 fc = ivec2(gl_FragCoord.xy);
+  float wn = texelFetch(uNoise, fc & 255, 0).a;
+  // motion blur: where the scene point under this pixel was a frame ago (the camera's turn, reprojected through the lens)
+  if (uC0.x > 0.0) {
+    vec3 pv = uDR * vec3((suv * 2.0 - 1.0) / uPj.xy, -1.0);
+    vec2 mv = (suv - (pv.xy / -pv.z * uPj.xy * 0.5 + 0.5)) * uC0.x;
+    float ml = length(mv); if (ml > uC0.y) mv *= uC0.y / ml;
+    if (uC0.w > 0.5 && texture(uDepth, suv).r < uC4.y) mv *= 0.1;
+    if (dot(mv, mv) > 2e-7) {
+      int n = int(uC0.z); vec3 acc = col;
+      for (int i = 0; i < 10; i++) { if (i >= n) break; acc += tap(suv + mv * ((float(i) + wn) / float(n) - 0.5)); }
+      col = acc / float(n + 1);
     }
-    col /= 6.0;
   }
+  // small-sensor sharpening: a bounded unsharp mask on brightness ratios, so bright edges get thin halos, not black rings
+  if (uC3.x > 0.0) {
+    vec2 tx = uC4.zw;
+    float la = luma(tap(suv + vec2(tx.x, 0.0)) + tap(suv - vec2(tx.x, 0.0)) + tap(suv + vec2(0.0, tx.y)) + tap(suv - vec2(0.0, tx.y))) * 0.25, l0 = luma(col);
+    col *= clamp(1.0 + uC3.x * 2.0 * (l0 - la) / (l0 + la + 1e-4), 0.55, 1.6);
+  }
+  // reflections found on screen replace the forward pass's guess on water and wet ground
+  if (uC4.x > 0.0 && c0.a > 0.004) { vec4 sr = texture(uSSR, suv); if (sr.a > 0.001) col = mix(col, sr.rgb / sr.a, sr.a * c0.a); }
+  if (uC3.w > 0.0) col += texture(uVol, suv).rgb;
   bool ldr = uP3.z < 0.0;
   float l;
   if (!ldr) {
@@ -458,12 +638,26 @@ void main() {
       float ao = texture(uAO, suv).r, rel = luma(col) / max(avgL, 1e-4);
       col *= mix(1.0, ao, uP5.z * (1.0 - 0.75 * smoothstep(1.2, 4.0, rel)));
     }
-    // bloom: a share of the light spread by the lens (energy is kept, not added)
-    col = mix(col, texture(uBloom, suv).rgb * uP5.w, uP3.y);
     float ex = clamp(uP4.w / max(avgL, 1e-4), uP3.z, uP3.w) * uP1.z;
+    // H.264 in the dark: detail inside an 8 px block is crushed toward the block's mean where the picture is dark and flat
+    if (uC3.y > 0.0) {
+      vec2 bo = (vec2(fc & ~7) + 4.0 - gl_FragCoord.xy) * uC4.zw;
+      vec3 dc = (tap(suv + bo + vec2(-2.0, -2.0) * uC4.zw) + tap(suv + bo + vec2(2.0, -2.0) * uC4.zw) + tap(suv + bo + vec2(-2.0, 2.0) * uC4.zw) + tap(suv + bo + vec2(2.0, 2.0) * uC4.zw)) * 0.25;
+      float ld = luma(dc), dark = 1.0 - smoothstep(0.012, 0.07, ld * ex), fl = 1.0 - smoothstep(0.08, 0.4, abs(luma(col) - ld) / (ld + 1e-4));
+      float q = exp2(floor(log2(max(ld, 1e-6)) * 5.0 + 0.5) / 5.0) / max(ld, 1e-6);
+      col = mix(col, dc * mix(1.0, q, 0.5), uC3.y * dark * fl);
+    }
+    // bloom: a share of the light spread by the lens (energy is kept, not added)
+    vec3 bl = texture(uBloom, suv).rgb * uP5.w;
+    col = mix(col, bl, uP3.y);
+    // blown highlights bleed warm into their surroundings; smudges on the cover glass catch bright light in the frame
+    float hot = smoothstep(2.0, 12.0, luma(bl) / max(avgL, 1e-4));
+    col += bl * (vec3(1.0, 0.42, 0.22) * uC2.z * hot + texture(uDirt, vUV).r * uC2.w * (0.15 + hot));
     col *= ex * uP4.rgb;
     col += uP2.y * vec3(1.6, 1.55, 1.5);
     col = agx(col, uP5.x, uP5.y);
+    // the sensor's hard shoulder: highlights clip to white (and lose their colour) sooner than film would
+    if (uC2.x > 0.0) { col = min(col * (1.0 + uC2.x), vec3(1.0)); float mx = max(col.r, max(col.g, col.b)); col = mix(col, vec3(mx), smoothstep(0.9, 1.0, mx) * 0.6); }
   } else {
     col = mix(col, texture(uBloom, suv).rgb * uP5.w, uP3.y * 0.5);
     col += uP2.y * 0.7;
@@ -476,24 +670,34 @@ void main() {
     col = mix(col, vec3(l * 0.9), hurt * 0.55);
     col = mix(col, col * vec3(1.0, 0.18, 0.15) + vec3(0.12, 0.0, 0.0), e * hurt);
   }
-  // natural lens fall-off toward the corners
+  // natural lens fall-off toward the corners, and the edge of the image circle in the far corners
   float vr = length(c) / (0.5 * sqrt(asp * asp + 1.0));
   col *= 1.0 - uP0.z * vr * vr * (0.6 + 0.4 * vr * vr);
+  float cf = smoothstep(uC1.w, 1.06, vr); col *= 1.0 - uC1.z * cf * cf;
   if (uP2.w > 0.0) {
     float d = length(c);
     col *= smoothstep(uP2.w + 0.004, uP2.w - 0.012, d);
   }
+  // lifted blacks: a small sensor never reaches true black
+  col = col * (1.0 - uC2.y) + uC2.y;
   // sensor noise: shot noise grows with the square root of the signal, so it shows most in the mid and dark tones
   vec2 gq = vUV * vec2(asp, 1.0) * 3.1 + fract(uP1.w * vec2(17.31, 23.73));
   vec4 nz = texture(uNoise, gq), nz2 = texture(uNoise, gq * 1.37 + 0.5);
   float g = nz.a - 0.5;
-  vec3 gc = vec3(g) + (vec3(nz2.a, fract(nz2.a * 7.13), fract(nz2.a * 3.71)) - 0.5) * 0.35;
+  vec3 gc = vec3(g) + (vec3(nz2.a, fract(nz2.a * 7.13), fract(nz2.a * 3.71)) - 0.5) * uC3.z;
   col += gc * uP0.w * (sqrt(max(l, 0.0)) * 0.6 + 0.12) * (1.0 - l * 0.6);
   col = clamp(col, 0.0, 1.0);
 #ifdef DBG_AO
   col = texture(uAO, suv).rrr;
 #endif
-  oC = vec4(ldr ? col : toSRGB(col), 1.0);
+#ifdef DBG_VOL
+  col = sqrt(texture(uVol, suv).rgb * exp2(-texture(uLum, vec2(0.5)).r) * 0.5);
+#endif
+#ifdef DBG_SSR
+  col = texture(uSSR, suv).rgb * exp2(-texture(uLum, vec2(0.5)).r) * 0.2 * c0.a;
+#endif
+  // dither against banding in smooth gradients (skies, fog)
+  oC = vec4((ldr ? col : toSRGB(col)) + (wn - 0.5) / 255.0, 1.0);
 }`;
   const FS_COPY = `uniform sampler2D uTex; in vec2 vUV; out vec4 oC; void main() { oC = texture(uTex, vUV); }`;
 
@@ -648,22 +852,26 @@ void main() {
     program('shadowCut', VS_SHADOW, FS_SHADOW, '#define CUT\n', false);
     program('shadowSkin', VS_SHADOW, FS_SHADOW, '#define SKIN\n', false);
     program('sky', VS_FULL, FS_SKY, '', false);
-    program('sprite', VS_SPRITE, FS_SPRITE, '', false);
+    program('sprite', VS_SPRITE, FS_SPRITE); // lit: dust motes read the sun's shadow map
     program('decal', VS_DECAL, FS_DECAL, '', false);
     program('down', VS_FULL, FS_DOWN, '', false);
     program('downFirst', VS_FULL, FS_DOWN, '#define FIRST\n', false);
     program('up', VS_FULL, FS_UP, '', false);
     program('lum', VS_FULL, FS_LUM, '', false);
     program('adapt', VS_FULL, FS_ADAPT, '', false);
-    program('final', VS_FULL, FS_FINAL, typeof location !== 'undefined' && /[?&]dbg=ao/.test(location.search) ? '#define DBG_AO\n' : '', false);
+    program('final', VS_FULL, FS_FINAL, dbg, false); // ?dbg=ao | vol | ssr shows that pass alone
     program('copy', VS_FULL, FS_COPY, '', false);
     program('ssao', VS_FULL, FS_SSAO, '', false);
     program('aoBlur', VS_FULL, FS_AOBLUR, '', false);
+    program('vol', VS_FULL, FS_VOL);
+    program('vBlur', VS_FULL, FS_VBLUR, '', false);
+    program('ssr', VS_FULL, FS_SSR, '', false);
     noiseTex = makeNoise(); setTex('uNoise', noiseTex);
+    setTex('uDirt', makeDirt());
     // placeholders so every sampler has something bound until the real data exists
     one = tex2D(1, 1, { data: new Uint8Array([128, 128, 128, 255]) });
     white = tex2D(1, 1, { data: new Uint8Array([255, 255, 255, 255]) });
-    for (const n of ['uLM', 'uTex', 'uBloom', 'uLum', 'uSprite', 'uDecal', 'uTex2', 'uEnv', 'uSkyB', 'uDepth']) setTex(n, one);
+    for (const n of ['uLM', 'uTex', 'uBloom', 'uLum', 'uSprite', 'uDecal', 'uTex2', 'uEnv', 'uSkyB', 'uDepth', 'uVol', 'uSSR']) setTex(n, one);
     setTex('uAO', white);
     const dt = depthTex(1, 1); setTex('uShS', dt); setTex('uShD', dt);
     const a3 = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UNIT.uPr0); gl.bindTexture(gl.TEXTURE_3D, a3);
@@ -696,6 +904,30 @@ void main() {
     return tex2D(N, N, { data: d, wrap: 'repeat', mips: true });
   }
 
+  // the body cam's cover glass: a few broad greasy smudges, two fingerprints, dried drops and specks of dust (procedural);
+  // it only shows where bright light in the frame lights it up
+  function makeDirt() {
+    const W = 320, H = 180, f = new Float32Array(W * H), r = RNG(7703).f;
+    const blob = (cx, cy, rx, ry, a, ring) => {
+      const x0 = Math.max(0, Math.floor(cx - rx * 1.5)), x1 = Math.min(W - 1, Math.ceil(cx + rx * 1.5));
+      const y0 = Math.max(0, Math.floor(cy - ry * 1.5)), y1 = Math.min(H - 1, Math.ceil(cy + ry * 1.5));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const dx = (x - cx) / rx, dy = (y - cy) / ry, d = Math.sqrt(dx * dx + dy * dy);
+        if (d > 1.5) continue;
+        let v = Math.exp(-d * d * 2.2) * a;
+        if (ring) v *= 0.35 + 0.65 * Math.pow(Math.abs(Math.sin(d * ring)), 3) * (d < 1 ? 1 : 0); // fingerprint ridges
+        f[y * W + x] += v;
+      }
+    };
+    for (let i = 0; i < 9; i++) { const rx = 18 + r() * 46; blob(r() * W, r() * H, rx, rx * (0.5 + r() * 0.6), 0.12 + r() * 0.22, 0); }
+    for (let i = 0; i < 2; i++) blob(W * (0.12 + r() * 0.76), H * (0.15 + r() * 0.7), 12 + r() * 6, 15 + r() * 6, 0.55, 26 + r() * 8);
+    for (let i = 0; i < 26; i++) { const rr = 1.2 + r() * 3.5; blob(r() * W, r() * H, rr, rr, 0.25 + r() * 0.5, 0); }   // dried drops
+    for (let i = 0; i < 260; i++) { const rr = 0.4 + r() * 0.8; blob(r() * W, r() * H, rr, rr, 0.3 + r() * 0.7, 0); } // dust
+    const d = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) { const v = Math.min(1, f[i]) * 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+    return tex2D(W, H, { data: d });
+  }
+
   // ------------------------------------------------ render targets
   const T = {};
   function resize(cssW, cssH, scale) {
@@ -712,6 +944,7 @@ void main() {
       if (k.startsWith('f')) gl.deleteFramebuffer(v);
       else if (v && v.rb) gl.deleteRenderbuffer(v.rb);
       else if (Array.isArray(v)) v.forEach(x => { if (x && x.t) { delTex(x.t); gl.deleteFramebuffer(x.f); } });
+      else if (v && v.t && v.f) { delTex(v.t); gl.deleteFramebuffer(v.f); }
       else if (v instanceof WebGLTexture) delTex(v);
       delete T[k];
     }
@@ -719,6 +952,9 @@ void main() {
   // graphics tier from the renderer settings: 0 low (no anti-tiling), 1 medium, 2 high (4x MSAA); ?ao=0|1 overrides occlusion
   const urlAO = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('ao') : null;
   function tier() { return !st.antitile ? 0 : st.msaa >= 4 ? 2 : 1; }
+  const urlFX = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new Map();
+  function volSteps() { return urlFX.get('vol') === '0' ? 0 : TUNE.vol.steps[tier()]; }
+  function ssrSteps() { return urlFX.get('ssr') === '0' ? 0 : TUNE.ssr.steps[tier()]; }
   function aoShare() { if (!caps.cbf) return 0; const s = TUNE.ao.strength[tier()]; return urlAO === '0' ? 0 : urlAO === '1' ? (s || 0.75) : s; }
   function targets() {
     freeTargets();
@@ -743,8 +979,8 @@ void main() {
       const t = tex2D(bw, bh, { internal: cfmt, type: ctype });
       T.bloom.push({ t, f: fbo([t], null), w: bw, h: bh });
     }
-    // ambient occlusion: the depth buffer copied to a texture, and two half-size occlusion targets
-    if (aoShare() > 0) {
+    // ambient occlusion, light shafts and screen reflections read the depth buffer copied to a texture, at half size
+    if (aoShare() > 0 || (caps.cbf && (volSteps() || ssrSteps()))) {
       const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + 15); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -752,7 +988,10 @@ void main() {
       gl.bindTexture(gl.TEXTURE_2D, null);
       T.depT = t; T.fDep = fbo([], t);
       const aw = Math.max(1, w >> 1), ah = Math.max(1, h >> 1);
-      T.ao = [0, 1].map(() => { const t2 = tex2D(aw, ah); return { t: t2, f: fbo([t2], null), w: aw, h: ah }; });
+      if (aoShare() > 0) T.ao = [0, 1].map(() => { const t2 = tex2D(aw, ah); return { t: t2, f: fbo([t2], null), w: aw, h: ah }; });
+      const half = () => { const t2 = tex2D(aw, ah, { internal: gl.RGBA16F, type: gl.HALF_FLOAT }); return { t: t2, f: fbo([t2], null), w: aw, h: ah }; };
+      if (volSteps()) T.vol = [half(), half()];
+      if (ssrSteps()) T.ssr = half();
     }
     if (hdr) {
       T.lum = tex2D(64, 64, { internal: gl.RG16F, format: gl.RG, type: gl.HALF_FLOAT, mips: true });
@@ -831,7 +1070,7 @@ void main() {
   // indoors the air between the camera and the walls carries no sky light: fog starts this far from the camera
   function setFogStart(m) { FR[194] = m; }
   // per map: how wet the open ground is (0..1) and how bright the night sky's stars are
-  function setWeather(wet, stars) { FR[185] = wet; FR[87] = stars; }
+  function setWeather(wet, stars, rain = 0) { FR[185] = wet; FR[87] = stars; FR[191] = rain; }
   function setProbeGrid(o, cell, n) { FR[112] = o[0]; FR[113] = o[1]; FR[114] = o[2]; FR[115] = cell; FR[116] = n[0]; FR[117] = n[1]; FR[118] = n[2]; }
   function setMisc(ambBoost, lens) { FR[186] = ambBoost; FR[187] = lens; }
   function setLights(list) {
@@ -1015,7 +1254,7 @@ void main() {
       sF32[o] = cx + ax * su + bx * sv; sF32[o + 1] = cy + ay * su + by * sv; sF32[o + 2] = cz + az * su + bz * sv;
       sF32[o + 3] = C[q][2]; sF32[o + 4] = C[q][3];
       sU8[b + 20] = cr; sU8[b + 21] = cg; sU8[b + 22] = cb; sU8[b + 23] = ca;
-      sU8[b + 24] = s.add ? 1 : 0; sU8[b + 25] = 0; sU8[b + 26] = 0; sU8[b + 27] = 0;
+      sU8[b + 24] = s.add ? 1 : 0; sU8[b + 25] = s.mote ? 1 : 0; sU8[b + 26] = 0; sU8[b + 27] = 0;
     }
     sCount++;
   }
@@ -1023,7 +1262,7 @@ void main() {
     if (!sCount) return;
     use(P.sprite);
     gl.bindVertexArray(sVAO); gl.bindBuffer(gl.ARRAY_BUFFER, sVB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, sU8, 0, sCount * 4 * 28);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.depthMask(false); gl.disable(gl.CULL_FACE); // alpha keeps the reflection mask
     gl.drawElements(gl.TRIANGLES, sCount * 6, gl.UNSIGNED_SHORT, 0); stats.draws++;
     gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE);
     sCount = 0;
@@ -1064,7 +1303,7 @@ void main() {
     gl.depthRange(0, 1);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
     const aoK = T.ao ? aoShare() : 0;
-    if (aoK > 0) {
+    if (T.depT) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.fMain); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.fDep);
       gl.blitFramebuffer(0, 0, st.w, st.h, 0, 0, st.w, st.h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -1109,6 +1348,37 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, A[0].f); setTex('uTex', A[1].t); gl.uniform4f(pr.u.uPP, 0, 1 / A[0].h, 0, 0); full(pr);
       setTex('uDepth', one);
     }
+    const ti = tier(), body = clamp(post.body || 0, 0, 1);
+    // light shafts at half size, blurred across and down keeping depth edges
+    const volOn = T.vol && TUNE.vol.strength > 0;
+    if (volOn) {
+      const Vt = TUNE.vol, A = T.vol;
+      setTex('uDepth', T.depT);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, A[0].f); gl.viewport(0, 0, A[0].w, A[0].h);
+      let pr = use(P.vol);
+      gl.uniform4f(pr.u.uPj, PW[0], PW[1], PW[2], PW[3]);
+      gl.uniform4f(pr.u.uPP, volSteps(), Vt.dist, Vt.dOut * (1 + FR[185] * 2), Vt.dIn);
+      gl.uniform4f(pr.u.uP2, TUNE.vmDepth, Vt.g, Vt.strength * (post.volK === undefined ? 1 : post.volK), Vt.lamp * (1 + FR[185] * 2.5));
+      full(pr);
+      pr = use(P.vBlur); gl.uniform4f(pr.u.uPj, PW[0], PW[1], PW[2], PW[3]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, A[1].f); setTex('uTex', A[0].t); gl.uniform4f(pr.u.uPP, 1 / A[0].w, 0, 0, 0); full(pr);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, A[0].f); setTex('uTex', A[1].t); gl.uniform4f(pr.u.uPP, 0, 1 / A[0].h, 0, 0); full(pr);
+      setTex('uDepth', one);
+    }
+    // reflections from the screen at half size
+    if (T.ssr) {
+      const S = TUNE.ssr, n = ssrSteps();
+      // first step and growth so that n steps reach S.dist
+      let g = 1.05; for (let i = 0; i < 30; i++) { const sum = 0.1 * (Math.pow(g, n) - 1) / (g - 1); g += sum < S.dist ? 0.02 : -0.01; }
+      setTex('uDepth', T.depT); setTex('uTex', T.scene);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.ssr.f); gl.viewport(0, 0, T.ssr.w, T.ssr.h);
+      const pr = use(P.ssr);
+      gl.uniform4f(pr.u.uPj, PW[0], PW[1], PW[2], PW[3]);
+      gl.uniform4f(pr.u.uPP, n, S.dist, S.thick, TUNE.vmDepth);
+      gl.uniform4f(pr.u.uP2, 0.1, g, 0, 0);
+      full(pr);
+      setTex('uDepth', one);
+    }
     // exposure
     let lumT = null;
     if (T.lum) {
@@ -1119,7 +1389,8 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, next.f); gl.viewport(0, 0, 1, 1);
       setTex('uLum', T.lum); setTex('uTex', prev.t);
       const pr = use(P.adapt);
-      const dt = post.dt || 0.016, ku = 1 - Math.exp(-dt * TUNE.adapt.up), kd = 1 - Math.exp(-dt * TUNE.adapt.down);
+      const C = TUNE.cam, up = lerp(TUNE.adapt.up, C.meter[0], body), dn = lerp(TUNE.adapt.down, C.meter[1], body);
+      const dt = post.dt || 0.016, ku = 1 - Math.exp(-dt * up), kd = 1 - Math.exp(-dt * dn);
       gl.uniform4f(pr.u.uPP, ku, 6, T.adFirst ? 1 : 0, kd);
       full(pr);
       T.adFirst = false; T.adI = 1 - T.adI; lumT = next.t;
@@ -1128,16 +1399,55 @@ void main() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, st.w, st.h);
     setTex('uTex', T.scene); setTex('uBloom', B[0].t); setTex('uAO', aoK > 0 ? T.ao[0].t : white);
     if (lumT) setTex('uLum', lumT);
-    const pr = use(P.final), lk = post.look || LOOK0, wb = lk.wb || LOOK0.wb;
-    gl.uniform4f(pr.u.uP4, wb[0], wb[1], wb[2], lk.key || LOOK0.key);
-    gl.uniform4f(pr.u.uP5, lk.con !== undefined ? lk.con : LOOK0.con, lk.sat || LOOK0.sat, aoK * (lk.ao === undefined ? 1 : lk.ao), 1 / B.length);
-    gl.uniform4f(pr.u.uP0, post.lens, post.chroma, post.vignette, post.grain);
-    gl.uniform4f(pr.u.uP1, post.mbx || 0, post.mby || 0, caps.ldr ? 1 : post.expComp, post.time || 0);
+    const pr = use(P.final), lk = post.look || LOOK0, wb = lk.wb || LOOK0.wb, C = TUNE.cam, bt = ti;
+    if (T.depT) setTex('uDepth', T.depT);
+    setTex('uVol', volOn ? T.vol[0].t : one); setTex('uSSR', T.ssr ? T.ssr.t : one);
+    gl.uniform4f(pr.u.uP4, wb[0], wb[1], wb[2], (lk.key || LOOK0.key) * lerp(1, C.key, body));
+    gl.uniform4f(pr.u.uP5, (lk.con !== undefined ? lk.con : LOOK0.con) + C.con * body, (lk.sat || LOOK0.sat) + C.sat * body, aoK * (lk.ao === undefined ? 1 : lk.ao), 1 / B.length);
+    // the lens: the body cam's own barrel; the helmet cam's comes with the frame (post.lens); none through a scope
+    const lens = post.scope ? 0 : lerp(post.lens, C.barrel, body);
+    st.lensK = lens;
+    gl.uniform4f(pr.u.uP0, lens, lerp(post.chroma, post.scope ? post.chroma : C.chroma, body), post.vignette, post.grain * lerp(1, C.noise[bt], body));
+    gl.uniform4f(pr.u.uP1, 0, 0, caps.ldr ? 1 : post.expComp, post.time || 0);
     gl.uniform4f(pr.u.uP2, post.hurt || 0, post.flash || 0, post.desat || 0, post.scope || 0);
-    gl.uniform4f(pr.u.uP3, st.w / st.h, lk.bloom !== undefined ? lk.bloom : post.bloom, caps.ldr ? -1 : (post.expMin || 0.35), caps.ldr ? -1 : (post.expMax || 4.5));
+    gl.uniform4f(pr.u.uP3, st.w / st.h, (lk.bloom !== undefined ? lk.bloom : post.bloom) + C.bloom * body, caps.ldr ? -1 : (post.expMin || 0.35), caps.ldr ? -1 : (post.expMax || 4.5));
+    // camera turn since the last frame (post.prevB: the last frame's basis) -> blur and rolling shutter
+    const fdt = Math.max(post.dt || 0.016, 1 / 240), pb = post.prevB, blurK = post.blur === undefined ? 1 : post.blur;
+    let blurS = 0, rsx = 0, rsy = 0;
+    if (pb && blurK > 0) {
+      const a = [cam.r, cam.u, [-cam.f[0], -cam.f[1], -cam.f[2]]], b = [pb.r, pb.u, [-pb.f[0], -pb.f[1], -pb.f[2]]];
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) DR[j * 3 + i] = b[i][0] * a[j][0] + b[i][1] * a[j][1] + b[i][2] * a[j][2];
+      // the image of the point in the centre a frame ago: its motion per second drives the rolling shutter
+      const px = -DR[6], py = -DR[7], pz = -DR[8];
+      if (pz < -0.2) {
+        const vx = 0.5 - (px / -pz * PW[0] * 0.5 + 0.5), vy = 0.5 - (py / -pz * PW[1] * 0.5 + 0.5), rs = C.readout * body * blurK / fdt;
+        rsx = -vx * rs; rsy = -vy * rs;
+        blurS = (C.shutter * lerp(0.6, 1, body)) / fdt * blurK;
+      }
+    } else DR.set(I3);
+    gl.uniformMatrix3fv(pr.u.uDR, false, DR);
+    gl.uniform4f(pr.u.uPj, PW[0], PW[1], 0, 0);
+    gl.uniform4f(pr.u.uC0, blurS, C.blurMax, C.taps[bt], T.depT ? 1 : 0);
+    gl.uniform4f(pr.u.uC1, clamp(rsx, -0.03, 0.03), clamp(rsy, -0.03, 0.03), C.corner[bt] * body, C.cornerR);
+    gl.uniform4f(pr.u.uC2, C.clip * body, C.lift * body, C.halation * body, C.dirt[bt] * body);
+    gl.uniform4f(pr.u.uC3, C.sharpen[bt] * body, caps.ldr ? 0 : C.block[bt] * body, lerp(0.35, C.chromaN, body), volOn ? 1 : 0);
+    gl.uniform4f(pr.u.uC4, T.ssr ? 1 : 0, TUNE.vmDepth, 1 / st.w, 1 / st.h);
     if (!lumT) setTex('uLum', one);
     full(pr);
+    setTex('uDepth', one);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+  }
+  const DR = new Float32Array(9), I3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  // Where a point the plain projection puts at (x, y) shows on screen through the lens (the final pass samples the scene at
+  // c (1 + k |c|^2) / (1 + k rc^2), c centred and in units of the height; this inverts it). x, y and w, h in any pixel unit.
+  function warp(x, y, w, h) {
+    const k = st.lensK || 0; if (!k) return [x, y];
+    const asp = w / h, px = (x / w - 0.5) * asp, py = 0.5 - y / h, pl = Math.hypot(px, py);
+    if (pl < 1e-6) return [x, y];
+    const s = pl * (1 + k * 0.25 * (asp * asp + 1));
+    let r = s; for (let i = 0; i < 6; i++) r -= (r + k * r * r * r - s) / (1 + 3 * k * r * r);
+    const m = r / pl;
+    return [(px * m / asp + 0.5) * w, (0.5 - py * m) * h];
   }
   function readExposure() { // average log2 luminance of the last frame (for HUD/debug)
     if (!T.ad) return 0;
@@ -1149,7 +1459,7 @@ void main() {
   return {
     init, program, use, setHD, compile, tex2D, depthTex, fbo, rb, setTex, mesh, freeMesh, draw, resize, setCamera, viewmodelProj, boxVisible, sphereVisible,
     setEnv, setSkyEnv, setSkyBig, tier, TUNE, setTime, setFogStart, setWeather, setProbeGrid, setMisc, setLights, upload, setMSAA, shadowSetup, shadowBegin, shadowMesh, shadowSkin, shadowEnd, clearDyn,
-    delTex, beginMain, drawWorld, drawWater, drawObj, drawSkin, drawSky, beginViewmodel, spriteBegin, sprite, spriteFlush, drawDecals, endMain, full, readExposure,
+    delTex, warp, beginMain, drawWorld, drawWater, drawObj, drawSkin, drawSky, beginViewmodel, spriteBegin, sprite, spriteFlush, drawDecals, endMain, full, readExposure,
     st, caps, stats, cam, P, UNIT, FR, SS, SD, T, tex, get gl() { return gl; }, get emptyVAO() { return emptyVAO; },
   };
 })();

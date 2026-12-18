@@ -126,7 +126,8 @@ const HUD = (() => {
       V3.set(nd, n.p[0] - cam.eye[0], n.p[1] + 0.25 + n.t * 0.5 - cam.eye[1], n.p[2] - cam.eye[2]);
       const dz = V3.dot(nd, cam.b.f), tf = Math.tan(cam.fov / 2);
       if (dz < 0.3) { css(n.el, 'display', 'none'); continue; }
-      const sx = W2 / 2 + V3.dot(nd, cam.b.r) / dz / tf * (H2 / 2) + n.side * 16, sy = H2 / 2 - V3.dot(nd, cam.b.u) / dz / tf * (H2 / 2);
+      const wq = GFX.warp(W2 / 2 + V3.dot(nd, cam.b.r) / dz / tf * (H2 / 2), H2 / 2 - V3.dot(nd, cam.b.u) / dz / tf * (H2 / 2), W2, H2); // through the lens
+      const sx = wq[0] + n.side * 16, sy = wq[1];
       css(n.el, 'display', '');
       css(n.el, 'transform', `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px)`);
       css(n.el, 'opacity', clamp((life - n.t) / 0.45, 0, 1).toFixed(2));
@@ -163,8 +164,9 @@ const HUD = (() => {
     const now = new Date(), pad2 = n => String(n).padStart(2, '0');
     txt(E.camTime, `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`);
     const mode = MT.mode, lim = MT.RULES.limit;
-    if (rp) txt(E.camId, `HC-${rp.cam} ${mode === 'ffa' ? 'FFA' : rp.killer.team === 'blue' ? 'BLU' : 'RED'} · ${rp.killer.name.toUpperCase()}`);
-    else if (P) txt(E.camId, `HC-${E.cam} ${mode === 'ffa' ? 'FFA' : P.team === 'blue' ? 'BLU' : 'RED'} · ${P.name.toUpperCase()}`);
+    const ct = (v.cam && v.cam.tag) || 'HC'; // camera label: HC helmet cam, BC body cam (round 5, set by main.js)
+    if (rp) txt(E.camId, `${ct}-${rp.cam} ${mode === 'ffa' ? 'FFA' : rp.killer.team === 'blue' ? 'BLU' : 'RED'} · ${rp.killer.name.toUpperCase()}`);
+    else if (P) txt(E.camId, `${ct}-${E.cam} ${mode === 'ffa' ? 'FFA' : P.team === 'blue' ? 'BLU' : 'RED'} · ${P.name.toUpperCase()}`);
     // score and clock: team totals, or in free-for-all your kills against the leader's (the runner-up's when you lead)
     let sl = S.score.blue, sr = S.score.red;
     if (mode === 'ffa') {
@@ -211,6 +213,10 @@ const HUD = (() => {
     // crosshair: four ticks at the spread cone, hidden when aiming or sprinting
     const showX = so && so.alive && v.ads < 0.4 && so.sprint < 0.4 && so.throwT < 0 && !st.big;
     cls(E.xh, 'hide', !showX);
+    // body cam (round 5): the camera sits on the chest and looks through a lens, so the aim point is not the screen centre;
+    // main.js projects it (v.cam.aimPx, pixels from the centre) and the crosshair and hit marker follow it
+    const ap = v.cam && v.cam.aimPx, apT = ap ? `translate(${ap[0].toFixed(1)}px, ${ap[1].toFixed(1)}px)` : '';
+    if (E.xh.__t !== apT) { E.xh.style.transform = apT; E.hitm.style.transform = apT; E.xh.__t = apT; }
     if (showX) {
       const px = Math.tan(v.spread) / Math.tan(v.fov / 2) * (innerHeight / 2);
       const gap = clamp(px, 4, 120).toFixed(1) + 'px';
@@ -341,7 +347,7 @@ const HUD = (() => {
         const f = cam.b.f, r = cam.b.r, u = cam.b.u, dz = V3.dot(zd, f);
         const dist = Math.hypot(z.p[0] - P.pos[0], z.p[2] - P.pos[2]);
         if (dz > 0.5 && !(dist < z.r && P.alive)) {
-          const sx = W2 / 2 + V3.dot(zd, r) / dz / tf * (H2 / 2), sy = H2 / 2 - V3.dot(zd, u) / dz / tf * (H2 / 2);
+          const [sx, sy] = GFX.warp(W2 / 2 + V3.dot(zd, r) / dz / tf * (H2 / 2), H2 / 2 - V3.dot(zd, u) / dz / tf * (H2 / 2), W2, H2); // through the lens
           show = true;
           css(m, 'left', clamp(sx, 30, W2 - 30).toFixed(0) + 'px'); css(m, 'top', clamp(sy, 60, H2 - 40).toFixed(0) + 'px');
           txt(m.lastChild, Math.round(dist) + ' m');

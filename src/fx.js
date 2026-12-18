@@ -21,8 +21,26 @@ const FX = (() => {
     for (let k = 0; k < 16; k++) { UV[k] = TG.SPR(k); DUV[k] = TG.SPR(k); }
     ready = true;
   }
+  // ------------------------------------------------ dust motes (medium, high; round 5): specks drifting in the air indoors,
+  // drawn only where the sun reaches them (the sprite shader reads the shadow map), so they show in the light shafts
+  const MOTES = [], MOTE_R = 4.5;
+  function motes(eye, dt) {
+    const inside = typeof GFX !== 'undefined' && GFX.tier() > 0 && rooms.some(r => eye[0] > r.mn[0] && eye[0] < r.mx[0] && eye[1] > r.mn[1] - 0.5 && eye[1] < r.mx[1] && eye[2] > r.mn[2] && eye[2] < r.mx[2]);
+    if (!inside) { MOTES.length = 0; return; }
+    while (MOTES.length < 160) MOTES.push({ p: [eye[0] + rr(-1, 1) * MOTE_R, eye[1] + rr(-1.5, 2.5), eye[2] + rr(-1, 1) * MOTE_R], v: [rr(-0.04, 0.04), rr(-0.02, 0.02), rr(-0.04, 0.04)], s: rr(0.004, 0.01), ph: rr(0, TAU) });
+    for (const m of MOTES) {
+      // slow drift with a little turbulence; re-seeded on the far side when it leaves the box around the camera
+      m.v[0] += (rnd() - 0.5) * 0.05 * dt; m.v[1] += (rnd() - 0.5) * 0.04 * dt - 0.002 * dt; m.v[2] += (rnd() - 0.5) * 0.05 * dt;
+      for (let i = 0; i < 3; i++) { m.v[i] *= 1 - 0.3 * dt; m.p[i] += m.v[i] * dt; }
+      const dx = m.p[0] - eye[0], dz = m.p[2] - eye[2], dy = m.p[1] - eye[1];
+      if (Math.abs(dx) > MOTE_R) m.p[0] = eye[0] - Math.sign(dx) * (MOTE_R - 0.1);
+      if (Math.abs(dz) > MOTE_R) m.p[2] = eye[2] - Math.sign(dz) * (MOTE_R - 0.1);
+      if (dy > 2.6 || dy < -1.6) m.p[1] = eye[1] + (dy > 0 ? -1.5 : 2.5);
+    }
+  }
   // ------------------------------------------------ drizzle: streaks in a column around the camera, splashes where they land
   function rain(eye, dt) {
+    motes(eye, dt);
     if (!rainK) return;
     const N = Math.round(420 * rainK * V.quality), R = 13;
     while (RAIN.length < N) RAIN.push({ x: eye[0] + rr(-R, R), y: eye[1] + rr(-4, 10), z: eye[2] + rr(-R, R), v: rr(7.5, 9.5), g: 0 });
@@ -31,7 +49,8 @@ const FX = (() => {
       d.y -= d.v * dt; d.x += 0.9 * dt; d.z += 0.35 * dt;
       const dx = d.x - eye[0], dz = d.z - eye[2];
       const landed = d.y < d.g;
-      if (landed && d.g > -50 && dx * dx + dz * dz < 64 && P.length < MAXP - 200) part({ p: [d.x, d.g + 0.02, d.z], v: [0, 0.6, 0], life: 0.16, s: 0.05, gs: 0.5, cell: TG.S.spark, c: [0.5, 0.52, 0.55], a: 0.35, add: 0, drag: 4, g: 4, lit: true, fade: 'out' });
+      // splash: two tiny droplets thrown up and falling back (lit like the air around them, so only bright near lamps)
+      if (landed && d.g > -50 && dx * dx + dz * dz < 49 && P.length < MAXP - 200) for (let j = 0; j < 2; j++) part({ p: [d.x, d.g + 0.01, d.z], v: [rr(-0.45, 0.45), rr(0.7, 1.3), rr(-0.45, 0.45)], life: rr(0.16, 0.26), s: 0.012, gs: 0, cell: TG.S.dot, c: [0.35, 0.37, 0.4], a: 0.4, add: 0, drag: 1, g: 9.8, lit: true, fade: 'out' });
       // re-seed above the camera when a drop lands (on the ground or a roof) or drifts out of the column
       if (landed || d.y < eye[1] - 4 || Math.abs(dx) > R || Math.abs(dz) > R) {
         d.x = eye[0] + rr(-R, R); d.z = eye[2] + rr(-R, R); d.y = eye[1] + rr(4, 10);
@@ -374,15 +393,30 @@ const FX = (() => {
     emit(P);
     const T = TG.S, uv = UV[T.spark];
     if (RAIN.length) {
-      const L = [0, 0, 0];
-      SP.u0 = uv[0]; SP.v0 = uv[1]; SP.u1 = uv[2]; SP.v1 = uv[3]; SP.add = 0; SP.rot = 0; SP.s = 0.006;
-      const vl = Math.hypot(0.9, 8.5, 0.35); SP.sx = 0.9 / vl; SP.sy = -8.5 / vl; SP.sz = 0.35 / vl; SP.st = 0.55;
+      // Rain (round 5): thin, faint streaks the length the drop falls while the shutter is open; a drop is nearly clear
+      // water, so it barely shows against the dark and lights up only near a lamp (refracted and reflected lamp light)
+      const L = [0, 0, 0], p = [0, 0, 0];
+      SP.u0 = uv[0]; SP.v0 = uv[1]; SP.u1 = uv[2]; SP.v1 = uv[3]; SP.add = 0; SP.rot = 0; SP.s = 0.0032;
+      const vl = Math.hypot(0.9, 8.5, 0.35); SP.sx = 0.9 / vl; SP.sy = -8.5 / vl; SP.sz = 0.35 / vl; SP.st = 0.3;
       for (const d of RAIN) {
         if (d.y < d.g) continue;
-        lightAt([d.x, d.y, d.z], L);
-        SP.x = d.x; SP.y = d.y; SP.z = d.z; SP.r = 0.3 + L[0] * 0.6; SP.g = 0.32 + L[1] * 0.6; SP.b = 0.36 + L[2] * 0.6; SP.a = 0.22;
+        p[0] = d.x; p[1] = d.y; p[2] = d.z; lightAt(p, L);
+        let lr = 0, lg = 0, lb = 0;
+        for (const l of glints) { const d2 = V3.dist2(l.p, p), r2 = l.r * l.r * 1.6; if (d2 < r2) { const k = (1 - d2 / r2) ** 2 * 2.2; lr += l.c[0] * k; lg += l.c[1] * k; lb += l.c[2] * k; } }
+        SP.x = d.x; SP.y = d.y; SP.z = d.z; SP.r = L[0] * 0.3 + lr; SP.g = L[1] * 0.3 + lg; SP.b = L[2] * 0.32 + lb; SP.a = 0.1 + Math.min(0.25, (lr + lg + lb) * 0.1);
         GFX.sprite(SP);
       }
+    }
+    if (MOTES.length) {
+      const mu = UV[T.dot];
+      SP.u0 = mu[0]; SP.v0 = mu[1]; SP.u1 = mu[2]; SP.v1 = mu[3]; SP.add = 1; SP.rot = 0; SP.st = 0; SP.mote = 1;
+      for (const m of MOTES) {
+        SP.x = m.p[0]; SP.y = m.p[1]; SP.z = m.p[2]; SP.s = m.s;
+        const tw = 0.55 + 0.45 * Math.sin(V.time * 1.7 + m.ph);
+        SP.r = 2.2 * tw; SP.g = 2.0 * tw; SP.b = 1.7 * tw; SP.a = 0.5;
+        GFX.sprite(SP);
+      }
+      SP.mote = 0;
     }
     for (const t of TR) {
       if (V.replay && !t.rp) continue;

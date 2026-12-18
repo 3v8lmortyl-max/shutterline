@@ -28,7 +28,7 @@ layout(std140) uniform Frame {
   vec4 uPrN;    // 116 probe grid size, w = 1 when rendering without float targets (tone map in place)
   vec4 uLt[16]; // 120 eight point lights: (pos, radius) then (rgb, 0)
   vec4 uMisc;   // 184 x light count, y wetness, z ambient boost, w bodycam lens amount
-  vec4 uSkyP;   // 188 x 1: the map's sky picture lights the scene (uEnv), y: env lod bias, z 1: the sharp sky is loaded (uSkyB), w: -
+  vec4 uSkyP;   // 188 x 1: the map's sky picture lights the scene (uEnv), y: env lod bias, z 1: the sharp sky is loaded (uSkyB), w: rain (rings on wet ground)
   vec4 uAtm;    // 192 x: how much fog takes the sky's colour at the horizon (0..1), y: that colour's scale, z: fog-free distance (indoors), w: -
 };
 `;
@@ -193,7 +193,7 @@ vec3 pointLights(vec3 P, vec3 N, vec3 V, vec3 dc, vec3 f0, float rough) {
   const out = `
 vec4 finalOut(vec3 c) {
   if (uPrN.w > 0.5) c = toSRGB(agx(c * uGnd.w, 0.55, 1.1));
-  return vec4(c, 1.0);
+  return vec4(c, 0.0); // alpha: the share a screen-space reflection replaces (0 except on water and wet ground)
 }
 `;
   return { head, frame, FRAME_FLOATS, common, sky, fog, pbr, shadow, probe, lights, out };

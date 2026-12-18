@@ -1,4 +1,4 @@
-// ---------- boot, menus, attract mode, the helmet-cam camera, the frame loop and the debug hook ----------
+// ---------- boot, menus, attract mode, the body-cam and helmet-cam cameras, the frame loop and the debug hook ----------
 (() => {
   const $ = id => document.getElementById(id);
   const cv = $('cv');
@@ -33,7 +33,7 @@
     set(k, v) { try { localStorage.setItem('shutterline.' + k, JSON.stringify(v)); } catch (e) { } },
   };
   const DEF = {
-    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: 'auto', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
+    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: 'auto', cam: 'body', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
     invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
     assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
@@ -48,6 +48,7 @@
   const MODES3 = ['tap', 'hold', 'mixed'];
   if (!MODES3.includes(PREF.adsMode)) PREF.adsMode = DEF.adsMode; if (!MODES3.includes(PREF.leanMode)) PREF.leanMode = DEF.leanMode;
   if (!['off', 'scope', 'on'].includes(PREF.gyro)) PREF.gyro = 'off';
+  if (!['body', 'helmet'].includes(PREF.cam)) PREF.cam = 'body';
   if (!PREF.touchLayout || typeof PREF.touchLayout !== 'object') PREF.touchLayout = {};
   // stored or passed-in loadouts may name weapons that no longer exist: fall back to the defaults
   function cleanLoadout(L) {
@@ -63,7 +64,7 @@
   }
   PREF.loadout = cleanLoadout(PREF.loadout);
   if (!MT.MODES[PREF.mode]) PREF.mode = 'tdm';
-  const tagLine = () => { const D = MAP.DEFS[MAP.current] || MAP.DEFS.saltworks; $('tagLine').textContent = `${MT.MODES[PREF.mode].tag} · ${D.name} · helmet camera`; };
+  const tagLine = () => { const D = MAP.DEFS[MAP.current] || MAP.DEFS.saltworks; $('tagLine').textContent = `${MT.MODES[PREF.mode].tag} · ${D.name} · ${PREF.cam === 'helmet' ? 'helmet' : 'body'} camera`; };
   const params = new URLSearchParams(location.search);
   const qname = params.get('q') || (PREF.q === 'auto' ? autoQ() : PREF.q);
   const q = QUALITY[qname] || QUALITY.high;
@@ -147,7 +148,14 @@
     RP.st.enabled = PREF.killcam !== false;
   }
   // vertical field of view from the horizontal setting (measured on a 16:9 screen)
-  const vfov = () => 2 * Math.atan(Math.tan(PREF.fov * DEG / 2) / (16 / 9));
+  // Body cam (round 5, the default; the helmet cam stays as a setting): a small camera clipped to the chest rig, about
+  // 25 cm below the eyes, so it rides the torso: a heavier dip on each footfall, a sway and roll of the shoulders, and a
+  // turn that trails the head a little. Aiming brings the rifle to the eye and the rig up with it, so the sights still
+  // line up. Its lens is wider than the field of view setting (the final pass squeezes the edges back in a mild barrel).
+  const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 1.5, yaw: 1.1, lag: 26, lagMax: 0.035, fovAdd: 12, fovMax: 118 };
+  const bodyCam = () => PREF.cam !== 'helmet';
+  const hfovDeg = () => bodyCam() ? Math.min(BODY.fovMax, PREF.fov + BODY.fovAdd) : PREF.fov;
+  const vfov = () => 2 * Math.atan(Math.tan(hfovDeg() * DEG / 2) / (16 / 9));
 
   // ------------------------------------------------ boot
   async function boot() {
@@ -418,7 +426,8 @@
       <p class="muted" id="sHDNote">${hdText()}</p>
       ${rng('sScale', 'Render scale', 0.5, 1, 0.05, PREF.scale, x => Math.round(x * 100) + '%')}
       ${rng('sFov', 'Field of view', 70, 110, 1, PREF.fov, x => x + '°')}
-      ${rng('sFx', 'Helmet-cam lens', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
+      <div class="field">Camera <span id="sCam">${opts([['body', 'Body cam'], ['helmet', 'Helmet cam']], PREF.cam)}</span></div>
+      ${rng('sFx', 'Camera look (lens, blur, noise, compression)', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
       ${rng('sBob', 'Head bob', 0, 1, 0.05, PREF.bob, x => Math.round(x * 100) + '%')}
       ${tog('sDyn', 'Steady frame rate (lowers the resolution when the phone or PC falls behind)', PREF.dynRes !== false)}${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
       ${touch && FS.can() ? tog('sFull', 'Full screen (hides the browser bars)', PREF.fullscreen !== false) : ''}
@@ -451,6 +460,7 @@
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
     bindOpts(P, '#sHD .opts', v => { PREF.hd = v === '1'; save(); HD.want(PREF.hd, MAP.current); hdT = 0; hdNote(); relight(); });
+    bindOpts(P, '#sCam .opts', v => { PREF.cam = v; save(); tagLine(); });
     bindOpts(P, '#sQ .opts', v => { PREF.q = v; save(); $('sNote').innerHTML = (v === 'auto' ? autoQ() : v) === qname ? '' : 'Graphics quality changes after a reload. <button class="btn small" data-go="reload">Reload now</button>'; });
   }
   function helpPanel() {
@@ -558,16 +568,26 @@
     const s = P.w.s, ads = easeInOut(clamp(P.ads, 0, 1)), spr = P.sprint;
     const b0 = camBasis(P.yaw, 0), V = AN.VMS, live = V.alive && V.so === P, C = V.cam, bob = V.bob, k = PREF.bob;
     // footfalls (the head drops as the weight lands on each leg and sways over two steps), landings and recoil push
-    const bx = live ? bob[3] * k + C[3] : 0, by = live ? bob[4] * k + C[4] * (0.5 + 0.5 * k) : 0, bz = live ? C[5] : 0;
+    const bc = bodyCam(), BX = bc ? BODY.bobX : 1, BY = bc ? BODY.bobY : 1, BR = bc ? BODY.roll : 1;
+    const bx = live ? bob[3] * k * BX + C[3] : 0, by = live ? bob[4] * k * BY + C[4] * (0.5 + 0.5 * k) : 0, bz = live ? C[5] : 0;
     const bf = camBasis(P.yaw, P.pitch).f;
-    V3.set(CAM.eye, P.eye[0] + b0.r[0] * bx - bf[0] * bz, P.eye[1] + by - bf[1] * bz, P.eye[2] + b0.r[2] * bx - bf[2] * bz);
+    // body cam: the chest mount, below and a little in front of the eyes (rising toward the eye as the rifle comes up)
+    const md = bc ? lerp(BODY.down, BODY.adsDown, ads) * (1 - 0.25 * (P.crouch || 0)) : 0, mf = bc ? BODY.fwd * (1 - ads) : 0;
+    V3.set(CAM.eye, P.eye[0] + b0.r[0] * bx - bf[0] * bz - b0.f[0] * -mf, P.eye[1] + by - bf[1] * bz - md, P.eye[2] + b0.r[2] * bx - bf[2] * bz - b0.f[2] * -mf);
     // strafing tilts the camera a touch; leaning rolls it; footfalls and shots shake it a little
     const vr = P.vel[0] * b0.r[0] + P.vel[2] * b0.r[2];
-    CAM.rollB = damp(CAM.rollB || 0, -P.lean * 0.15 - vr * 0.004 * k, 10, dt);
-    CAM.roll = CAM.rollB + (live ? bob[2] * k + C[2] : 0);
+    CAM.rollB = damp(CAM.rollB || 0, -P.lean * 0.15 - vr * 0.004 * k * BR, 10, dt);
+    CAM.roll = CAM.rollB + (live ? bob[2] * k * BR + C[2] : 0);
+    // body cam: the torso turns with each stride and trails a quick turn of the head (none while aiming down the sights)
+    let ty = 0;
+    if (bc && live) {
+      if (CAM.torso === undefined || CAM.torsoSo !== P || Math.abs(wrapAng(P.yaw - CAM.torso)) > 1.0) { CAM.torso = P.yaw; CAM.torsoSo = P; }
+      CAM.torso = dampAng(CAM.torso, P.yaw, BODY.lag, dt);
+      ty = (clamp(wrapAng(CAM.torso - P.yaw), -BODY.lagMax, BODY.lagMax) + bob[3] * BODY.yaw * k) * (1 - ads);
+    } else CAM.torso = undefined;
     // shake from blasts and near misses
     const sh = FX.V.shake * 0.02 + FX.V.supp * 0.004;
-    CAM.yaw = P.yaw + (sh ? (vnoise(t * 23, 1.3, 0) - 0.5) * sh : 0) + (live ? C[1] : 0);
+    CAM.yaw = P.yaw + ty + (sh ? (vnoise(t * 23, 1.3, 0) - 0.5) * sh : 0) + (live ? C[1] : 0);
     CAM.pitch = clamp(P.pitch + (live ? C[0] : P.kick * 0.006) + (sh ? (vnoise(t * 19, 7.1, 0) - 0.5) * sh : 0), -1.5, 1.5);
     // zoom: optics magnify, sprinting widens a little
     const zoom = lerp(1, s.zoom, ads);
@@ -622,6 +642,24 @@
       if (cos > Math.cos(Math.max(2.2 * DEG, 0.55 / L)) && W.clear(P.eye, c, W.SIGHT)) return 0.55;
     }
     return 1;
+  }
+
+  // Body cam: where the shot goes, on screen. Shots leave from the eyes along the aim, the camera sits on the chest (and
+  // trails the head a little), so the aim point shows above the centre up close; it is found along the aim (smoothed in
+  // distance so it glides over edges) and projected through the camera and its lens, for the crosshair and hit marker.
+  const AIM = { d: 30, p: [0, 0, 0], dir: [0, 0, 0] };
+  CAM.aimPx = null; CAM.tag = 'BC';
+  function aimPoint(so, b, dt) {
+    CAM.tag = bodyCam() ? 'BC' : 'HC';
+    if (!so) { CAM.aimPx = null; return; }
+    const f = camBasis(so.yaw, so.pitch).f, e = so.eye;
+    const hit = W.ray(e[0], e[1], e[2], f[0], f[1], f[2], 250, W.SOLID), d = clamp(hit >= 0 ? hit : 250, 0.5, 250);
+    AIM.d = Math.exp(damp(Math.log(AIM.d), Math.log(d), 14, dt));
+    V3.set(AIM.dir, e[0] + f[0] * AIM.d - CAM.eye[0], e[1] + f[1] * AIM.d - CAM.eye[1], e[2] + f[2] * AIM.d - CAM.eye[2]);
+    const dz = V3.dot(AIM.dir, b.f), W2 = innerWidth, H2 = innerHeight, tf = Math.tan(CAM.fov / 2);
+    if (dz < 0.05) { CAM.aimPx = null; return; }
+    const w = GFX.warp(W2 / 2 + V3.dot(AIM.dir, b.r) / dz / tf * (H2 / 2), H2 / 2 - V3.dot(AIM.dir, b.u) / dz / tf * (H2 / 2), W2, H2);
+    CAM.aimPx = CAM.aimPx || [0, 0]; CAM.aimPx[0] = w[0] - W2 / 2; CAM.aimPx[1] = w[1] - H2 / 2;
   }
 
   // ------------------------------------------------ frame
@@ -679,20 +717,20 @@
     FX.rain(CAM.eye, simulate ? dt : 0);
     const b = camBasis(CAM.yaw, CAM.pitch, CAM.roll);
     CAM.b = b;
-    // helmet-cam look: wide lens, sensor grain, chromatic fringes; it calms down when aiming
-    const ads = firstPerson ? easeInOut(view.ads) : 0, fxK = PREF.fx;
+    // camera look: wide lens, sensor grain, chromatic fringes (helmet cam: calmer when aiming); the body cam's own look
+    // (gfx.js TUNE.cam) is scaled by the "camera look" setting
+    const ads = firstPerson ? easeInOut(view.ads) : 0, fxK = PREF.fx, bodyK = bodyCam() ? fxK : 0;
     const hp = playing ? P.hp : 100;
     // motion blur follows the turn rate; a jump of more than ~20 degrees is a cut (spawn, new spectator target) and gets none
     CAM.dYaw = wrapAng(CAM.yaw - (CAM.lastYaw === undefined ? CAM.yaw : CAM.lastYaw)); CAM.dPitch = CAM.pitch - (CAM.lastPitch === undefined ? CAM.pitch : CAM.lastPitch);
     CAM.lastYaw = CAM.yaw; CAM.lastPitch = CAM.pitch;
     if (Math.abs(CAM.dYaw) > 0.35 || Math.abs(CAM.dPitch) > 0.35) CAM.dYaw = CAM.dPitch = 0;
     const turnX = CAM.dYaw, turnY = CAM.dPitch;
-    const asp = GFX.st.w / GFX.st.h, hfov = 2 * Math.atan(Math.tan(CAM.fov / 2) * asp);
     const post = {
+      body: bodyK, blur: fxK, prevB: camBasis(CAM.yaw - turnX, CAM.pitch - turnY, CAM.roll),
       lens: CAM.scoped ? 0 : lerp(0.025, 0.01, ads) * fxK, chroma: (CAM.scoped ? 0.0004 : 0.0009) * fxK, vignette: 0.2 + FX.V.supp * 0.25 + (kc ? 0.12 : playing && !P.alive ? 0.3 : 0),
       // night maps let auto exposure open further and show more sensor noise
       grain: ((0.022 + FX.V.supp * 0.03) * fxK + 0.008 + (kc ? 0.025 : 0)) * (ctx.def.grain || 1), expComp: 1.0, expMax: expMax(), time: t, bloom: 0.04, dt,
-      mbx: clamp(turnX / hfov * 0.45, -0.03, 0.03) * fxK, mby: clamp(turnY / CAM.fov * 0.45, -0.03, 0.03) * fxK,
       hurt: playing && P.alive ? clamp((55 - hp) / 55, 0, 1) * 0.85 + FX.V.hurt * 0.25 : 0, flash: FX.V.flash, desat: kc ? 0.22 + FX.V.supp * 0.25 : playing && !P.alive ? 0.75 : FX.V.supp * 0.25,
       scope: CAM.scoped ? 0.435 : 0,
     };
@@ -709,6 +747,7 @@
       } : null,
     });
     if (!firstPerson) { FX.V.vmW = null; FX.V.vmMuzzle = null; }
+    aimPoint(firstPerson && !kc && bodyCam() ? view : null, b, dt);
     // HUD
     if (state === 'play' || state === 'ending') {
       HUD.update(dt, { so: P, fov: CAM.fov, ads: P.ads, spread: P.alive ? WP.spread(P, P.w) : 0, scoped: CAM.scoped, fps: PREF.showFps ? fps : 0, res: DYN.k, mmZoom: 1, cam: CAM, replay: RP.st });
@@ -743,6 +782,11 @@
         if (state === 'play' && MT.player) { RP.record(MT.time); RP.update(dt); }
       }
       this.paused = true; CAM.lastYaw = CAM.lastPitch = undefined; frame(0.0001); return this.stats();
+    },
+    // one frame while the player turns by (dyaw, dpitch) radians in 1/60 s (motion blur and rolling shutter in screenshots)
+    turnFrame(dyaw = 0.07, dpitch = 0) {
+      const P = MT.player; if (!P) return this.stats();
+      this.paused = true; P.yaw += dyaw; P.pitch += dpitch; LOOK[0] = dyaw; LOOK[1] = dpitch; frame(1 / 60); return this.stats();
     },
     cam(x, y, z, yaw, pitch, fovDeg) {
       this.paused = true; state = state === 'menu' ? 'menu' : state;

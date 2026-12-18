@@ -1,4 +1,4 @@
-// ---------- per-frame drawing: static world, soldiers, view model, effects, helmet-cam post ----------
+// ---------- per-frame drawing: static world, soldiers, view model, effects, body-cam post (light shafts, screen reflections) ----------
 const SC = (() => {
   // sun, sky and fog come from the map definition (MAP.DEFS[id].env) when a map is built
   const ENV = {};
@@ -56,7 +56,7 @@ const SC = (() => {
     for (const k in ENV) delete ENV[k];
     Object.assign(ENV, def.env);
     BRINE = def.water || BRINE; SEA = def.sea || SEA; LOOK = def.look || null;
-    GFX.setWeather(def.wet || 0, def.stars || 0);
+    GFX.setWeather(def.wet || 0, def.stars || 0, def.rain || 0);
     const levels = await skyLevels(def.id);
     GFX.setSkyEnv(levels);
     if (levels) ENV.skyEnv = levels;
@@ -99,7 +99,8 @@ const SC = (() => {
     GFX.setLights(v.lights || []);
     // inside a building the first stretch of air is unlit by the sky: push the fog out (eased, so doors do not pop)
     const e = v.eye, inside = (S.rooms || []).some(r => e[0] > r.mn[0] && e[0] < r.mx[0] && e[1] > r.mn[1] && e[1] < r.mx[1] + 1 && e[2] > r.mn[2] && e[2] < r.mx[2]);
-    S.fog0 = damp(S.fog0 || 0, inside ? FOG_INDOOR : 0, 3, v.dt || 0.016); GFX.setFogStart(S.fog0);
+    // (medium and high draw their own dusty air indoors, the light shafts, so the fog keeps further off there)
+    S.fog0 = damp(S.fog0 || 0, inside ? FOG_INDOOR * (GFX.tier() ? 1.8 : 1) : 0, 3, v.dt || 0.016); GFX.setFogStart(S.fog0);
     if (v.post && LOOK && !v.post.look) v.post.look = LOOK;
     // dynamic shadows around the camera (soldiers, dropped objects)
     GFX.shadowBegin('dyn', v.eye[0] + b.f[0] * 8, v.eye[1], v.eye[2] + b.f[2] * 8);
