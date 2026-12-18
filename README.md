@@ -80,13 +80,23 @@ background, and the menu applies it once it arrives.
   tread plate, steel plate and sandbag hessian. They are 1024 pixels with normal and roughness maps, colour-matched to
   the material they replace and GPU-compressed: BC on desktops, ETC2/EAC on phones (36.8 MB each). They apply on both
   maps (the light only on Saltworks).
-- **Props:** 20 scanned Poly Haven models (`hd/props/`, 11.1 MB a device: five 1024-pixel atlas pages and 0.3 MB of
+- **Props:** 26 scanned Poly Haven models (`hd/props/`, 11.3 MB a device: five 1024-pixel atlas pages and 0.5 MB of
   meshes): oil drums, tyres, concrete barriers and blocks, cement bags, electrical cabinets, dead trees, a fallen trunk
-  and a stump, twigs, rocks, stones, manhole covers, rubbish bags, a crate and cardboard boxes. Drums, tyre stacks and
+  and a stump, twigs, rocks, stones, manhole covers, rubbish bags, a crate and cardboard boxes, and building fixtures:
+  security lights over doors, fire alarm bells, CCTV cameras on corners, distribution boards, a floor cabinet and fire
+  hydrants (small items share a 512-pixel slot four ways). Drums, tyre stacks and
   jersey barriers replace their procedural versions; the rest dresses wall bases and corners. Each has two levels of
   detail and is merged per 16 m cell (`src/scan.js`). Without the pack the procedural stand-ins are drawn and the
   collision is the same; small dressing (stones, twigs) only shows with the pack. A device downloads one texture
   family, so the whole pack is about 51 MB.
+- **Buildings:** every opening made by `PROP.wall` is dressed: face frames on both sides, window sills with run-off
+  stains, window frames with mullions, a transom and what is left of the glass, steel door leaves folded flat against
+  the wall with hinges, a kick plate and a handle, roller-shutter guides and the last slats of the curtain. Brick,
+  plaster and sheet walls stand on a chamfered concrete plinth; the foot of every wall is darkened by splash-back and
+  damp in the vertex colour; some corrugated sheets are newer or rustier replacements; free-standing walls get coping.
+  Gutters, downpipes, pack lights, louvred vents, a caged roof ladder and cable trays are placed by the maps. None of
+  this has collision (only the bollards at the hall doors), so movement, cover and sight lines are unchanged. Tunables:
+  `PROP.ARCH` in `src/props.js` (`PROP.ARCH.fine = false` before `MAP.build` leaves out the smallest parts).
 - **Repeats:** on medium and high, every material (generated or scanned) is sampled with anti-tiling: a slow noise
   picks one of eight offsets of the texture per patch and blends neighbours, so stains no longer repeat on a grid.
 
@@ -126,7 +136,7 @@ The pack lives in `hd/saltworks/`. The tools in `tools/hd` make it. They need No
 |---|---|
 | `node build.mjs && node tools/hd/bake.mjs saltworks` | Path-traces the light on the GPU in headless Edge (about 2 minutes on an RTX 3060) and writes `light.bin`, `probes.bin` and `pack.json`. Run it again after changing the map's geometry. `--quick` makes a fast, noisy version. |
 | `node tools/hd/tex.mjs --src <folder>` | Encodes scanned materials from Poly Haven's 2K JPG maps (`<id>_diff_2k.jpg`, `<id>_nor_gl_2k.jpg`, `<id>_arm_2k.jpg`; the default folder, `hd-src/`, is not in git). Needs ffmpeg. `--synthetic` uses test patterns instead, to check scale, orientation and lighting. |
-| `node tools/hd/props.mjs --src <folder>` | Converts Poly Haven models (glTF with 1K JPG maps, one folder per model as downloaded; default `hd-src/models`) into `hd/props/`: two simplified levels of detail per mesh, atlas pages in both texture families. `--only-geo` rewrites only the meshes. Needs ffmpeg. |
+| `node tools/hd/props.mjs --src <folder>` | Converts Poly Haven models (glTF with 1K JPG maps, one folder per model as downloaded; default `hd-src/models`) into `hd/props/`: two simplified levels of detail per mesh, atlas pages in both texture families. `--only-geo` rewrites only the meshes; `--pages 4` re-encodes only the listed atlas pages and keeps the others. A cell marked `small` takes a quarter of a 512-pixel slot. Needs ffmpeg. |
 | `node tools/hd/test.mjs` | Checks the texture encoders: picture quality, and that a GPU decodes every format the same way as the tool's own decoders |
 
 The encoders are written for this project. ETC2 uses its basic and planar modes but not the T and H modes, which

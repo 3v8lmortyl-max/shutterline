@@ -479,9 +479,12 @@ const YARD = (() => {
       PROP.gutter(ctx, [-15.9, zz], [15.9, zz], 8.78, [0, s], { face: [0.2, 0.3] });
       for (const xx of [-15.2, -5.5, 5.5, 15.2]) PROP.downpipe(ctx, xx, face, 8.65, 0, [0, s]);
     }
-    for (const xx of [-7.1, 7.1]) PROP.wallLight(ctx, xx, 2.75, 10.19, 0, { on: true });
+    for (const xx of [-7.1, 7.1]) { PROP.wallLight(ctx, xx, 2.75, 10.19, 0, { on: true }); PROP.conduit(ctx, [[xx, 2.9, 10.2], [xx, 3.6, 10.2], [xx + Math.sign(xx) * 1.0, 3.6, 10.2], [xx + Math.sign(xx) * 1.0, 8.4, 10.2]], [0, -1]); }
+    for (const s of [-1, 1]) PROP.flashing(ctx, [s * 15.9, 10.0], [s * 15.9, 30.0], 8.8, [s, 0], { drop: 0.3 });
     for (const xx of [-10.55, 10.55]) PROP.wallLight(ctx, xx, 2.65, 29.81, PI, { on: true });
     for (const s of [-1, 1]) for (const zz of [12.0, 27.5]) PROP.vent(ctx, s * 15.61, 7.2, zz, s > 0 ? -PI / 2 : PI / 2, 0.9, 0.6);
+    for (const s of [-1, 1]) { PROP.fixture(ctx, 'camera', s * 14.6, 7.4, 10.2, [0, -1]); PROP.fixture(ctx, 'alarm', s * 8.6, 2.6, 10.2, [0, -1]); PROP.fixture(ctx, 'hydrant', s * 12.5, 0, 9.7, [0, -1]); }
+    for (const s of [-1, 1]) PROP.fixture(ctx, 'ubox1', s * 3.3, 0, -4.6, [s, 0]);
     // foreman's office on the south mezzanine (its room first, so it wins over the shed in room lookups)
     const fw = { mat: 'plaster', tint: [0.7, 0.68, 0.62] };
     PROP.wall(ctx, 'x', 26.7, 0.2, -3.6, 3.6, 3.6, 6.4, [[-3.0, -0.8, 4.6, 5.8], [0.8, 3.0, 4.6, 5.8]], fw);
@@ -539,6 +542,8 @@ const YARD = (() => {
     for (const [z0, z1] of [[-4.8, -2.8], [2.8, 4.8]]) { const [a, b] = xr(-34.0, -33.97); lm.box(a, 0, z0 - 0.15, b, 2.55, z0, 0b000010 * 0).box(a, 0, z1, b, 2.55, z1 + 0.15).box(a, 2.4, z0 - 0.15, b, 2.55, z1 + 0.15); }
     P('sign', -33.98, 3.2, 0, -PI / 2, m > 0 ? 'signCrewW' : 'signCrewE', 2.4, 0.62);
     const croom = room(-41.15, 0, -7.15, -34.3, 4.2, 7.15, [0.03, 0.028, 0.026], team + ' crew room');
+    for (const s of [-1, 1]) PROP.fixture(ctx, 'secLight', X(-37.9), 2.42, s * 7.45, [0, s]);
+    PROP.fixture(ctx, 'powerBox', X(-41.15), 1.25, 2.0, [m, 0]);
     for (const zz of [-4.4, 0, 4.4]) P('fluoro', -37.7, 4.15, zz, PI / 2, croom, { r: 7, c: TUBE });
     P('lockers', -40.9, 0, -4.4, -PI / 2, 4); P('lockers', -40.9, 0, 4.4, -PI / 2, 4);
     P('bench', -38.6, 0, -6.75, PI, { w: 2.0 }); P('desk', -36.0, 0, 6.6, 0); P('chair', -36.2, 0, 5.8, 2.9);

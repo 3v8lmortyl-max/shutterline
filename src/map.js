@@ -257,19 +257,30 @@ const MAP = (() => {
     // garage: gutter along the plaza eave, downpipes at its corners, lights either side of the shutter
     PROP.gutter(ctx, [X(-32.9), -8.1], [X(-32.9), 8.1], 5.28, [m, 0], { face: [0.1, 0.3] });
     for (const zz of [-7.55, 7.55]) PROP.downpipe(ctx, X(-33.0), zz, 5.2, 0, [m, 0]);
-    for (const zz of [-3.75, 3.75]) PROP.wallLight(ctx, X(-32.99), 3.85, zz, Yw(-PI / 2));
+    for (const zz of [-3.75, 3.75]) { PROP.wallLight(ctx, X(-32.99), 3.85, zz, Yw(-PI / 2)); PROP.conduit(ctx, [[X(-33.0), 4.0, zz], [X(-33.0), 5.0, zz]], [m, 0]); }
+    PROP.flashing(ctx, [X(-41.4), -8.1], [X(-41.4), 8.1], 5.3, [-m, 0]);
+    for (const s of [-1, 1]) PROP.flashing(ctx, [X(-41.4), s * 8.1], [X(-32.9), s * 8.1], 5.3, [0, s]);
     PROP.vent(ctx, X(-41.31), 3.9, -3.0, Yw(PI / 2), 0.7, 0.5);
+    for (const s of [-1, 1]) PROP.fixture(ctx, 'secLight', X(-38.2), 2.62, s * 8.0, [0, s]);
+    PROP.fixture(ctx, 'camera', X(-33.0), 4.35, -7.35, [m, 0]);
+    PROP.fixture(ctx, 'powerBox', X(-41.0), 1.25, 0.0, [m, 0]);
+    PROP.fixture(ctx, 'hydrant', X(-31.5), 0, -9.55, [0, 1]);
     // wash hall west end: pack lights over the doors, high vents, a caged ladder to the roof, a cable tray inside
-    PROP.wallLight(ctx, X(-20.03), 5.75, -2.4, Yw(PI / 2)); PROP.wallLight(ctx, X(-20.03), 5.75, 2.4, Yw(PI / 2));
-    PROP.wallLight(ctx, X(-20.03), 2.85, 6.65, Yw(PI / 2));
+    for (const zz of [-2.4, 2.4]) { PROP.wallLight(ctx, X(-20.03), 5.75, zz, Yw(PI / 2)); PROP.conduit(ctx, [[X(-20.0), 5.9, zz], [X(-20.0), 8.85, zz]], [-m, 0]); }
+    PROP.conduit(ctx, [[X(-20.0), 3.17, 6.65], [X(-20.0), 3.6, 6.65], [X(-20.0), 3.6, 5.6], [X(-20.0), 8.85, 5.6]], [-m, 0]);
+    PROP.flashing(ctx, [X(-20.1), -10.1], [X(-20.1), 10.1], 9.25, [-m, 0], { drop: 0.3 });
+    PROP.fixture(ctx, 'secLight', X(-20.0), 2.62, 6.65, [-m, 0]);
+    PROP.fixture(ctx, 'alarm', X(-20.0), 3.3, -4.05, [-m, 0]);
+    PROP.fixture(ctx, 'camera', X(-20.0), 8.0, -9.2, [-m, 0]);
     for (const zz of [-6.2, 6.2]) PROP.vent(ctx, X(-20.03), 7.4, zz, Yw(PI / 2), 0.9, 0.6);
     PROP.ladderUp(ctx, X(-20.0), 8.75, 0, 9.25, Yw(PI / 2));
     PROP.cableTray(ctx, [X(-19.7), -9.4], [X(-19.7), -3.8], 3.05, [m, 0]);
     // pump-side sluice hut: gutter over its door, a downpipe
     PROP.gutter(ctx, [X(-15.75), -24.75], [X(-12.85), -24.75], 2.76, [0, 1], { face: [0.25, 0.2] });
     PROP.downpipe(ctx, X(-15.25), -25.0, 2.7, 0, [0, 1]);
-    // west flank shed: a downpipe off its roof and a vent
-    PROP.downpipe(ctx, X(-38.2), -24.0, 2.85, 0, [0, 1], { r: 0.035 });
+    // west flank shed: a gutter and a downpipe off its roof
+    PROP.gutter(ctx, [X(-41.8), -23.8], [X(-37.6), -23.8], 2.88, [0, 1], { face: [0.2, 0.15] });
+    PROP.downpipe(ctx, X(-38.2), -24.0, 2.8, 0, [0, 1], { r: 0.035 });
 
     // ---- north lane (brine ponds)
     // sluice hut
@@ -491,6 +502,8 @@ const MAP = (() => {
       for (const xx of [-3.35, 3.35]) PROP.downpipe(ctx, xx, zz - s * 0.2, 3.7, 0, [0, s]);
     }
     for (const xx of [-1.9, 1.9]) PROP.vent(ctx, xx, 2.95, -21.21, 0, 0.55, 0.4);
+    for (const s of [-1, 1]) PROP.flashing(ctx, [s * 3.8, -21.4], [s * 3.8, -15.4], 3.85, [s, 0], { drop: 0.25 });
+    for (const s of [-1, 1]) PROP.fixture(ctx, 'ubox1', s * 3.6, 0, -17.0, [s, 0]);
     const proom = ctx.room(-3.3, 0, -20.9, 3.3, 3.6, -15.9, [0.1, 0.095, 0.085], 'pump house');
     for (const xx of [-1.6, 1.6]) {
       ob.mat('paint', [0.2, 0.4, 0.55]);
@@ -518,6 +531,8 @@ const MAP = (() => {
     PROP.heap(ctx, 3.9, 27.0, 3.3, 2.8, 5);
     PROP.heap(ctx, 0.0, 23.4, 1.5, 0.7, 6);
     PROP.sign(ctx, 0, 6.42, 20.88, 0, 'signWorks', 3.4, 1.1);
+    PROP.gutter(ctx, [-8.8, 20.9], [8.8, 20.9], 6.38, [0, -1], { streaks: false });
+    for (const s of [-1, 1]) PROP.downpipe(ctx, s * 8.2, 21.12, 6.3, 0, [0, -1]);
     PROP.bulkhead(ctx, -5.5, 5.8, 21.4, PI, -1, { r: 7, c: [1.6, 1.3, 0.8] });
     PROP.bulkhead(ctx, 5.5, 5.8, 21.4, PI, -1, { r: 7, c: [1.6, 1.3, 0.8] });
     ctx.mmRect(-8.6, 21, 8.6, 31.3, 'b');

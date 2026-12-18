@@ -42,6 +42,7 @@ const PROP = (() => {
     pane: 1.05,                                   // widest window pane between mullions
     patch: 0.17,                                  // share of corrugated sheet columns that are odd replacement sheets
     shutterMin: 2.7,                              // floor-level openings at least this wide get roller shutters
+    lap: 2.9,                                     // height of a run of corrugated sheets (end laps between runs)
     wallDecals: 0.55,                             // chance a long enough face of brick, plaster or concrete gets a stain
     fine: true,                                   // small parts (glass shards, hinges, tray rungs, gutter brackets); a cheap
                                                   // build may set PROP.ARCH.fine = false before MAP.build
@@ -143,7 +144,16 @@ const PROP = (() => {
           }
         }
         if (q1 > qa + 1e-4) qd(b, [P(p0, qa, sg * h), P(p1, qa, sg * h), P(p1, q1, sg * h), P(p0, q1, sg * h)], n);
-        if (mat === 'corrugated' && o.patch !== false && b === ctx.lm) sheets(ctx, b, P, n, axis === 'z' ? sg * Math.sign(c || 1) : sg, h, p0, qa === q0 ? q0 : y0 + pl, p1, q1, o);
+        if (mat === 'corrugated' && o.patch !== false && b === ctx.lm) {
+          sheets(ctx, b, P, n, axis === 'z' ? sg * Math.sign(c || 1) : sg, h, p0, qa === q0 ? q0 : y0 + pl, p1, q1, o);
+          // horizontal end laps where one run of sheets overlaps the next, a little proud and darker, every ARCH.lap metres
+          b.mat('corrugated', (o.tint || [1, 1, 1]).map(v => v * 0.72)); b.uv(0.21, 0);
+          for (let yl = (o.floor !== undefined ? o.floor : y0) + ARCH.lap; yl < q1 - 0.3; yl += ARCH.lap) if (yl > q0 + 0.2) {
+            const off = sg * (h + 0.018);
+            qd(b, [P(p0, yl - 0.035, off), P(p1, yl - 0.035, off), P(p1, yl + 0.035, off), P(p0, yl + 0.035, off)], n);
+          }
+          b.uv(); b.mat(mat, o.tint);
+        }
       }
       if (!o.noCol) ctx.W.add(...P(p0, q0, -h), ...P(p1, q1, h), o.cmat || 'concrete', o.flags || W.BLOCK);
     }
@@ -359,6 +369,60 @@ const PROP = (() => {
     ctx.end();
     const yw = yaw, n_ = [-Math.sin(yw), 0, -Math.cos(yw)];
     streak(ctx, [x + n_[0] * 0.01, y - hh / 2, z + n_[2] * 0.01], n_, w * 0.9, 0.9, 0.45, [0.6, 0.5, 0.42]);
+  }
+  // conduit run on a wall: pts are face points, out ([dx, dz]) the face normal; saddles every 0.8 m
+  function conduit(ctx, pts, out, o = {}) {
+    const ob = ctx.obj, k = o.off || 0.025, r = o.r || 0.012, P = pts.map(p => [p[0] + out[0] * k, p[1], p[2] + out[1] * k]);
+    ob.mat('galv', o.tint || [0.55, 0.56, 0.55]).tube(P, r, 5);
+    if (!ARCH.fine) return;
+    for (let i = 0; i + 1 < P.length; i++) {
+      const a = P[i], c = P[i + 1], L = V3.dist(a, c), n = Math.floor(L / 0.8);
+      for (let j = 1; j <= n; j++) { const t = j / (n + 1); ob.cbox(lerp(a[0], c[0], t) - out[0] * 0.006, lerp(a[1], c[1], t), lerp(a[2], c[2], t) - out[1] * 0.006, 0.02 + Math.abs(out[1]) * 0.012, 0.02, 0.02 + Math.abs(out[0]) * 0.012); }
+    }
+  }
+  // metal edge flashing along a roof edge from a to b ([x, z]) whose top is at y, folded down the outward side out
+  function flashing(ctx, a, b, y, out, o = {}) {
+    const ob = ctx.obj, bx = (o0, o1, y0, y1) => {
+      const p = [Math.min(a[0], b[0]) + Math.min(out[0] * o0, out[0] * o1), Math.min(a[1], b[1]) + Math.min(out[1] * o0, out[1] * o1)];
+      const q = [Math.max(a[0], b[0]) + Math.max(out[0] * o0, out[0] * o1), Math.max(a[1], b[1]) + Math.max(out[1] * o0, out[1] * o1)];
+      ob.box(p[0], y0, p[1], q[0], y1, q[1]);
+    };
+    ob.mat(o.mat || 'galv', o.tint || [0.52, 0.53, 0.52]);
+    bx(-0.12, 0.035, y, y + 0.022); bx(0.02, 0.035, y - (o.drop || 0.16), y + 0.022);
+  }
+  // scanned building fixtures (HD pack, tools/hd/props.mjs) with a plain stand-in for the low tier: id, depth (m) of the
+  // scan from its back to its front, and whether it stands on the floor (then it gets a collision box)
+  const FIX = {
+    secLight: { d: 0.42, w: 0.32, h: 0.53 }, alarm: { d: 0.03, w: 0.1, h: 0.14 }, camera: { d: 0.55, w: 0.17, h: 0.29 },
+    powerBox: { d: 0.4, w: 0.46, h: 0.5 }, ubox1: { d: 0.43, w: 0.52, h: 1.12, floor: true }, hydrant: { d: 0.32, w: 0.27, h: 0.8, floor: true, free: true },
+  };
+  // fixture on a wall face point (x, z) at height y (its bottom), facing out along n = [nx, nz] (unit, axis aligned)
+  function fixture(ctx, id, x, y, z, n, o = {}) {
+    const F = FIX[id], yaw = Math.atan2(n[0], n[1]), off = F.free ? 0 : F.d / 2;
+    const cx = x + n[0] * off, cz = z + n[1] * off;
+    ctx.dress(id, cx, y, cz, yaw, { s: o.s || 1 });
+    const b = ctx.rep; ctx.at(cx, y, cz, yaw + PI); // stand-in: local -z out from the wall, like the other fixtures
+    const hw = F.w / 2, hd = F.d / 2;
+    if (id === 'secLight') {
+      b.mat('paint', [0.2, 0.21, 0.21]).box(-0.06, 0.25, -0.05 + hd, 0.06, 0.4, hd).box(-0.03, 0.12, -0.05, 0.03, 0.3, hd - 0.04);
+      b.mat('paint', [0.25, 0.26, 0.26]).box(-0.15, 0.0, -hd, 0.15, 0.22, -0.02);
+      b.mat('glass', [0.7, 0.7, 0.66]).box(-0.13, 0.02, -hd - 0.005, 0.13, 0.2, -hd + 0.01);
+    } else if (id === 'alarm') {
+      b.mat('paint', [0.62, 0.08, 0.06]).pushT(0, F.h / 2, 0, 0, PI / 2).can(0.05, -hd, hd, 10).pop();
+    } else if (id === 'camera') {
+      b.mat('paint', [0.85, 0.85, 0.83]).box(-0.06, 0.1, -hd, 0.06, 0.22, 0.05);
+      b.mat('paint', [0.3, 0.3, 0.3]).box(-0.02, 0.0, 0.05, 0.02, 0.16, hd).box(-0.05, 0.0, hd - 0.02, 0.05, 0.2, hd);
+    } else if (id === 'powerBox') {
+      b.mat('paint', [0.62, 0.63, 0.6]).box(-hw, 0, -hd * 0.6, hw, F.h, hd);
+    } else if (id === 'ubox1') {
+      b.mat('paint', [0.55, 0.57, 0.52]).box(-hw, 0, -hd, hw, F.h, hd);
+      b.mat('concrete', [0.6, 0.6, 0.58]).box(-hw - 0.04, 0, -hd - 0.04, hw + 0.04, 0.08, hd + 0.04);
+    } else if (id === 'hydrant') {
+      b.mat('paint', [0.62, 0.14, 0.08]).lathe([[0.1, 0], [0.09, 0.6], [0.1, 0.66], [0.07, 0.74], [0.001, 0.8]], 10);
+      b.pushT(0, 0.45, 0, 0, 0, PI / 2).can(0.045, -0.15, 0.15, 8).pop();
+    }
+    if (F.floor) ctx.col(-hw, 0, -hd, hw, F.h, hd, 'metal', W.BLOCK, id);
+    ctx.end();
   }
   // fixed steel ladder up a wall face from y0 to y1 at (x, z) (the face point), facing yaw (out from the wall)
   function ladderUp(ctx, x, z, y0, y1, yaw, o = {}) {
@@ -1244,6 +1308,6 @@ const PROP = (() => {
     cabinet, acUnit, tires, cableReel, gasBottles, lockers, bench, desk, chair, console: console_, fluoro, bulkhead, lampPost, bollard, fence, sign, pipe,
     pipeRack, conveyor, hopper, heap, wheel, boxTruck, pickup, forklift, loader, weeds,
     utilityBox, trashBags, woodCrate, cartons, blockRow, deadTree, log, stump, stonesAlong, rubble, cable, patch, puddle,
-    ARCH, streak, gutter, downpipe, wallLight, vent, ladderUp, cableTray,
+    ARCH, streak, gutter, downpipe, wallLight, vent, ladderUp, cableTray, fixture, conduit, flashing,
   };
 })();
