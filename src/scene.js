@@ -116,7 +116,7 @@ const SC = (() => {
     GFX.drawWater(S.water, TG.L.water, BRINE);
     if (S.sea.n) GFX.drawWater(S.sea, TG.L.water, SEA);
     GFX.drawSky();
-    GFX.drawDecals(S.decals, S.decals.length);
+    GFX.drawDecals(S.decals, S.decals.length, S.decals.length, 1); // the map's wear never changes after load
     if (v.decals) v.decals();
     GFX.spriteBegin();
     if (v.sprites) v.sprites();

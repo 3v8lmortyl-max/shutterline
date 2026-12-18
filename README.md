@@ -22,7 +22,10 @@ optional [HD test](#hd-test-saltworks) on Saltworks, which downloads light baked
   a saved 30 moves to 60 once, and **Frame rate limit** in Settings still offers 30). Settings shows the graphics chip
   the browser reports, the quality in use, the picture size and the frame rate. Frames are drawn on every n-th screen refresh, so they
   stay evenly spaced on 90 and 120 Hz screens. Sprites, decals, the world's draw order and the bots' path checks no longer
-  create garbage every frame (about 60 % less in all), so there are fewer collection pauses.
+  create garbage every frame (about 60 % less in all), so there are fewer collection pauses. The HUD no longer makes the
+  browser lay out the page several times a frame (the window size comes from resize events), the minimap redraws 30
+  times a second, decals are rebuilt only when one is added or fades, and the bots look around and plan their first
+  routes on staggered frames. On a phone-speed CPU (4x slowed) this cut frames over 25 ms by about 40 to 60 %.
 - **Play online:** https://3v8lmortyl-max.github.io/shutterline/ works on phones and desktops. On a phone, turn it
   sideways and tap **Deploy**. The first tap puts the game in full screen, which hides the browser's tabs and address
   bar (switch it off in Settings). iPhone Safari doesn't offer full screen to web pages: on an iPhone, tap Share, then

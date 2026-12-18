@@ -316,6 +316,14 @@
 // ---------- math, random numbers, noise and small helpers ----------
 const PI = Math.PI, TAU = PI * 2, DEG = PI / 180;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+// the window's size, kept from resize events: reading innerWidth / innerHeight after the HUD has changed the page forces the
+// browser to lay the page out on the spot, several times a frame (a large share of a phone's frame time)
+const VP = { w: typeof innerWidth !== 'undefined' ? innerWidth : 1, h: typeof innerHeight !== 'undefined' ? innerHeight : 1,
+  read() { VP.w = innerWidth; VP.h = innerHeight; } };
+if (typeof addEventListener !== 'undefined') {
+  addEventListener('resize', VP.read); addEventListener('orientationchange', VP.read);
+  if (typeof visualViewport !== 'undefined' && visualViewport) visualViewport.addEventListener('resize', VP.read);
+}
 const lerp = (a, b, t) => a + (b - a) * t;
 const invLerp = (a, b, x) => clamp((x - a) / (b - a), 0, 1);
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -2005,7 +2013,7 @@ void main() {
 
   // ------------------------------------------------ dynamic sprite and decal buffers
   const MAXS = 2400, MAXD = 600;
-  let sVAO, sVB, sIB, sF32, sU8, dVAO, dVB, dF32, dU8, dIB;
+  let sVAO, sVB, sIB, sF32, sU8, dF32, dU8, dIB, DS = [];
   function initDynamic() {
     // sprites: pos3 f32, uv2 f32, col4 u8, misc4 u8 = 28 bytes
     const sab = new ArrayBuffer(MAXS * 4 * 28); sF32 = new Float32Array(sab); sU8 = new Uint8Array(sab);
@@ -2020,14 +2028,21 @@ void main() {
     gl.bindVertexArray(null);
     // decals: pos3 f32, uv2 f32, col4 u8 = 24 bytes
     const dab = new ArrayBuffer(MAXD * 4 * 24); dF32 = new Float32Array(dab); dU8 = new Uint8Array(dab);
-    dVAO = gl.createVertexArray(); gl.bindVertexArray(dVAO);
-    dVB = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dVB); gl.bufferData(gl.ARRAY_BUFFER, dab.byteLength, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 12);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 24, 20);
     const dx = new Uint16Array(MAXD * 6); for (let k = 0; k < MAXD; k++) dx.set([k * 4, k * 4 + 1, k * 4 + 2, k * 4, k * 4 + 2, k * 4 + 3], k * 6);
-    dIB = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, dIB); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, dx, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
+    dIB = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, dIB); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, dx, gl.STATIC_DRAW);
+    // two decal buffers (0: bullet marks and scorches, 1: the map's wear), each kept until its list changes
+    const mkD = () => {
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, dab.byteLength, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 12);
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 24, 20);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, dIB);
+      gl.bindVertexArray(null);
+      return { vao, vb, ver: -2, k: 0, list: null };
+    };
+    DS = [mkD(), mkD()];
   }
   // sprite list entries: {x,y,z, s (half size), rot, u0,v0,u1,v1, r,g,b,a (0..1, rgb may exceed 1 -> clamped scale), add, sx,sy,sz (stretch dir), st (stretch len)}
   let sCount = 0;
@@ -2077,10 +2092,15 @@ void main() {
     sCount = 0;
   }
   // decals: {p:[x,y,z], n:[nx,ny,nz], t:[tx,ty,tz] (in-plane axis), s, u0,v0,u1,v1, r,g,b,a}
-  function drawDecals(list, count) {
-    if (!count) return;
+  // ver: the caller's change counter; while it (and the list) stay the same, the quads already in the slot's buffer are
+  // drawn again as they are (-1: always rebuild). Rebuilding and uploading every decal every frame cost phones ~2 %.
+  function drawDecals(list, count, ver = -1, slot = 0) {
+    const D = DS[slot];
+    if (!count) { D.ver = -2; return; }
+    const keep = ver >= 0 && ver === D.ver && list === D.list;
     let k = 0;
-    for (let i = 0; i < count && k < MAXD; i++) {
+    if (keep) k = D.k;
+    else for (let i = 0; i < count && k < MAXD; i++) {
       const d = list[i]; if (!d || d.a <= 0.01) continue;
       const n = d.n, t = d.t, bx = n[1] * t[2] - n[2] * t[1], by = n[2] * t[0] - n[0] * t[2], bz = n[0] * t[1] - n[1] * t[0];
       const s = d.s, px = d.p[0] + n[0] * 0.004, py = d.p[1] + n[1] * 0.004, pz = d.p[2] + n[2] * 0.004;
@@ -2092,9 +2112,10 @@ void main() {
       }
       k++;
     }
+    D.ver = ver; D.k = k; D.list = list;
     if (!k) return;
     use(P.decal);
-    gl.bindVertexArray(dVAO); gl.bindBuffer(gl.ARRAY_BUFFER, dVB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, dU8, 0, k * 4 * 24);
+    gl.bindVertexArray(D.vao); if (!keep) { gl.bindBuffer(gl.ARRAY_BUFFER, D.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, dU8, 0, k * 4 * 24); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.DST_COLOR, gl.ZERO); gl.depthMask(false);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -4);
     gl.drawElements(gl.TRIANGLES, k * 6, gl.UNSIGNED_SHORT, 0); stats.draws++;
@@ -10349,7 +10370,7 @@ const WP = (() => {
 const FX = (() => {
   const MAXP = 1600, MAXDEC = 420, MAXOBJ = 90;
   const P = [], VMP = [], TR = [], OBJ = [], LIGHTS = [];
-  const DEC = []; let decN = 0;
+  const DEC = []; let decN = 0, decV = 0; // decV: bumped whenever a decal is added, fades or goes (the renderer rebuilds only then)
   let rooms = [], UV = [], DUV = [], ready = false, outL = [1.25, 1.18, 1.08], glints = [], rainK = 0;
   const RAIN = [];
   const V = { shake: 0, flash: 0, supp: 0, hurt: 0, kick: 0, viewer: null, time: 0, quality: 1, replay: false, since: 0 };
@@ -10406,7 +10427,7 @@ const FX = (() => {
       }
     }
   }
-  function reset() { P.length = 0; VMP.length = 0; TR.length = 0; OBJ.length = 0; LIGHTS.length = 0; DEC.length = 0; decN = 0; V.shake = V.flash = V.supp = V.hurt = V.kick = 0; }
+  function reset() { P.length = 0; VMP.length = 0; TR.length = 0; OBJ.length = 0; LIGHTS.length = 0; DEC.length = 0; decN = 0; decV++; V.shake = V.flash = V.supp = V.hurt = V.kick = 0; }
   // light level for unlit sprites (smoke and dust): dim inside rooms, sunlit outside
   function lightAt(p, o) {
     for (const r of rooms) if (p[0] > r.mn[0] && p[0] < r.mx[0] && p[1] > r.mn[1] - 0.2 && p[1] < r.mx[1] && p[2] > r.mn[2] && p[2] < r.mx[2]) {
@@ -10444,7 +10465,7 @@ const FX = (() => {
     t = [t[0] * c + b[0] * sn, t[1] * c + b[1] * sn, t[2] * c + b[2] * sn];
     const uv = DUV[cellId];
     const d = { p: p.slice(), n: n.slice(), t, s, sy, u0: uv[0], v0: uv[1], u1: uv[2], v1: uv[3], r: col[0], g: col[1], b: col[2], a, life, born: V.time, rp: V.replay };
-    if (DEC.length < MAXDEC) DEC.push(d); else { DEC[decN] = d; decN = (decN + 1) % MAXDEC; }
+    if (DEC.length < MAXDEC) DEC.push(d); else { DEC[decN] = d; decN = (decN + 1) % MAXDEC; } decV++;
   }
   // ------------------------------------------------ objects (casings, magazines, dropped weapons)
   function quatFromM(m) {
@@ -10720,7 +10741,7 @@ const FX = (() => {
     V.shake = Math.max(0, V.shake - dt * 2.2); V.flash = Math.max(0, V.flash - dt * 1.2); V.supp = Math.max(0, V.supp - dt * 0.55);
     V.hurt = Math.max(0, V.hurt - dt * 0.9); V.kick = Math.max(0, V.kick - dt * 8);
     // dynamic decals fade at the end of their life
-    for (const d of DEC) { const age = V.time - d.born; if (age > d.life - 5) d.a = Math.max(0, (d.life - age) / 5); }
+    for (const d of DEC) { const age = V.time - d.born; if (age > d.life - 5) { const a = Math.max(0, (d.life - age) / 5); if (a !== d.a) { d.a = a; decV++; } } }
   }
   function fadeK(q) {
     const k = q.t / q.life;
@@ -10797,9 +10818,9 @@ const FX = (() => {
   function vmSprites() { emit(VMP); }
   const DTMP = [];
   function decals() {
-    if (!V.replay) { GFX.drawDecals(DEC, DEC.length); return; }
+    if (!V.replay) { GFX.drawDecals(DEC, DEC.length, decV); return; }
     DTMP.length = 0; for (const d of DEC) if (d.rp || d.born <= V.since) DTMP.push(d);
-    GFX.drawDecals(DTMP, DTMP.length);
+    GFX.drawDecals(DTMP, DTMP.length, -1);
   }
   // killcam: while on, only what the replay makes is drawn, plus objects and decals older than the replayed window (since, in effects time);
   // turning it off removes everything the replay made, and the live effects that kept running underneath show again
@@ -10808,7 +10829,7 @@ const FX = (() => {
     else {
       V.replay = false;
       for (const list of [P, VMP, TR, LIGHTS, OBJ, later]) for (let i = list.length - 1; i >= 0; i--) if (list[i].rp) list.splice(i, 1);
-      for (const d of DEC) if (d.rp) { d.a = 0; d.life = 0; }
+      for (const d of DEC) if (d.rp) { d.a = 0; d.life = 0; } decV++;
     }
     V.shake = V.flash = V.supp = V.hurt = V.kick = 0;
   }
@@ -13010,7 +13031,9 @@ const BOT = (() => {
       this.rnd = RNG(so.id * 104729 + 7).f;
       this.mem = new Map(); // enemy id -> { t (time visible), last (time seen), p (last pos), v, spotted, heard }
       this.target = null; this.state = 'roam'; this.goal = null; this.path = null; this.pi = 0; this.repath = 0;
-      this.think = 0; this.vis = 0; this.strafe = 0; this.strafeT = 0; this.burst = 0; this.pauseT = 0; this.crouchT = 0; this.crouch = false;
+      // spread the bots' work over frames: each looks around on its own beat (not all in one frame ten times a second), and
+      // at the start each waits a moment before planning its first route (all of them in one frame was a hitch on phones)
+      this.think = 0; this.vis = (so.id % 6) / 60; this.wake = (so.id % 8) * 0.05; this.strafe = 0; this.strafeT = 0; this.burst = 0; this.pauseT = 0; this.crouchT = 0; this.crouch = false;
       this.errY = 0; this.errP = 0; this.acq = 0; this.stuckT = 0; this.lastP = so.pos.slice(); this.jump = false; this.adsHold = false;
       this.nadeT = 0; this.nadeCool = 6 + this.rnd() * 10; this.coverP = null; this.coverT = 0; this.hurtFrom = null; this.lookYaw = so.yaw; this.timeAlive = 0;
       this.time = 0; this.reactT = 0; this.aimBone = 2; this.holdT = 0; this.holdCrouch = false; this.watch = null; this.lastRecP = 0; this.lastRecY = 0;
@@ -13178,6 +13201,7 @@ const BOT = (() => {
       this.time += dt; this.timeAlive += dt;
       const cmd = { mx: 0, mz: 0, dyaw: 0, dpitch: 0, fire: false, firePressed: false, ads: false, sprint: false, crouch: false, jump: false, reload: false, nade: false, lean: 0, sw: -1 };
       if (!so.alive) return cmd;
+      if (this.wake > 0) { this.wake -= dt; return cmd; }
       const dRP = Math.max(0, so.recP - this.lastRecP), dRY = so.recY - this.lastRecY;
       this.lastRecP = so.recP; this.lastRecY = so.recY;
       this.vis -= dt;
@@ -13972,7 +13996,7 @@ const SC = (() => {
     GFX.drawWater(S.water, TG.L.water, BRINE);
     if (S.sea.n) GFX.drawWater(S.sea, TG.L.water, SEA);
     GFX.drawSky();
-    GFX.drawDecals(S.decals, S.decals.length);
+    GFX.drawDecals(S.decals, S.decals.length, S.decals.length, 1); // the map's wear never changes after load
     if (v.decals) v.decals();
     GFX.spriteBegin();
     if (v.sprites) v.sprites();
@@ -14253,7 +14277,7 @@ const HUD = (() => {
   }
   const nd = [0, 0, 0];
   function dmgNums(v, dt) {
-    const cam = v.cam, W2 = innerWidth, H2 = innerHeight;
+    const cam = v.cam, W2 = VP.w, H2 = VP.h;
     for (let i = st.nums.length - 1; i >= 0; i--) {
       const n = st.nums[i]; n.t += dt;
       const life = 1.15;
@@ -14353,7 +14377,7 @@ const HUD = (() => {
     const ap = v.cam && v.cam.aimPx, apT = ap ? `translate(${ap[0].toFixed(1)}px, ${ap[1].toFixed(1)}px)` : '';
     if (E.xh.__t !== apT) { E.xh.style.transform = apT; E.hitm.style.transform = apT; E.xh.__t = apT; }
     if (showX) {
-      const px = Math.tan(v.spread) / Math.tan(v.fov / 2) * (innerHeight / 2);
+      const px = Math.tan(v.spread) / Math.tan(v.fov / 2) * (VP.h / 2);
       const gap = clamp(px, 4, 120).toFixed(1) + 'px';
       if (E.xh.__g !== gap) { E.xh.style.setProperty('--g', gap); E.xh.__g = gap; }
     }
@@ -14406,7 +14430,8 @@ const HUD = (() => {
     cls(E.scope, 'hide', !v.scoped);
     // spotted enemies fade from the minimap
     for (const [s, tt] of st.spotted) { if (tt - dt <= 0 || !s.alive) st.spotted.delete(s); else st.spotted.set(s, tt - dt); }
-    minimap(P, v);
+    // the minimap redraws about 30 times a second (a rotated canvas copy of the whole map is costly on phones)
+    st.mmT = (st.mmT || 0) + dt; if (st.mmT >= 0.03) { st.mmT = 0; minimap(P, v); }
     if (st.big) bigmap(P);
     cls(E.bigmap, 'hide', !st.big);
     if (E.fps) txt(E.fps, v.fps ? v.fps + ' fps' + (v.res && v.res < 1 ? ' · ' + Math.round(v.res * 100) + '% res' : '') : '');
@@ -14467,7 +14492,7 @@ const HUD = (() => {
   // zone control: badges under the score, markers over the zones, and a capture bar while you stand in one
   const zd = [0, 0, 0];
   function zoneHud(P, v) {
-    const cam = v.cam, W2 = innerWidth, H2 = innerHeight;
+    const cam = v.cam, W2 = VP.w, H2 = VP.h;
     const tf = cam ? Math.tan(cam.fov / 2) : 1;
     for (const o of st.zones) {
       const z = o.z, b = o.badge, m = o.mark;
@@ -14741,7 +14766,7 @@ const HUD = (() => {
   function size() {
     const dpr = Math.min(devicePixelRatio || 1, touch ? 2 : 1.5);
     GFX.resize(innerWidth, innerHeight, dpr * q.scale * PREF.scale * (PREF.dynRes === false ? 1 : DYN.k));
-    SIZE.w = innerWidth; SIZE.h = innerHeight;
+    VP.read(); SIZE.w = VP.w; SIZE.h = VP.h;
   }
   function progress(p, label) {
     $('bootBar').style.width = (p * 100).toFixed(1) + '%';
@@ -15290,7 +15315,7 @@ const HUD = (() => {
     const hit = W.ray(e[0], e[1], e[2], f[0], f[1], f[2], 250, W.SOLID), d = clamp(hit >= 0 ? hit : 250, 0.5, 250);
     AIM.d = Math.exp(damp(Math.log(AIM.d), Math.log(d), 14, dt));
     V3.set(AIM.dir, e[0] + f[0] * AIM.d - CAM.eye[0], e[1] + f[1] * AIM.d - CAM.eye[1], e[2] + f[2] * AIM.d - CAM.eye[2]);
-    const dz = V3.dot(AIM.dir, b.f), W2 = innerWidth, H2 = innerHeight, tf = Math.tan(CAM.fov / 2);
+    const dz = V3.dot(AIM.dir, b.f), W2 = VP.w, H2 = VP.h, tf = Math.tan(CAM.fov / 2);
     if (dz < 0.05) { CAM.aimPx = null; return; }
     const w = GFX.warp(W2 / 2 + V3.dot(AIM.dir, b.r) / dz / tf * (H2 / 2), H2 / 2 - V3.dot(AIM.dir, b.u) / dz / tf * (H2 / 2), W2, H2);
     CAM.aimPx = CAM.aimPx || [0, 0]; CAM.aimPx[0] = w[0] - W2 / 2; CAM.aimPx[1] = w[1] - H2 / 2;
@@ -15412,7 +15437,10 @@ const HUD = (() => {
     DISP.skip = 0;
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016); last = now; t += dt;
     fpsN++; fpsT += dt; if (fpsT >= 0.5) { fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
-    if (innerWidth !== SIZE.w || innerHeight !== SIZE.h) size();
+    // the size comes from resize events; once a second (at the start of the frame, before the HUD writes) it is read
+    // directly in case an event was missed
+    if ((DISP.vpT = (DISP.vpT || 0) + dt) > 1) { DISP.vpT = 0; VP.read(); }
+    if (VP.w !== SIZE.w || VP.h !== SIZE.h) size();
     if (!window.__sl.paused && !loading) frame(dt);
     // the first frames after a pause or a menu are often slow for other reasons: only count frames of live play
     dynRes(dt, state === 'play' && !paused && !loading && !window.__sl.paused && last - (DYN.since || 0) > 1000);

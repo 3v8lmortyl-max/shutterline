@@ -3,7 +3,7 @@
 const FX = (() => {
   const MAXP = 1600, MAXDEC = 420, MAXOBJ = 90;
   const P = [], VMP = [], TR = [], OBJ = [], LIGHTS = [];
-  const DEC = []; let decN = 0;
+  const DEC = []; let decN = 0, decV = 0; // decV: bumped whenever a decal is added, fades or goes (the renderer rebuilds only then)
   let rooms = [], UV = [], DUV = [], ready = false, outL = [1.25, 1.18, 1.08], glints = [], rainK = 0;
   const RAIN = [];
   const V = { shake: 0, flash: 0, supp: 0, hurt: 0, kick: 0, viewer: null, time: 0, quality: 1, replay: false, since: 0 };
@@ -60,7 +60,7 @@ const FX = (() => {
       }
     }
   }
-  function reset() { P.length = 0; VMP.length = 0; TR.length = 0; OBJ.length = 0; LIGHTS.length = 0; DEC.length = 0; decN = 0; V.shake = V.flash = V.supp = V.hurt = V.kick = 0; }
+  function reset() { P.length = 0; VMP.length = 0; TR.length = 0; OBJ.length = 0; LIGHTS.length = 0; DEC.length = 0; decN = 0; decV++; V.shake = V.flash = V.supp = V.hurt = V.kick = 0; }
   // light level for unlit sprites (smoke and dust): dim inside rooms, sunlit outside
   function lightAt(p, o) {
     for (const r of rooms) if (p[0] > r.mn[0] && p[0] < r.mx[0] && p[1] > r.mn[1] - 0.2 && p[1] < r.mx[1] && p[2] > r.mn[2] && p[2] < r.mx[2]) {
@@ -98,7 +98,7 @@ const FX = (() => {
     t = [t[0] * c + b[0] * sn, t[1] * c + b[1] * sn, t[2] * c + b[2] * sn];
     const uv = DUV[cellId];
     const d = { p: p.slice(), n: n.slice(), t, s, sy, u0: uv[0], v0: uv[1], u1: uv[2], v1: uv[3], r: col[0], g: col[1], b: col[2], a, life, born: V.time, rp: V.replay };
-    if (DEC.length < MAXDEC) DEC.push(d); else { DEC[decN] = d; decN = (decN + 1) % MAXDEC; }
+    if (DEC.length < MAXDEC) DEC.push(d); else { DEC[decN] = d; decN = (decN + 1) % MAXDEC; } decV++;
   }
   // ------------------------------------------------ objects (casings, magazines, dropped weapons)
   function quatFromM(m) {
@@ -374,7 +374,7 @@ const FX = (() => {
     V.shake = Math.max(0, V.shake - dt * 2.2); V.flash = Math.max(0, V.flash - dt * 1.2); V.supp = Math.max(0, V.supp - dt * 0.55);
     V.hurt = Math.max(0, V.hurt - dt * 0.9); V.kick = Math.max(0, V.kick - dt * 8);
     // dynamic decals fade at the end of their life
-    for (const d of DEC) { const age = V.time - d.born; if (age > d.life - 5) d.a = Math.max(0, (d.life - age) / 5); }
+    for (const d of DEC) { const age = V.time - d.born; if (age > d.life - 5) { const a = Math.max(0, (d.life - age) / 5); if (a !== d.a) { d.a = a; decV++; } } }
   }
   function fadeK(q) {
     const k = q.t / q.life;
@@ -451,9 +451,9 @@ const FX = (() => {
   function vmSprites() { emit(VMP); }
   const DTMP = [];
   function decals() {
-    if (!V.replay) { GFX.drawDecals(DEC, DEC.length); return; }
+    if (!V.replay) { GFX.drawDecals(DEC, DEC.length, decV); return; }
     DTMP.length = 0; for (const d of DEC) if (d.rp || d.born <= V.since) DTMP.push(d);
-    GFX.drawDecals(DTMP, DTMP.length);
+    GFX.drawDecals(DTMP, DTMP.length, -1);
   }
   // killcam: while on, only what the replay makes is drawn, plus objects and decals older than the replayed window (since, in effects time);
   // turning it off removes everything the replay made, and the live effects that kept running underneath show again
@@ -462,7 +462,7 @@ const FX = (() => {
     else {
       V.replay = false;
       for (const list of [P, VMP, TR, LIGHTS, OBJ, later]) for (let i = list.length - 1; i >= 0; i--) if (list[i].rp) list.splice(i, 1);
-      for (const d of DEC) if (d.rp) { d.a = 0; d.life = 0; }
+      for (const d of DEC) if (d.rp) { d.a = 0; d.life = 0; } decV++;
     }
     V.shake = V.flash = V.supp = V.hurt = V.kick = 0;
   }

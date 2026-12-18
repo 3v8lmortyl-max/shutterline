@@ -151,7 +151,7 @@
   function size() {
     const dpr = Math.min(devicePixelRatio || 1, touch ? 2 : 1.5);
     GFX.resize(innerWidth, innerHeight, dpr * q.scale * PREF.scale * (PREF.dynRes === false ? 1 : DYN.k));
-    SIZE.w = innerWidth; SIZE.h = innerHeight;
+    VP.read(); SIZE.w = VP.w; SIZE.h = VP.h;
   }
   function progress(p, label) {
     $('bootBar').style.width = (p * 100).toFixed(1) + '%';
@@ -700,7 +700,7 @@
     const hit = W.ray(e[0], e[1], e[2], f[0], f[1], f[2], 250, W.SOLID), d = clamp(hit >= 0 ? hit : 250, 0.5, 250);
     AIM.d = Math.exp(damp(Math.log(AIM.d), Math.log(d), 14, dt));
     V3.set(AIM.dir, e[0] + f[0] * AIM.d - CAM.eye[0], e[1] + f[1] * AIM.d - CAM.eye[1], e[2] + f[2] * AIM.d - CAM.eye[2]);
-    const dz = V3.dot(AIM.dir, b.f), W2 = innerWidth, H2 = innerHeight, tf = Math.tan(CAM.fov / 2);
+    const dz = V3.dot(AIM.dir, b.f), W2 = VP.w, H2 = VP.h, tf = Math.tan(CAM.fov / 2);
     if (dz < 0.05) { CAM.aimPx = null; return; }
     const w = GFX.warp(W2 / 2 + V3.dot(AIM.dir, b.r) / dz / tf * (H2 / 2), H2 / 2 - V3.dot(AIM.dir, b.u) / dz / tf * (H2 / 2), W2, H2);
     CAM.aimPx = CAM.aimPx || [0, 0]; CAM.aimPx[0] = w[0] - W2 / 2; CAM.aimPx[1] = w[1] - H2 / 2;
@@ -822,7 +822,10 @@
     DISP.skip = 0;
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016); last = now; t += dt;
     fpsN++; fpsT += dt; if (fpsT >= 0.5) { fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
-    if (innerWidth !== SIZE.w || innerHeight !== SIZE.h) size();
+    // the size comes from resize events; once a second (at the start of the frame, before the HUD writes) it is read
+    // directly in case an event was missed
+    if ((DISP.vpT = (DISP.vpT || 0) + dt) > 1) { DISP.vpT = 0; VP.read(); }
+    if (VP.w !== SIZE.w || VP.h !== SIZE.h) size();
     if (!window.__sl.paused && !loading) frame(dt);
     // the first frames after a pause or a menu are often slow for other reasons: only count frames of live play
     dynRes(dt, state === 'play' && !paused && !loading && !window.__sl.paused && last - (DYN.since || 0) > 1000);

@@ -1,6 +1,14 @@
 // ---------- math, random numbers, noise and small helpers ----------
 const PI = Math.PI, TAU = PI * 2, DEG = PI / 180;
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+// the window's size, kept from resize events: reading innerWidth / innerHeight after the HUD has changed the page forces the
+// browser to lay the page out on the spot, several times a frame (a large share of a phone's frame time)
+const VP = { w: typeof innerWidth !== 'undefined' ? innerWidth : 1, h: typeof innerHeight !== 'undefined' ? innerHeight : 1,
+  read() { VP.w = innerWidth; VP.h = innerHeight; } };
+if (typeof addEventListener !== 'undefined') {
+  addEventListener('resize', VP.read); addEventListener('orientationchange', VP.read);
+  if (typeof visualViewport !== 'undefined' && visualViewport) visualViewport.addEventListener('resize', VP.read);
+}
 const lerp = (a, b, t) => a + (b - a) * t;
 const invLerp = (a, b, x) => clamp((x - a) / (b - a), 0, 1);
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };

@@ -1226,7 +1226,7 @@ void main() {
 
   // ------------------------------------------------ dynamic sprite and decal buffers
   const MAXS = 2400, MAXD = 600;
-  let sVAO, sVB, sIB, sF32, sU8, dVAO, dVB, dF32, dU8, dIB;
+  let sVAO, sVB, sIB, sF32, sU8, dF32, dU8, dIB, DS = [];
   function initDynamic() {
     // sprites: pos3 f32, uv2 f32, col4 u8, misc4 u8 = 28 bytes
     const sab = new ArrayBuffer(MAXS * 4 * 28); sF32 = new Float32Array(sab); sU8 = new Uint8Array(sab);
@@ -1241,14 +1241,21 @@ void main() {
     gl.bindVertexArray(null);
     // decals: pos3 f32, uv2 f32, col4 u8 = 24 bytes
     const dab = new ArrayBuffer(MAXD * 4 * 24); dF32 = new Float32Array(dab); dU8 = new Uint8Array(dab);
-    dVAO = gl.createVertexArray(); gl.bindVertexArray(dVAO);
-    dVB = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dVB); gl.bufferData(gl.ARRAY_BUFFER, dab.byteLength, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 12);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 24, 20);
     const dx = new Uint16Array(MAXD * 6); for (let k = 0; k < MAXD; k++) dx.set([k * 4, k * 4 + 1, k * 4 + 2, k * 4, k * 4 + 2, k * 4 + 3], k * 6);
-    dIB = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, dIB); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, dx, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
+    dIB = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, dIB); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, dx, gl.STATIC_DRAW);
+    // two decal buffers (0: bullet marks and scorches, 1: the map's wear), each kept until its list changes
+    const mkD = () => {
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, dab.byteLength, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 12);
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 24, 20);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, dIB);
+      gl.bindVertexArray(null);
+      return { vao, vb, ver: -2, k: 0, list: null };
+    };
+    DS = [mkD(), mkD()];
   }
   // sprite list entries: {x,y,z, s (half size), rot, u0,v0,u1,v1, r,g,b,a (0..1, rgb may exceed 1 -> clamped scale), add, sx,sy,sz (stretch dir), st (stretch len)}
   let sCount = 0;
@@ -1298,10 +1305,15 @@ void main() {
     sCount = 0;
   }
   // decals: {p:[x,y,z], n:[nx,ny,nz], t:[tx,ty,tz] (in-plane axis), s, u0,v0,u1,v1, r,g,b,a}
-  function drawDecals(list, count) {
-    if (!count) return;
+  // ver: the caller's change counter; while it (and the list) stay the same, the quads already in the slot's buffer are
+  // drawn again as they are (-1: always rebuild). Rebuilding and uploading every decal every frame cost phones ~2 %.
+  function drawDecals(list, count, ver = -1, slot = 0) {
+    const D = DS[slot];
+    if (!count) { D.ver = -2; return; }
+    const keep = ver >= 0 && ver === D.ver && list === D.list;
     let k = 0;
-    for (let i = 0; i < count && k < MAXD; i++) {
+    if (keep) k = D.k;
+    else for (let i = 0; i < count && k < MAXD; i++) {
       const d = list[i]; if (!d || d.a <= 0.01) continue;
       const n = d.n, t = d.t, bx = n[1] * t[2] - n[2] * t[1], by = n[2] * t[0] - n[0] * t[2], bz = n[0] * t[1] - n[1] * t[0];
       const s = d.s, px = d.p[0] + n[0] * 0.004, py = d.p[1] + n[1] * 0.004, pz = d.p[2] + n[2] * 0.004;
@@ -1313,9 +1325,10 @@ void main() {
       }
       k++;
     }
+    D.ver = ver; D.k = k; D.list = list;
     if (!k) return;
     use(P.decal);
-    gl.bindVertexArray(dVAO); gl.bindBuffer(gl.ARRAY_BUFFER, dVB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, dU8, 0, k * 4 * 24);
+    gl.bindVertexArray(D.vao); if (!keep) { gl.bindBuffer(gl.ARRAY_BUFFER, D.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, dU8, 0, k * 4 * 24); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.DST_COLOR, gl.ZERO); gl.depthMask(false);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -4);
     gl.drawElements(gl.TRIANGLES, k * 6, gl.UNSIGNED_SHORT, 0); stats.draws++;

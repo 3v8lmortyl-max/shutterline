@@ -65,7 +65,9 @@ const BOT = (() => {
       this.rnd = RNG(so.id * 104729 + 7).f;
       this.mem = new Map(); // enemy id -> { t (time visible), last (time seen), p (last pos), v, spotted, heard }
       this.target = null; this.state = 'roam'; this.goal = null; this.path = null; this.pi = 0; this.repath = 0;
-      this.think = 0; this.vis = 0; this.strafe = 0; this.strafeT = 0; this.burst = 0; this.pauseT = 0; this.crouchT = 0; this.crouch = false;
+      // spread the bots' work over frames: each looks around on its own beat (not all in one frame ten times a second), and
+      // at the start each waits a moment before planning its first route (all of them in one frame was a hitch on phones)
+      this.think = 0; this.vis = (so.id % 6) / 60; this.wake = (so.id % 8) * 0.05; this.strafe = 0; this.strafeT = 0; this.burst = 0; this.pauseT = 0; this.crouchT = 0; this.crouch = false;
       this.errY = 0; this.errP = 0; this.acq = 0; this.stuckT = 0; this.lastP = so.pos.slice(); this.jump = false; this.adsHold = false;
       this.nadeT = 0; this.nadeCool = 6 + this.rnd() * 10; this.coverP = null; this.coverT = 0; this.hurtFrom = null; this.lookYaw = so.yaw; this.timeAlive = 0;
       this.time = 0; this.reactT = 0; this.aimBone = 2; this.holdT = 0; this.holdCrouch = false; this.watch = null; this.lastRecP = 0; this.lastRecY = 0;
@@ -233,6 +235,7 @@ const BOT = (() => {
       this.time += dt; this.timeAlive += dt;
       const cmd = { mx: 0, mz: 0, dyaw: 0, dpitch: 0, fire: false, firePressed: false, ads: false, sprint: false, crouch: false, jump: false, reload: false, nade: false, lean: 0, sw: -1 };
       if (!so.alive) return cmd;
+      if (this.wake > 0) { this.wake -= dt; return cmd; }
       const dRP = Math.max(0, so.recP - this.lastRecP), dRY = so.recY - this.lastRecY;
       this.lastRecP = so.recP; this.lastRecY = so.recY;
       this.vis -= dt;

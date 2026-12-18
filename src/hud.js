@@ -118,7 +118,7 @@ const HUD = (() => {
   }
   const nd = [0, 0, 0];
   function dmgNums(v, dt) {
-    const cam = v.cam, W2 = innerWidth, H2 = innerHeight;
+    const cam = v.cam, W2 = VP.w, H2 = VP.h;
     for (let i = st.nums.length - 1; i >= 0; i--) {
       const n = st.nums[i]; n.t += dt;
       const life = 1.15;
@@ -218,7 +218,7 @@ const HUD = (() => {
     const ap = v.cam && v.cam.aimPx, apT = ap ? `translate(${ap[0].toFixed(1)}px, ${ap[1].toFixed(1)}px)` : '';
     if (E.xh.__t !== apT) { E.xh.style.transform = apT; E.hitm.style.transform = apT; E.xh.__t = apT; }
     if (showX) {
-      const px = Math.tan(v.spread) / Math.tan(v.fov / 2) * (innerHeight / 2);
+      const px = Math.tan(v.spread) / Math.tan(v.fov / 2) * (VP.h / 2);
       const gap = clamp(px, 4, 120).toFixed(1) + 'px';
       if (E.xh.__g !== gap) { E.xh.style.setProperty('--g', gap); E.xh.__g = gap; }
     }
@@ -271,7 +271,8 @@ const HUD = (() => {
     cls(E.scope, 'hide', !v.scoped);
     // spotted enemies fade from the minimap
     for (const [s, tt] of st.spotted) { if (tt - dt <= 0 || !s.alive) st.spotted.delete(s); else st.spotted.set(s, tt - dt); }
-    minimap(P, v);
+    // the minimap redraws about 30 times a second (a rotated canvas copy of the whole map is costly on phones)
+    st.mmT = (st.mmT || 0) + dt; if (st.mmT >= 0.03) { st.mmT = 0; minimap(P, v); }
     if (st.big) bigmap(P);
     cls(E.bigmap, 'hide', !st.big);
     if (E.fps) txt(E.fps, v.fps ? v.fps + ' fps' + (v.res && v.res < 1 ? ' · ' + Math.round(v.res * 100) + '% res' : '') : '');
@@ -332,7 +333,7 @@ const HUD = (() => {
   // zone control: badges under the score, markers over the zones, and a capture bar while you stand in one
   const zd = [0, 0, 0];
   function zoneHud(P, v) {
-    const cam = v.cam, W2 = innerWidth, H2 = innerHeight;
+    const cam = v.cam, W2 = VP.w, H2 = VP.h;
     const tf = cam ? Math.tan(cam.fov / 2) : 1;
     for (const o of st.zones) {
       const z = o.z, b = o.badge, m = o.mark;
