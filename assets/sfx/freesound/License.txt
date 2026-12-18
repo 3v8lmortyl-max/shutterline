@@ -12,3 +12,11 @@ free for any use, personal or commercial, no credit required. Credits kept here 
   hit                   "Bullet Blood 3" by JustInvoke                                           https://freesound.org/s/138480/
 
 Cut from the Freesound high-quality previews (128 kbps MP3), trimmed and faded; packed into src/sfxdata.js by tools/sfx.mjs.
+
+Footsteps (cut into single steps by a script, trimmed and faded):
+  step_hard (1-4)       "footsteps on surfaced road in boots" by Frigus_XIII                    https://freesound.org/s/456428/
+  step_hard (5-6)       "concrete_17a_boots_walk.wav" by sturmankin                             https://freesound.org/s/272253/
+  step_dirt             "Footsteps_Boots_Gritty_Ground_(Gravel).wav" by Nox_Sound               https://freesound.org/s/530589/
+  step_dirt_run         "Footsteps of a runner on gravel" by florianreichelt                    https://freesound.org/s/456038/
+  step_metal            "Metal Footsteps" by SoftDistortionFX                                   https://freesound.org/s/398937/
+  step_grate_run        "Metal Grate Running" by Oilcan03                                       https://freesound.org/s/786977/
