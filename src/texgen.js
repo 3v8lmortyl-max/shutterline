@@ -721,6 +721,14 @@ void main() {
     float n = fbv(uv, vec2(4.0), 4, 515); a = smoothstep(0.1, 0.0, abs(r - 0.7 + (n - 0.5) * 0.2)) * 0.6 + smoothstep(0.75, 0.0, r) * 0.25; c = vec3(0.7, 0.68, 0.64);
   } else if (id == 14) { // salt crust (whitish cannot be multiplied: use soft grey edge)
     float n = fbv(uv, vec2(5.0), 4, 516); a = smoothstep(0.9, 0.3, r + (n - 0.5)) * 0.4; c = vec3(0.8, 0.78, 0.74);
+  } else if (id == 15) { // run-off streaks down a wall from a fixing, sill or gutter (top of the decal = uv.y 0)
+    float x = uv.x * 11.0, cx = floor(x), fx = fract(x);
+    float w = hf1(cx, 517), L = 0.25 + 0.75 * hf1(cx, 518);
+    float line = smoothstep(0.5, 0.15, abs(fx - 0.5 - (w - 0.5) * 0.3)) * step(0.3, w);
+    float n = fbv(uv * vec2(1.0, 0.5), vec2(11.0, 4.0), 4, 519);
+    float run = line * smoothstep(L, L * 0.25, uv.y + (n - 0.5) * 0.25) * (0.55 + 0.45 * w);
+    float wash = smoothstep(0.55, 0.0, uv.y + (n - 0.5) * 0.35) * 0.45;
+    a = clamp(max(run, wash) * smoothstep(1.0, 0.75, abs(p.x)), 0.0, 1.0); c = vec3(0.62, 0.55, 0.48) * (0.85 + n * 0.3);
   } else { a = 0.0; }
   oC = vec4(c, clamp(a, 0.0, 1.0));
 }`;
@@ -738,6 +746,6 @@ void main() {
   }
   // sprite and decal cell ids
   const S = { smoke: [0, 1, 2, 3], spark: 4, glow: 5, flash: [6, 7, 8], chips: 9, drops: 10, dust: 11, mist: 12, ring: 13, fire: 14, dot: 15 };
-  const D = { holeC: [0, 1], holeM: 2, holeW: 3, scorch: 4, blood: 5, grime: 6, oil: 7, crack: 8, tyre: 9, stripe: 10, scuff: 11, splash: 12, stain: 13, salt: 14 };
+  const D = { holeC: [0, 1], holeM: 2, holeW: 3, scorch: 4, blood: 5, grime: 6, oil: 7, crack: 8, tyre: 9, stripe: 10, scuff: 11, splash: 12, stain: 13, salt: 14, streak: 15 };
   return { generate, L, TILE, LIST, COUNT, SPARE, SPR, S, D, get size() { return size; } };
 })();

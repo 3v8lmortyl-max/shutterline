@@ -110,7 +110,7 @@ const MAP = (() => {
     PROP.qd(ctx.far, [[-300, -3.2, -32.6], [300, -3.2, -32.6], [300, 0, -32.6], [-300, 0, -32.6]], [0, 0, -1]);
     W.add(-42.4, 1.15, -32.6, 42.4, 7, -32, 'concrete', W.CLIP, 'clip');
     // south and side boundary walls (precast panels, wire on top)
-    const panel = { mat: 'concreteWall', tint: [0.88, 0.86, 0.82] };
+    const panel = { mat: 'concreteWall', tint: [0.88, 0.86, 0.82], coping: true };
     PROP.wall(ctx, 'x', 32.2, 0.35, -42.4, 42.4, 0, 3.0, [], panel);
     for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 42.2, 0.35, -32, 32.4, 0, 3.0, [], panel);
     W.add(-42.4, 3.0, 32.0, 42.4, 7, 32.4, 'concrete', W.CLIP); W.add(-42.4, 3.0, -32.6, -42, 7, 32.4, 'concrete', W.CLIP); W.add(42, 3.0, -32.6, 42.4, 7, 32.4, 'concrete', W.CLIP);
@@ -145,7 +145,7 @@ const MAP = (() => {
     // props symmetric across their local x mirror with yaw -> -yaw; containers (long along local x) with yaw -> pi - yaw
     const P = (fn, x, y, z, yaw, ...rest) => PROP[fn](ctx, X(x), y, z, fn === 'container' && m < 0 ? PI - yaw : Yw(yaw), ...rest);
     const wallZ = (x, t, z0, z1, y0, y1, holes, o) => PROP.wall(ctx, 'z', X(x), t, z0, z1, y0, y1, holes, o);
-    const wallX = (z, t, x0, x1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.wall(ctx, 'x', z, t, a, b, y0, y1, holes.map(h => [...xr(h[0], h[1]), h[2], h[3]]), o); };
+    const wallX = (z, t, x0, x1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.wall(ctx, 'x', z, t, a, b, y0, y1, holes.map(h => [...xr(h[0], h[1]), h[2], h[3], h[4]]), o); };
     const slab = (x0, z0, x1, z1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.slab(ctx, a, z0, b, z1, y0, y1, holes.map(h => { const [p, q] = xr(h[0], h[2]); return [p, h[1], q, h[3]]; }), o); };
     const col = (x0, y0, z0, x1, y1, z1, mat, fl, tag) => { const [a, b] = xr(x0, x1); W.add(a, y0, z0, b, y1, z1, mat, fl, tag); };
     const room = (x0, y0, z0, x1, y1, z1, fill, name) => { const [a, b] = xr(x0, x1); return ctx.room(a, y0, z0, b, y1, z1, fill, name); };
@@ -157,7 +157,7 @@ const MAP = (() => {
     const gx0 = -41.3, gx1 = -33.0;
     const gw = { mat: 'brick', tint: [0.9, 0.85, 0.8] };
     wallZ(-41.15, 0.3, -7.7, 7.7, 0, 5, [], { ...gw, noEnds: true });
-    wallZ(-33.15, 0.3, -7.7, 7.7, 0, 5, [[-3, 3, 0, 4.2]], { ...gw, noEnds: true });
+    wallZ(-33.15, 0.3, -7.7, 7.7, 0, 5, [[-3, 3, 0, 4.2, 'open']], { ...gw, noEnds: true });
     wallX(-7.85, 0.3, gx0, gx1, 0, 5, [[-39.4, -37.0, 0, 2.5], [-35.6, -34.2, 2.6, 3.6]], gw);
     wallX(7.85, 0.3, gx0, gx1, 0, 5, [[-39.4, -37.0, 0, 2.5], [-35.6, -34.2, 2.6, 3.6]], gw);
     slab(gx0 - 0.1, -8.1, gx1 + 0.1, 8.1, 5.0, 5.3, [[-38.5, -2, -35.8, 2]], { top: 'plate', bot: 'concrete', edge: 'concrete', tint: [0.8, 0.8, 0.78], botTint: [0.85, 0.85, 0.85] });
@@ -209,7 +209,7 @@ const MAP = (() => {
 
     // ---- wash hall: end wall, columns, stairs, landings, floor props
     const hw = { mat: 'corrugated', tint: [0.58, 0.64, 0.66], noTop: true };
-    wallZ(-19.85, 0.3, -9.7, 9.7, 1.0, 9, [[-3.2, 3.2, 1.0, 5.2], [6.0, 7.3, 1.0, 2.5]], { ...hw, noEnds: true });
+    wallZ(-19.85, 0.3, -9.7, 9.7, 1.0, 9, [[-3.2, 3.2, 1.0, 5.2], [6.0, 7.3, 1.0, 2.5]], { ...hw, noEnds: true, floor: 0 });
     wallZ(-19.85, 0.32, -9.7, 9.7, 0, 1.0, [[-3.2, 3.2, 0, 1.0], [6.0, 7.3, 0, 1.0]], { mat: 'concrete', tint: [0.75, 0.74, 0.72], noEnds: true });
     lm.mat('paint', [0.85, 0.75, 0.15]); { const [a, b] = xr(-20.06, -19.98); lm.box(a, 0, -3.45, b, 5.4, -3.2, 4); lm.box(a, 0, 3.2, b, 5.4, 3.45, 4); }
     lm.mat('paint', [0.35, 0.36, 0.36]); { const [a, b] = xr(-19.7, -19.1); lm.box(a, 5.2, -3.4, b, 5.9, 3.4); }
@@ -252,6 +252,35 @@ const MAP = (() => {
     ctx.decal(X(-15.0), 0, 0.5, [0, 1, 0], TG.D.oil, 2.0, [1, 1, 1], 0.5, 1.4);
     ctx.decal(X(-7.0), 0, 3.6, [0, 1, 0], TG.D.grime, 3.5, [1, 1, 1], 0.5, 2.4);
     ctx.decal(X(-9.5), 0, -5.0, [0, 1, 0], TG.D.crack, 3.0, [1, 1, 1], 0.7, 0.9);
+
+    // ---- building fixtures (round 5): gutters, downpipes, lights, vents, a roof ladder, cable trays (all visual)
+    // garage: gutter along the plaza eave, downpipes at its corners, lights either side of the shutter
+    PROP.gutter(ctx, [X(-32.9), -8.1], [X(-32.9), 8.1], 5.28, [m, 0], { face: [0.1, 0.3] });
+    for (const zz of [-7.55, 7.55]) PROP.downpipe(ctx, X(-33.0), zz, 5.2, 0, [m, 0]);
+    for (const zz of [-3.75, 3.75]) { PROP.wallLight(ctx, X(-32.99), 3.85, zz, Yw(-PI / 2)); PROP.conduit(ctx, [[X(-33.0), 4.0, zz], [X(-33.0), 5.0, zz]], [m, 0]); }
+    PROP.flashing(ctx, [X(-41.4), -8.1], [X(-41.4), 8.1], 5.3, [-m, 0]);
+    for (const s of [-1, 1]) PROP.flashing(ctx, [X(-41.4), s * 8.1], [X(-32.9), s * 8.1], 5.3, [0, s]);
+    PROP.vent(ctx, X(-41.31), 3.9, -3.0, Yw(PI / 2), 0.7, 0.5);
+    for (const s of [-1, 1]) PROP.fixture(ctx, 'secLight', X(-38.2), 2.62, s * 8.0, [0, s]);
+    PROP.fixture(ctx, 'camera', X(-33.0), 4.35, -7.35, [m, 0]);
+    PROP.fixture(ctx, 'powerBox', X(-41.0), 1.25, 0.0, [m, 0]);
+    PROP.fixture(ctx, 'hydrant', X(-31.5), 0, -9.55, [0, 1]);
+    // wash hall west end: pack lights over the doors, high vents, a caged ladder to the roof, a cable tray inside
+    for (const zz of [-2.4, 2.4]) { PROP.wallLight(ctx, X(-20.03), 5.75, zz, Yw(PI / 2)); PROP.conduit(ctx, [[X(-20.0), 5.9, zz], [X(-20.0), 8.85, zz]], [-m, 0]); }
+    PROP.conduit(ctx, [[X(-20.0), 3.17, 6.65], [X(-20.0), 3.6, 6.65], [X(-20.0), 3.6, 5.6], [X(-20.0), 8.85, 5.6]], [-m, 0]);
+    PROP.flashing(ctx, [X(-20.1), -10.1], [X(-20.1), 10.1], 9.25, [-m, 0], { drop: 0.3 });
+    PROP.fixture(ctx, 'secLight', X(-20.0), 2.62, 6.65, [-m, 0]);
+    PROP.fixture(ctx, 'alarm', X(-20.0), 3.3, -4.05, [-m, 0]);
+    PROP.fixture(ctx, 'camera', X(-20.0), 8.0, -9.2, [-m, 0]);
+    for (const zz of [-6.2, 6.2]) PROP.vent(ctx, X(-20.03), 7.4, zz, Yw(PI / 2), 0.9, 0.6);
+    PROP.ladderUp(ctx, X(-20.0), 8.75, 0, 9.25, Yw(PI / 2));
+    PROP.cableTray(ctx, [X(-19.7), -9.4], [X(-19.7), -3.8], 3.05, [m, 0]);
+    // pump-side sluice hut: gutter over its door, a downpipe
+    PROP.gutter(ctx, [X(-15.75), -24.75], [X(-12.85), -24.75], 2.76, [0, 1], { face: [0.25, 0.2] });
+    PROP.downpipe(ctx, X(-15.25), -25.0, 2.7, 0, [0, 1]);
+    // west flank shed: a gutter and a downpipe off its roof
+    PROP.gutter(ctx, [X(-41.8), -23.8], [X(-37.6), -23.8], 2.88, [0, 1], { face: [0.2, 0.15] });
+    PROP.downpipe(ctx, X(-38.2), -24.0, 2.8, 0, [0, 1], { r: 0.035 });
 
     // ---- north lane (brine ponds)
     // sluice hut
@@ -400,7 +429,7 @@ const MAP = (() => {
     const sWin = [[-17.5, -15.0, 4.9, 6.8], [-6.0, -3.0, 4.9, 6.8], [3.0, 6.0, 4.9, 6.8], [15.0, 17.5, 4.9, 6.8]];
     const clip = (holes, y0, y1) => holes.filter(h => h[2] < y1 && h[3] > y0).map(h => [h[0], h[1], Math.max(h[2], y0), Math.min(h[3], y1)]);
     for (const [z, D, Wn] of [[-9.85, nDoors, nWin], [9.85, sDoors, sWin]]) {
-      PROP.wall(ctx, 'x', z, 0.3, -20, 20, 1.0, 9, clip([...D, ...Wn], 1.0, 9), hw);
+      PROP.wall(ctx, 'x', z, 0.3, -20, 20, 1.0, 9, clip([...D, ...Wn], 1.0, 9), { ...hw, floor: 0 });
       PROP.wall(ctx, 'x', z, 0.32, -20, 20, 0, 1.0, clip([...D, ...Wn], 0, 1.0), { mat: 'concrete', tint: [0.75, 0.74, 0.72] });
     }
     // roof with skylights
@@ -450,6 +479,16 @@ const MAP = (() => {
     ctx.decal(0, 0, 0, [0, 1, 0], TG.D.oil, 2.5, [1, 1, 1], 0.6, 0.2);
     ctx.decal(-1.5, 0, 6.5, [0, 1, 0], TG.D.crack, 3.2, [1, 1, 1], 0.7, 1.7);
     ctx.mmRect(-20, -10, 20, 10, 'h');
+    // ---- wash hall outside and in: gutters along both eaves, downpipes clear of the doors and windows, bollards
+    // guarding the truck doors, ladder trays of cable along the long walls under the mezzanines (all visual but the bollards)
+    for (const s of [-1, 1]) {
+      PROP.gutter(ctx, [-20.1, s * 10.1], [20.1, s * 10.1], 9.23, [0, s], { face: [0.1, 0.3] });
+      for (const xx of [-19.55, -7.5, 7.5, 19.55]) PROP.downpipe(ctx, xx, s * 10.0, 9.1, 0, [0, s]);
+      PROP.cableTray(ctx, [-19.4, s * 9.7], [19.4, s * 9.7], 3.05, [0, -s]);
+      for (const xx of [-17.0, -11.0, -4.5, 4.5, 11.0, 17.0]) PROP.wallLight(ctx, xx, 3.2, s * 9.68, s > 0 ? 0 : PI, { on: false });
+    }
+    for (const xx of [-12.82, -8.18, 8.18, 12.82]) PROP.bollard(ctx, xx, 10.3, {});
+    for (const xx of [-15.82, -13.68, 13.68, 15.82]) PROP.bollard(ctx, xx, -10.3, {});
     // pump house
     const ph = { mat: 'brick', tint: [0.92, 0.88, 0.84] };
     PROP.wall(ctx, 'z', -3.45, 0.3, -21.2, -15.6, 0, 3.6, [[-19.0, -17.8, 0, 2.3]], ph);
@@ -457,6 +496,14 @@ const MAP = (() => {
     PROP.wall(ctx, 'x', -21.05, 0.3, -3.3, 3.3, 0, 3.6, [[-2.6, -1.0, 1.2, 2.4], [1.0, 2.6, 1.2, 2.4]], { ...ph, noEnds: true });
     PROP.wall(ctx, 'x', -15.75, 0.3, -3.3, 3.3, 0, 3.6, [[-2.8, -1.4, 1.2, 2.4], [1.4, 2.8, 1.2, 2.4], [-0.6, 0.6, 0, 2.3]], { ...ph, noEnds: true });
     PROP.slab(ctx, -3.8, -21.4, 3.8, -15.4, 3.6, 3.85, [], { top: 'concrete', bot: 'plaster', edge: 'concrete', tint: [0.75, 0.73, 0.7] });
+    // gutters front and back, corner downpipes, vents high on the back wall, a ladder up the east side
+    for (const [zz, s] of [[-15.4, 1], [-21.4, -1]]) {
+      PROP.gutter(ctx, [-3.8, zz], [3.8, zz], 3.83, [0, s], { face: [0.2, 0.25] });
+      for (const xx of [-3.35, 3.35]) PROP.downpipe(ctx, xx, zz - s * 0.2, 3.7, 0, [0, s]);
+    }
+    for (const xx of [-1.9, 1.9]) PROP.vent(ctx, xx, 2.95, -21.21, 0, 0.55, 0.4);
+    for (const s of [-1, 1]) PROP.flashing(ctx, [s * 3.8, -21.4], [s * 3.8, -15.4], 3.85, [s, 0], { drop: 0.25 });
+    for (const s of [-1, 1]) PROP.fixture(ctx, 'ubox1', s * 3.6, 0, -17.0, [s, 0]);
     const proom = ctx.room(-3.3, 0, -20.9, 3.3, 3.6, -15.9, [0.1, 0.095, 0.085], 'pump house');
     for (const xx of [-1.6, 1.6]) {
       ob.mat('paint', [0.2, 0.4, 0.55]);
@@ -484,6 +531,8 @@ const MAP = (() => {
     PROP.heap(ctx, 3.9, 27.0, 3.3, 2.8, 5);
     PROP.heap(ctx, 0.0, 23.4, 1.5, 0.7, 6);
     PROP.sign(ctx, 0, 6.42, 20.88, 0, 'signWorks', 3.4, 1.1);
+    PROP.gutter(ctx, [-8.8, 20.9], [8.8, 20.9], 6.38, [0, -1], { streaks: false });
+    for (const s of [-1, 1]) PROP.downpipe(ctx, s * 8.2, 21.12, 6.3, 0, [0, -1]);
     PROP.bulkhead(ctx, -5.5, 5.8, 21.4, PI, -1, { r: 7, c: [1.6, 1.3, 0.8] });
     PROP.bulkhead(ctx, 5.5, 5.8, 21.4, PI, -1, { r: 7, c: [1.6, 1.3, 0.8] });
     ctx.mmRect(-8.6, 21, 8.6, 31.3, 'b');

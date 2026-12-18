@@ -37,6 +37,13 @@ const GEO = {
   trash: { src: 'trashbag', lod: [800, 240] },
   crate: { src: 'wooden_crate_02', lod: [900, 280] },
   carton: { src: 'cardboard_box_01', lod: [600, 180] },
+  // building fixtures (round 5): models face +z with their backs on z = 0 or near it; skip: material names left out
+  secLight: { src: 'security_light', lod: [700, 220] },
+  alarm: { src: 'fire_alarm', lod: [300, 120] },
+  camera: { src: 'security_camera_01', lod: [700, 220] },
+  powerBox: { src: 'power_box_01', lod: [900, 260] },
+  ubox1: { src: 'utility_box_01', lod: [800, 240] },
+  hydrant: { src: 'fire_hydrant', lod: [1200, 360], skip: /^fire_hydrant$/ },
 };
 // Atlas: four cells per page, in this order. tex: the texture set's file prefix; geo: the mesh it dresses.
 const CELLS = [
@@ -48,15 +55,35 @@ const CELLS = [
   { id: 'stump', geo: 'stump', tex: 'tree_stump_01' }, { id: 'branches', geo: 'branches', tex: 'dry_branches_medium_01' },
   { id: 'boulders', geo: 'boulders', tex: 'namaqualand_boulders_01' }, { id: 'stones', geo: 'stones', tex: 'namaqualand_stones_01' },
   { id: 'rock', geo: 'rock', tex: 'rock_07' }, { id: 'manhole', geo: 'manhole', tex: 'water_manhole_cover' },
-  { id: 'trash', geo: 'trash', tex: 'trashbag' }, { id: 'crate', geo: 'crate', tex: 'wooden_crate_02' },
-  { id: 'carton', geo: 'carton', tex: 'cardboard_box_01' }, { id: 'barrier2', geo: 'barrier2', tex: 'concrete_road_barrier_02' },
+  { id: 'trash', geo: 'trash', tex: 'trashbag', small: true }, { id: 'crate', geo: 'crate', tex: 'wooden_crate_02' },
+  { id: 'carton', geo: 'carton', tex: 'cardboard_box_01', small: true }, { id: 'barrier2', geo: 'barrier2', tex: 'concrete_road_barrier_02' },
+  // small cells (a quarter of a big one): fixtures that are small on screen
+  { id: 'secLight', geo: 'secLight', tex: 'security_light', small: true }, { id: 'alarm', geo: 'alarm', tex: 'fire_alarm', small: true },
+  { id: 'camera', geo: 'camera', tex: 'security_camera_01', small: true }, { id: 'powerBox', geo: 'powerBox', tex: 'power_box_01', small: true },
+  { id: 'ubox1', geo: 'ubox1', tex: 'utility_box_01', small: true }, { id: 'hydrant', geo: 'hydrant', tex: 'fire_hydrant_aged', small: true },
 ];
-const PAGES = Math.ceil(CELLS.length / 4);
+// page layout: cells take the 512-pixel slots of a page in order; a small cell takes a quarter of a slot (256 pixels),
+// four of which share one slot. The atlas layers for these pages are few (TG.SPARE), so keep the page count at 5.
+const SLOTS = (() => {
+  const out = []; let page = 0, used = 0, quad = null;
+  for (const c of CELLS) {
+    if (c.small) {
+      if (!quad || quad.n === 4) { if (used === 4) { page++; used = 0; } quad = { page, slot: used++, n: 0 }; }
+      const q = quad.n++, s = quad.slot;
+      out.push({ page: quad.page, x: (s & 1) * CELL + (q & 1) * (CELL / 2), y: (s >> 1) * CELL + (q >> 1) * (CELL / 2), size: CELL / 2 });
+    } else {
+      if (used === 4) { page++; used = 0; quad = null; }
+      const s = used++; out.push({ page, x: (s & 1) * CELL, y: (s >> 1) * CELL, size: CELL });
+    }
+  }
+  return out;
+})();
+const PAGES = SLOTS[SLOTS.length - 1].page + 1;
 // baked ambient occlusion goes into the albedo (the props are probe lit, with no lightmap of their own)
 const AO_K = 0.65;
 
 // ---------- glTF reading: every primitive of every node, in model space, as one triangle list
-function readGltf(dir, id) {
+function readGltf(dir, id, skip) {
   const g = JSON.parse(readFileSync(join(dir, id, id + '.gltf'), 'utf8'));
   const bin = readFileSync(join(dir, id, g.buffers[0].uri));
   const acc = i => {
@@ -82,6 +109,7 @@ function readGltf(dir, id) {
   const visit = (ni, parent) => {
     const n = g.nodes[ni], M = mul(parent, local(n));
     if (n.mesh !== undefined) for (const p of g.meshes[n.mesh].primitives) {
+      if (skip && skip.test((g.materials[p.material] || {}).name || '')) continue;
       const pos = acc(p.attributes.POSITION), nor = acc(p.attributes.NORMAL), uv = acc(p.attributes.TEXCOORD_0), base = P.length / 3;
       for (let k = 0; k < pos.length / 3; k++) {
         const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2];
@@ -169,18 +197,17 @@ function encodePage(job) {
   const { cells, src } = job;
   const alb = new Float32Array(PAGE * PAGE * 3).fill(0.2), nrm = new Float32Array(PAGE * PAGE * 3), rgh = new Float32Array(PAGE * PAGE).fill(0.8);
   for (let i = 0; i < PAGE * PAGE; i++) nrm[i * 3 + 2] = 1;
-  cells.forEach((cell, slot) => {
-    if (!cell) return;
+  cells.forEach(({ cell, slot: S }) => {
     const dir = join(src, GEO[cell.geo].src, 'textures');
     const D = readJpg(join(dir, `${cell.tex}_diff_1k.jpg`)), Nm = readJpg(join(dir, `${cell.tex}_nor_gl_1k.jpg`)), A = readJpg(join(dir, `${cell.tex}_arm_1k.jpg`));
-    const cx = (slot & 1) * CELL, cy = (slot >> 1) * CELL, inner = CELL - 2 * PAD;
+    const cx = S.x, cy = S.y, inner = S.size - 2 * PAD;
     const samp = (I, u, v, c) => { // bilinear, rows from the top of the picture
       const x = Math.min(I.w - 1, Math.max(0, u * I.w - 0.5)), y = Math.min(I.h - 1, Math.max(0, v * I.h - 0.5));
       const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(I.w - 1, x0 + 1), y1 = Math.min(I.h - 1, y0 + 1), fx = x - x0, fy = y - y0;
       const g = (xx, yy) => I.px[(yy * I.w + xx) * 3 + c];
       return (g(x0, y0) * (1 - fx) + g(x1, y0) * fx) * (1 - fy) + (g(x0, y1) * (1 - fx) + g(x1, y1) * fx) * fy;
     };
-    for (let j = 0; j < CELL; j++) for (let i = 0; i < CELL; i++) {
+    for (let j = 0; j < S.size; j++) for (let i = 0; i < S.size; i++) {
       const u = Math.min(1, Math.max(0, (i + 0.5 - PAD) / inner)), t = Math.min(1, Math.max(0, (j + 0.5 - PAD) / inner)), v = 1 - t;
       const o = (cy + j) * PAGE + cx + i;
       const ao = samp(A, u, v, 0) / 255, k = 1 - AO_K * (1 - ao);
@@ -220,12 +247,13 @@ if (!isMainThread) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
   const args = process.argv.slice(2), si = args.indexOf('--src'), src = si >= 0 ? args[si + 1] : join(root, 'hd-src', 'models');
   const onlyGeo = args.includes('--only-geo');
+  const pi = args.indexOf('--pages'), only = pi >= 0 ? args[pi + 1].split(',').map(Number) : null; // re-encode just these pages
   const t0 = Date.now(), say = m => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)} s] ${m}`);
   const out = join(root, 'hd', 'props'); mkdirSync(join(out, 'tex'), { recursive: true });
   // 1. meshes
   const geos = [], blobs = []; let off = 0;
   for (const [id, G] of Object.entries(GEO)) {
-    const m = place(readGltf(src, G.src), G);
+    const m = place(readGltf(src, G.src, G.skip), G);
     const tris = m.idx.length / 3;
     const l0 = tris > G.lod[0] ? simplify(m.pos, m.idx, G.lod[0]) : m.idx, l1 = simplify(m.pos, l0, G.lod[1]);
     const e = encodeGeo(m, [l0, l1]);
@@ -240,14 +268,15 @@ if (!isMainThread) {
   const levels = s => Math.log2(s) + 1, bytes = (s, bpb) => { let n = 0; for (let l = 0; l < levels(s); l++) n += Math.max(1, Math.ceil((s >> l) / 4)) ** 2 * bpb; return n; };
   const expect = bytes(PAGE, 8) + bytes(PAGE, 16) + bytes(RPAGE, 8);
   if (!onlyGeo) {
-    for (const c of CELLS) for (const k of ['diff', 'nor_gl', 'arm']) {
+    for (const c of CELLS.filter((c, i) => !only || only.includes(SLOTS[i].page))) for (const k of ['diff', 'nor_gl', 'arm']) {
       const f = join(src, GEO[c.geo].src, 'textures', `${c.tex}_${k}_1k.jpg`);
       if (!existsSync(f)) { console.error('missing ' + f); process.exit(1); }
     }
+    const todo = Array.from({ length: PAGES }, (_, p) => p).filter(p => !only || only.includes(p));
     let next = 0;
     await Promise.all(Array.from({ length: 2 }, async () => {
-      while (next < PAGES) {
-        const p = next++, cells = [0, 1, 2, 3].map(k => CELLS[p * 4 + k]);
+      while (next < todo.length) {
+        const p = todo[next++], cells = CELLS.map((cell, i) => ({ cell, slot: SLOTS[i] })).filter(c => c.slot.page === p);
         const r = await new Promise((res, rej) => {
           const w = new Worker(fileURLToPath(import.meta.url), { workerData: { cells, src } });
           w.once('message', m => (m.error ? rej(new Error('page ' + p + ': ' + m.error)) : res(m))); w.once('error', rej);
@@ -256,16 +285,16 @@ if (!isMainThread) {
           if (r[fam].length !== expect) throw new Error(`page ${p}.${fam}: ${r[fam].length} bytes, expected ${expect}`);
           writeFileSync(join(out, 'tex', `page${p}.${fam}.bin`), r[fam]);
         }
-        say(`page ${p}: ${cells.filter(Boolean).map(c => c.id).join(', ')}`);
+        say(`page ${p}: ${cells.map(c => c.cell.id).join(', ')}`);
       }
     }));
   }
   // 3. description (the loader checks these sizes)
-  const u = PAD / PAGE, su = (CELL - 2 * PAD) / PAGE;
+  const u = PAD / PAGE;
   const pack = {
     note: 'Scanned props from Poly Haven (CC0); made by tools/hd/props.mjs, loaded by src/scan.js',
     geo: { file: 'geo.bin', bytes: gz.length, raw: raw.length, list: geos },
-    cells: CELLS.map((c, i) => ({ id: c.id, geo: c.geo, page: i >> 2, uv: [+(((i & 1) * CELL) / PAGE + u).toFixed(6), +((((i >> 1) & 1) * CELL) / PAGE + u).toFixed(6), +su.toFixed(6)] })),
+    cells: CELLS.map((c, i) => { const S = SLOTS[i]; return { id: c.id, geo: c.geo, page: S.page, uv: [+(S.x / PAGE + u).toFixed(6), +(S.y / PAGE + u).toFixed(6), +((S.size - 2 * PAD) / PAGE).toFixed(6)] }; }),
     tex: { size: PAGE, rsize: RPAGE, pages: PAGES, bc: { bytes: Array(PAGES).fill(expect) }, etc: { bytes: Array(PAGES).fill(expect) } },
   };
   writeFileSync(join(out, 'pack.json'), JSON.stringify(pack, null, 1) + '\n');

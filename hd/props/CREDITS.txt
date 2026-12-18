@@ -29,3 +29,11 @@ packed into 1024-pixel atlas pages of four cells (ambient occlusion folded into 
 | trash         | https://polyhaven.com/a/trashbag                       | rubbish bags                              |
 | crate         | https://polyhaven.com/a/wooden_crate_02                | a wooden crate                            |
 | carton        | https://polyhaven.com/a/cardboard_box_01               | cardboard boxes                           |
+| secLight      | https://polyhaven.com/a/security_light                 | security lights over doors                |
+| alarm         | https://polyhaven.com/a/fire_alarm                     | fire alarm bells on walls                 |
+| camera        | https://polyhaven.com/a/security_camera_01             | CCTV cameras on building corners          |
+| powerBox      | https://polyhaven.com/a/power_box_01                   | distribution boards inside the spawns     |
+| ubox1         | https://polyhaven.com/a/utility_box_01                 | floor cabinets beside small buildings     |
+| hydrant       | https://polyhaven.com/a/fire_hydrant (aged maps)       | fire hydrants by the buildings            |
+
+The six fixtures (and the rubbish bags and cardboard boxes) sit in 256-pixel quarter cells of page 4.
