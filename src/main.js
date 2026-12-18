@@ -161,6 +161,7 @@
   async function boot() {
     try {
       GFX.st.antitile = q.anti;
+      PROP.ARCH.fine = qname !== 'low'; // low tier skips the smallest architectural parts (about 6k triangles on Saltworks)
       GFX.init(cv);
       GFX.setMSAA(q.msaa);
       size();
