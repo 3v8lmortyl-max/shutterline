@@ -17,6 +17,7 @@ const MD = (() => {
     black: { rec: ['anodized', [0.6, 0.6, 0.64]], furn: ['polymer', [0.9, 0.9, 0.93]], steel: ['gunmetal', [0.55, 0.55, 0.57]] },
     tan: { rec: ['helmet', [0.66, 0.55, 0.4], 1], furn: ['helmet', [0.62, 0.52, 0.37]], steel: ['gunmetal', [0.5, 0.5, 0.52]] },
     olive: { rec: ['gunmetal', [0.42, 0.42, 0.43]], furn: ['helmet', [0.3, 0.32, 0.21]], steel: ['gunmetal', [0.5, 0.5, 0.52]] },
+    ak: { rec: ['gunmetal', [0.3, 0.3, 0.32]], furn: ['wood', [0.56, 0.29, 0.14]], steel: ['gunmetal', [0.44, 0.44, 0.46]] }, // blued steel and laminated wood
   };
 
   // ------------------------------------------------ geometry helpers
@@ -920,21 +921,28 @@ const MD = (() => {
       return b.toMesh();
     }
     // curved, box and stick magazines: a side profile bent forward by 'bend', extruded across x, with grip ribs and a base plate
-    const P = { curve: [0.027, 0.012, 0.055], box: [0.031, 0.0145, 0.02], stick: [0.018, 0.0105, 0.01] }[type] || [0.027, 0.012, 0.03];
+    const P = { curve: [0.027, 0.012, 0.055], ak: [0.029, 0.0125, 0.085], box: [0.031, 0.0145, 0.02], stick: [0.018, 0.0105, 0.01] }[type] || [0.027, 0.012, 0.03];
     const hd = P[0], hx = P[1], bend = P[2];
     const zc = t => -bend * t * t, yAt = t => 0.032 - (L + 0.032) * t;
     const back = [], front = [];
     for (let k = 0; k <= 8; k++) { const t = k / 8; back.push([zc(t) + hd, yAt(t)]); front.push([zc(t) - hd, yAt(t)]); }
     const poly = back.concat(front.reverse());
-    if (type === 'box') { b.mat('gunmetal', [0.5, 0.5, 0.52]); b.edge = 0.9; } else { b.mat('polymer', col === 'black' ? [0.9, 0.9, 0.93] : [0.75, 0.73, 0.7]); b.edge = 0.5; }
+    if (type === 'ak') { b.mat('gunmetal', [0.3, 0.3, 0.32]); b.edge = 0.95; } else if (type === 'box') { b.mat('gunmetal', [0.5, 0.5, 0.52]); b.edge = 0.9; } else { b.mat('polymer', col === 'black' ? [0.9, 0.9, 0.93] : [0.75, 0.73, 0.7]); b.edge = 0.5; }
     ext(b, poly, -hx, hx, 0.0022, 'x', 0.5);
     // ribs across the lower half (anti-slip), a witness window strip on the box magazine
-    b.mat('polymer', [0.7, 0.7, 0.72]); b.edge = 0.45; b.gr = 0.45;
-    for (const s of [-1, 1]) for (let k = 0; k < 6; k++) { const t = 0.46 + k * 0.075, z = zc(t); ext(b, [[z - hd * 0.78, yAt(t) - 0.0016], [z + hd * 0.78, yAt(t) - 0.0016], [z + hd * 0.78, yAt(t) + 0.0016], [z - hd * 0.78, yAt(t) + 0.0016]], s * hx - 0.0009, s * hx + 0.0009, 0.0005, 'x'); }
+    if (type === 'ak') { // stamped steel: three ribs running down each side along the curve
+      b.mat('gunmetal', [0.34, 0.34, 0.36]); b.edge = 1; b.we = 0.5;
+      for (const s of [-1, 1]) for (const off of [-0.55, 0, 0.55]) {
+        const A = [], Bk = []; for (let k = 0; k <= 10; k++) { const t = 0.1 + k * 0.08; A.push([zc(t) + hd * off + 0.0016, yAt(t)]); Bk.push([zc(t) + hd * off - 0.0016, yAt(t)]); }
+        if (!LO) ext(b, A.concat(Bk.reverse()), s * hx - 0.0008, s * hx + 0.0008, 0.0004, 'x', 0.3);
+      }
+      b.we = 0;
+    } else { b.mat('polymer', [0.7, 0.7, 0.72]); b.edge = 0.45; b.gr = 0.45; }
+    if (type !== 'ak') for (const s of [-1, 1]) for (let k = 0; k < 6; k++) { const t = 0.46 + k * 0.075, z = zc(t); ext(b, [[z - hd * 0.78, yAt(t) - 0.0016], [z + hd * 0.78, yAt(t) - 0.0016], [z + hd * 0.78, yAt(t) + 0.0016], [z - hd * 0.78, yAt(t) + 0.0016]], s * hx - 0.0009, s * hx + 0.0009, 0.0005, 'x'); }
     b.gr = 0;
     if (type === 'box') { hole(b, 0.01); for (let k = 0; k < 4; k++) { const t = 0.15 + k * 0.08; b.face([[-hx - 0.0002, yAt(t) - 0.002, zc(t) + hd * 0.2], [-hx - 0.0002, yAt(t) - 0.002, zc(t) + hd * 0.5], [-hx - 0.0002, yAt(t) + 0.002, zc(t) + hd * 0.5], [-hx - 0.0002, yAt(t) + 0.002, zc(t) + hd * 0.2]], [-1, 0, 0], [0, 0, 1], [0, 1, 0]); } }
     const zt = zc(1);
-    b.mat('polymer', [0.6, 0.6, 0.62]); b.edge = 0.55; b.gr = 0.55;
+    if (type === 'ak') { b.mat('gunmetal', [0.32, 0.32, 0.34]); b.edge = 0.95; b.gr = 0.3; } else { b.mat('polymer', [0.6, 0.6, 0.62]); b.edge = 0.55; b.gr = 0.55; }
     ext(b, [[zt - hd - 0.005, -L - 0.013], [zt + hd + 0.004, -L - 0.013], [zt + hd + 0.006, -L - 0.006], [zt + hd + 0.004, -L + 0.002], [zt - hd - 0.004, -L + 0.002]], -hx - 0.0022, hx + 0.0022, 0.0022, 'x', 0.5); // base plate
     b.gr = 0;
     b.mat('gunmetal', [0.5, 0.5, 0.52]); b.edge = 0.9; for (const s of [-1, 1]) bbox(b, s * hx * 0.45 - 0.0015, 0.029, -hd * 0.8, s * hx * 0.45 + 0.0015, 0.0345, hd * 0.6, 0.0006); // feed lips
@@ -1034,6 +1042,133 @@ const MD = (() => {
     return b.toMesh();
   }
 
+  // ------------------------------------------------ AK-47 (AKM pattern): stamped receiver with trunnion rivets, ribbed dust cover,
+  // wooden furniture (stock, pistol grip, lower and upper hand guard), gas tube, tangent rear sight, hooded front sight,
+  // slant brake, cleaning rod, sling loops; the charging handle on the right rides with the bolt carrier
+  function akRifle(id, d) {
+    const f = FIN[d.geo.col], p = d.pts, bore = p.muzzle[1], b = BG(), parts = {};
+    const hw = 0.0163, zB = 0.068, zF = -0.232, yBot = -0.006, yTop = 0.041, sy = p.sight[1];
+    const woodM = (k = 1) => { b.mat('wood', [0.56 * k, 0.29 * k, 0.14 * k]); b.flags = b.paint ? 2 : 0; b.edge = 0.45; b.gr = 0.35; return b; };
+    // ---- receiver: stamped sheet with a thicker lower edge, a little rise at the rear tang
+    finish(b, f, 'rec');
+    ext(b, [[zB, -0.004], [zB, yTop], [zF, yTop], [zF, yBot], [-0.03, yBot], [0.03, yBot], [0.05, yBot + 0.002], [zB - 0.004, -0.006]], -hw, hw, 0.0016, 'x', 0.3);
+    // reinforcing rails along the lower edge and the magazine well lip
+    b.we = 0.4; bbox(b, -hw - 0.0008, yBot, zF + 0.01, hw + 0.0008, yBot + 0.004, zB - 0.01, 0.0008);
+    bbox(b, -hw - 0.0014, yBot - 0.003, p.mag[2] - 0.04, hw + 0.0014, yBot + 0.002, p.mag[2] + 0.036, 0.001); b.we = 0;
+    // magazine well opening, dark
+    hole(b, 0.006); b.face([[-hw + 0.002, yBot - 0.0031, p.mag[2] + 0.033], [hw - 0.002, yBot - 0.0031, p.mag[2] + 0.033], [hw - 0.002, yBot - 0.0031, p.mag[2] - 0.037], [-hw + 0.002, yBot - 0.0031, p.mag[2] - 0.037]], [0, -1, 0], [1, 0, 0], [0, 0, -1]);
+    // rivets: front trunnion (the six-rivet pattern), centre support, rear trunnion; magazine guide dimples above the well
+    finish(b, f, 'steel');
+    if (!LO) for (const s of [-1, 1]) {
+      const x0 = s > 0 ? hw : -hw - 0.0009, x1 = s > 0 ? hw + 0.0009 : -hw;
+      for (const [y, z] of [[0.003, -0.224], [0.018, -0.224], [0.033, -0.224], [0.003, -0.207], [0.018, -0.207], [-0.006, -0.188], [-0.004, -0.02], [0.006, 0.058], [0.022, 0.058], [-0.002, 0.04]]) cylB(b, 'x', 0, y, z, x0, x1, 0.0021, 8, 0.0004);
+      hole(b, 0.05); for (const z of [p.mag[2] - 0.02, p.mag[2] + 0.012]) lathX(b, s > 0 ? hw + 0.0002 : -hw - 0.0002, 0.016, z, [[0.0034, 0], [0.0034, 0.0001]], 10, s > 0 ? { capTop: true } : { capBot: true });
+    }
+    // ejection port on the right, under the dust cover, with the carrier behind it (moving parts below)
+    hole(b, 0.006); b.face([[hw + 0.0003, 0.02, -0.03], [hw + 0.0003, 0.02, -0.112], [hw + 0.0003, yTop - 0.0005, -0.112], [hw + 0.0003, yTop - 0.0005, -0.03]], [1, 0, 0], [0, 0, -1], [0, 1, 0]);
+    finish(b, f, 'rec'); b.we = 0.8; bbox(b, hw - 0.0004, 0.0185, -0.114, hw + 0.0008, 0.0205, -0.028, 0.0003); b.we = 0;
+    // charging slot along the right side of the receiver top
+    hole(b, 0.01); b.face([[hw + 0.0003, yTop - 0.0045, -0.005], [hw + 0.0003, yTop - 0.0045, -0.135], [hw + 0.0003, yTop - 0.0015, -0.135], [hw + 0.0003, yTop - 0.0015, -0.005]], [1, 0, 0], [0, 0, -1], [0, 1, 0]);
+    // ---- dust cover: thin sheet with a rounded top and three stamped ribs, the recoil spring button through its rear
+    finish(b, f, 'rec');
+    const dc = [[-hw - 0.0006, yTop - 0.001], [hw + 0.0006, yTop - 0.001], [hw + 0.0006, yTop + 0.003], [hw - 0.0025, yTop + 0.0085], [0.0085, yTop + 0.0115], [0, yTop + 0.0125], [-0.0085, yTop + 0.0115], [-hw + 0.0025, yTop + 0.0085], [-hw - 0.0006, yTop + 0.003]];
+    ext(b, dc, -0.168, zB + 0.004, 0.001, 'z', 0.9);
+    if (!LO) for (const z of [0.042, -0.012, -0.066]) ext(b, dc.map(([x, y]) => [x * 1.025, yTop + (y - yTop) * 1.06]), z - 0.0035, z + 0.0035, 0.0008, 'z', 0.9);
+    finish(b, f, 'steel'); cylB(b, 'z', 0, yTop + 0.006, 0, zB + 0.003, zB + 0.009, 0.0036, 12, 0.0008);
+    // rear trunnion tang and the stock's steel butt cap at the receiver
+    finish(b, f, 'rec'); ext(b, [[zB - 0.002, 0.0], [zB + 0.012, -0.002], [zB + 0.012, 0.034], [zB - 0.002, 0.039]], -hw + 0.001, hw - 0.001, 0.0012, 'x');
+    // ---- fire controls: the long selector lever on the right (safe up), the magazine release paddle, the trigger and guard
+    finish(b, f, 'steel'); b.gr = 0.3;
+    b.pushT(hw + 0.0012, 0.004, 0.04, 0, 0, 0);
+    ext(b, [[0.006, -0.006], [0.006, 0.006], [-0.012, 0.0065], [-0.075, 0.0185], [-0.098, 0.0215], [-0.1, 0.017], [-0.078, 0.0125], [-0.012, -0.002]], 0, 0.0016, 0.0005, 'x', 0.5);
+    cylB(b, 'x', 0, 0, 0, -0.0012, 0.0028, 0.0058, 12, 0.0008);
+    b.pop(); b.gr = 0;
+    finish(b, f, 'steel'); ext(b, [[p.mag[2] + 0.04, yBot - 0.002], [p.mag[2] + 0.052, yBot - 0.004], [p.mag[2] + 0.056, yBot - 0.016], [p.mag[2] + 0.044, yBot - 0.018], [p.mag[2] + 0.038, yBot - 0.01]], -0.007, 0.007, 0.0012, 'x', 0.5);
+    trigger(b, f, p.mag[2] + 0.06, 0.006, -0.05, yBot - 0.001);
+    // ---- pistol grip: wood, more upright than a modern grip, with a bottom screw
+    woodM(); b.uv(0, 0, 3.5);
+    ext(b, [[0.012, yBot + 0.004], [0.05, yBot + 0.004], [0.054, yBot - 0.006], [0.07, -0.098], [0.066, -0.107], [0.054, -0.111], [0.036, -0.109], [0.031, -0.1], [0.022, -0.06], [0.014, -0.03], [0.01, -0.012]], -0.0142, 0.0142, 0.004, 'x', 0.8);
+    b.uv(0, 0, 1); b.gr = 0;
+    finish(b, f, 'steel'); if (!LO) cylB(b, 'y', 0.051, 0, -0.1065 + 0.06 * 0, -0.111, -0.108, 0.004, 10, 0.0006);
+    // ---- buttstock: wood, dropped, with the steel butt plate and its trap door, a sling loop underneath
+    woodM(0.95); b.uv(0, 0, 2.6);
+    const st = p.stock, sB = st + 0.004;
+    ext(b, [[zB + 0.012, 0.036], [zB + 0.06, 0.03], [sB, 0.013], [sB, -0.118], [sB - 0.03, -0.118], [zB + 0.11, -0.04], [zB + 0.02, -0.01], [zB + 0.012, -0.004]], -0.0185, 0.0185, 0.005, 'x', 0.85);
+    b.uv(0, 0, 1); b.gr = 0;
+    // the wrist is narrower: side scallops (thumb rest)
+    if (!LO) { woodM(0.85); for (const s of [-1, 1]) ext(b, [[zB + 0.03, 0.02], [zB + 0.1, 0.005], [zB + 0.1, -0.02], [zB + 0.03, -0.006]], s * 0.0185 - 0.0006, s * 0.0185 + 0.0006, 0.0004, 'x'); b.gr = 0; }
+    finish(b, f, 'steel'); b.we = 0.7;
+    ext(b, [[sB, 0.014], [sB + 0.007, 0.014], [sB + 0.007, -0.119], [sB, -0.119]], -0.0195, 0.0195, 0.0015, 'x', 0.5);
+    b.we = 0; hole(b, 0.02); if (!LO) b.face([[sB + 0.0072, -0.02, -0.008], [sB + 0.0072, -0.02, 0.008], [sB + 0.0072, -0.044, 0.008], [sB + 0.0072, -0.044, -0.008]].map(([z, y, x]) => [x, y, z]), [0, 0, 1], [1, 0, 0], [0, 1, 0]);
+    finish(b, f, 'steel'); if (!LO) b.tube([[0, -0.07, sB - 0.07], [0, -0.084, sB - 0.064], [0, -0.084, sB - 0.046], [0, -0.07, sB - 0.04]], 0.0016, 6);
+    // ---- barrel group: front trunnion, barrel, gas block at 45 degrees, gas tube, front sight base with hood and post, slant brake
+    finish(b, f, 'steel');
+    lathZW(b, 0, bore, zF + 0.002, [[0.0125, 0], [0.0125, 0.012], [0.0105, 0.016]], 14, { capTop: true });
+    barrel(b, d, f, zF - 0.01, d.geo.bar, 0.0084);
+    const zG = -0.45, zS = -0.545;
+    finish(b, f, 'steel');
+    ext(b, [[-0.0115, bore - 0.0115], [0.0115, bore - 0.0115], [0.0115, bore + 0.008], [0.0095, bore + 0.03], [-0.0095, bore + 0.03], [-0.0115, bore + 0.008]], zG - 0.03, zG, 0.0018, 'z', 0.6);
+    cylB(b, 'z', 0, bore + 0.021, 0, zG, zG - 0.014, 0.0072, 12, 0.0012); // gas tube plug
+    hole(b, 0.02); for (const s of [-1, 1]) if (!LO) lathX(b, s * 0.0116, bore + 0.003, zG - 0.015, [[0.0022, 0], [0.0022, 0.0001]], 8, s > 0 ? { capTop: true } : { capBot: true });
+    finish(b, f, 'steel'); b.we = 0.3; cylB(b, 'z', 0, bore + 0.021, 0, zF + 0.002, zG + 0.002, 0.0086, 14, 0.001); b.we = 0;
+    // front sight base: a block on the barrel with the bayonet lug below and the cleaning rod's seat
+    ext(b, [[-0.0105, bore - 0.0135], [0.0105, bore - 0.0135], [0.0105, bore + 0.012], [0.006, sy - 0.018], [-0.006, sy - 0.018], [-0.0105, bore + 0.012]], zS - 0.022, zS + 0.01, 0.0016, 'z', 0.6);
+    ext(b, [[-0.0045, bore - 0.03], [0.0045, bore - 0.03], [0.0045, bore - 0.012], [-0.0045, bore - 0.012]], zS - 0.012, zS + 0.01, 0.001, 'z');
+    // hood: an open-topped ring around the post
+    if (!LO) { b.pushT(0, sy - 0.007, zS - 0.006, 0, 0, 0); b.tube(Array.from({ length: 11 }, (_, k) => { const a = -0.15 * PI + k * 1.3 * PI / 10; return [Math.cos(a) * 0.0105, Math.sin(a) * 0.0105 + 0.002, 0]; }), 0.0018, 6); b.pop(); }
+    else bbox(b, -0.011, sy - 0.018, zS - 0.01, 0.011, sy + 0.004, zS - 0.002, 0.001);
+    b.we = 0.5; cylB(b, 'y', 0, 0, zS - 0.006, sy - 0.019, sy, 0.0015, 8, 0.0003); b.we = 0; // post
+    // cleaning rod under the barrel, from the sight base back into the hand guard
+    finish(b, f, 'steel'); b.we = 0.4; cylB(b, 'z', 0, bore - 0.0175, 0, zS + 0.012, -0.405, 0.0029, 8, 0.0004);
+    ext(b, [[-0.004, bore - 0.0215], [0.004, bore - 0.0215], [0.004, bore - 0.014], [-0.004, bore - 0.014]], zS + 0.01, zS + 0.022, 0.0008, 'z'); b.we = 0;
+    // slant brake (AKM): a cylinder cut at an angle at the front, with the vent on the left
+    finish(b, f, 'steel');
+    lathZW(b, 0, bore, d.geo.bar + 0.004, [[0.0105, 0], [0.0112, 0.003], [0.0112, 0.04]], 14, { capBot: true });
+    ext(b, [[-0.0112, bore - 0.0112], [0.0112, bore - 0.0112], [0.0112, bore + 0.0112], [-0.0112, bore + 0.0112]], d.geo.bar - 0.036, d.geo.bar - 0.042, 0.001, 'z');
+    hole(b, 0.006); lathZ(b, 0, bore, d.geo.bar - 0.0425, [[0.0055, 0], [0.0055, 0.0002]], 12, { capTop: true });
+    if (!LO) b.face([[-0.0114, bore + 0.003, d.geo.bar - 0.012], [-0.0114, bore + 0.003, d.geo.bar - 0.03], [-0.0114, bore + 0.009, d.geo.bar - 0.03], [-0.0114, bore + 0.009, d.geo.bar - 0.012]], [-1, 0, 0], [0, 0, 1], [0, 1, 0]);
+    // ---- hand guards: lower (wood, swelling under the hand, with grip ridges), upper (wood over the gas tube, two vents)
+    const z0 = zF - 0.004, z1 = -0.398;
+    woodM(); b.uv(0, 0, 3);
+    ext(b, [[-0.0175, bore + 0.006], [-0.019, bore - 0.004], [-0.0175, bore - 0.016], [-0.011, bore - 0.0225], [0.011, bore - 0.0225], [0.0175, bore - 0.016], [0.019, bore - 0.004], [0.0175, bore + 0.006], [0.0105, bore + 0.009], [-0.0105, bore + 0.009]], z1, z0, 0.003, 'z', 0.9);
+    woodM(0.98);
+    ext(b, [[-0.0105, bore + 0.012], [0.0105, bore + 0.012], [0.0115, bore + 0.021], [0.009, bore + 0.0285], [0.004, bore + 0.031], [-0.004, bore + 0.031], [-0.009, bore + 0.0285], [-0.0115, bore + 0.021]], -0.39, zF - 0.004, 0.0022, 'z', 0.9);
+    b.uv(0, 0, 1); b.gr = 0;
+    hole(b, 0.02); if (!LO) for (const s of [-1, 1]) for (const z of [-0.29, -0.33]) b.face([[s * 0.0117, bore + 0.018, z], [s * 0.0117, bore + 0.018, z - 0.02], [s * 0.0117, bore + 0.023, z - 0.02], [s * 0.0117, bore + 0.023, z]].map(v => s > 0 ? v : [v[0], v[1], v[2]]), [s, 0, 0], [0, 0, -s], [0, 1, 0]);
+    // retainers: the steel cap at the front of the lower guard (with the sling loop), the lever at the rear of the upper
+    finish(b, f, 'steel'); b.we = 0.6;
+    ext(b, [[-0.0195, bore + 0.01], [0.0195, bore + 0.01], [0.0198, bore - 0.017], [0.012, bore - 0.0245], [-0.012, bore - 0.0245], [-0.0198, bore - 0.017]], z1 - 0.009, z1 + 0.003, 0.0015, 'z', 0.7);
+    if (!LO) b.tube([[0.0105, bore - 0.022, z1 - 0.003], [0.0175, bore - 0.03, z1 - 0.003], [0.0175, bore - 0.036, z1 - 0.003], [0.008, bore - 0.03, z1 - 0.003]], 0.0014, 6);
+    ext(b, [[-0.0122, bore + 0.009], [0.0122, bore + 0.009], [0.0122, bore + 0.03], [-0.0122, bore + 0.03]], zF - 0.01, zF - 0.002, 0.001, 'z');
+    b.we = 0; finish(b, f, 'steel'); cylB(b, 'x', 0, bore + 0.026, zF - 0.006, hw, hw + 0.006, 0.0032, 10, 0.0006);
+    // ---- rear sight (hidden with an optic): base on the front trunnion, tangent leaf with a slider and the notch at sight height
+    const rb = BG(); finish(rb, f, 'steel');
+    const zR = -0.19;
+    ext(rb, [[-0.0115, yTop], [0.0115, yTop], [0.0115, yTop + 0.012], [0.009, yTop + 0.015], [-0.009, yTop + 0.015], [-0.0115, yTop + 0.012]], zR - 0.045, zR + 0.002, 0.0014, 'z', 0.6);
+    for (const s of [-1, 1]) ext(rb, [[s * 0.0085, yTop + 0.013], [s * 0.0115, yTop + 0.013], [s * 0.0115, yTop + 0.022], [s * 0.0085, yTop + 0.024]], zR - 0.044, zR - 0.02, 0.0006, 'z');
+    rb.pushT(0, yTop + 0.015, zR - 0.004, -0.035, 0, 0);
+    ext(rb, [[-0.0075, 0], [0.0075, 0], [0.0075, sy - yTop - 0.015], [0.0025, sy - yTop - 0.015], [0.0012, sy - yTop - 0.0185], [-0.0012, sy - yTop - 0.0185], [-0.0025, sy - yTop - 0.015], [-0.0075, sy - yTop - 0.015]], -0.035, 0, 0.0005, 'z', 0.3);
+    finish(rb, f, 'rec'); rb.we = 0.7; bbox(rb, -0.0095, 0.004, -0.024, 0.0095, 0.0085, -0.014, 0.0008); rb.we = 0; // slider
+    rb.pop();
+    parts.rear = rb.toMesh();
+    // ---- moving parts: the charging handle on the carrier (pulled back on an empty reload), the carrier seen through the port
+    const c = BG(); finish(c, f, 'steel'); c.gr = 0.35; c.we = 0.4;
+    ext(c, [[-0.128, yTop - 0.0055], [-0.1, yTop - 0.0055], [-0.1, yTop - 0.001], [-0.128, yTop - 0.001]], hw, hw + 0.012, 0.0008, 'x');
+    c.pushT(hw + 0.012, yTop - 0.003, -0.12, 0, 0, 0.18); cylB(c, 'x', 0, 0, 0, 0, 0.014, 0.0058, 12, 0.0016); c.pop();
+    c.gr = 0; c.we = 0;
+    parts.ch = c.toMesh(); parts.chMax = 0.105; parts.chP = [hw + 0.02, yTop - 0.001, -0.12]; parts.chHand = [0.006, -0.026, 0.016];
+    const bf = BW(0.9); bf.mat('gunmetal', [0.6, 0.6, 0.62]); bf.we = 0.4;
+    bbox(bf, hw - 0.004, 0.021, -0.11, hw - 0.0003, yTop - 0.0015, -0.032, 0.0012);
+    bf.mat('gunmetal', [0.75, 0.75, 0.78]); bf.we = 0.9; bbox(bf, hw - 0.0012, bore - 0.004, -0.078, hw - 0.0002, bore + 0.006, -0.05, 0.0006);
+    parts.portF = bf.toMesh();
+    const bb2 = BW(0.9); hole(bb2, 0.004); bb2.face([[hw - 0.0001, 0.021, -0.032], [hw - 0.0001, 0.021, -0.11], [hw - 0.0001, yTop - 0.0015, -0.11], [hw - 0.0001, yTop - 0.0015, -0.032]], [1, 0, 0], [0, 0, -1], [0, 1, 0]);
+    bb2.mat('gunmetal', [0.6, 0.6, 0.62]); bb2.we = 1; bbox(bb2, hw - 0.006, 0.021, -0.048, hw - 0.0003, yTop - 0.0015, -0.032, 0.0012);
+    bb2.mat('gunmetal', [0.85, 0.66, 0.34]); bb2.we = 0.2; lathZ(bb2, hw - 0.006, bore, -0.07, [[0.0055, 0], [0.0055, 0.022], [0.004, 0.027]], 8, { capTop: true });
+    parts.portB = bb2.toMesh();
+    parts.base = b.toMesh();
+    return parts;
+  }
+
   // ------------------------------------------------ build everything (needs GFX and the texture layers)
   const M = { soldier: {}, arms: {}, gun: {}, gunLo: {}, optic: {}, comp: null, grip: null, nade: null, casing: {}, mag: {}, magX: {} };
   let ready = false;
@@ -1044,8 +1179,8 @@ const MD = (() => {
     if (typeof TP !== 'undefined') TP.buildAll();
     for (const id in WP.DEFS) {
       const d = WP.DEFS[id];
-      M.gun[id] = d.kind === 'pistol' ? pistol(d) : rifle(id, d);
-      LO = true; M.gunLo[id] = d.kind === 'pistol' ? pistol(d) : rifle(id, d); LO = false;
+      M.gun[id] = d.kind === 'pistol' ? pistol(d) : d.geo.ak ? akRifle(id, d) : rifle(id, d);
+      LO = true; M.gunLo[id] = d.kind === 'pistol' ? pistol(d) : d.geo.ak ? akRifle(id, d) : rifle(id, d); LO = false;
       const mt = d.revolver ? 'speed' : d.kind === 'pistol' ? 'pistol' : d.geo.magT;
       if (mt !== 'tube') {
         M.mag[id] = magazine(mt, d.geo.magL || 0.1, d.geo.col);

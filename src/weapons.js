@@ -16,6 +16,13 @@ const WP = (() => {
       pts: { grip: [0, -0.045, 0.012], fore: [0, -0.012, -0.29], mag: [0, -0.06, -0.075], stock: 0.27, muzzle: [0, 0.034, -0.58], sight: [0, 0.098, 0.02], rail: [0, 0.079, -0.06] },
       geo: { rec: [0.06, 0.072, 0.075, -0.19], hg: [-0.19, -0.42, 0.05], bar: -0.56, magT: 'curve', magL: 0.2, stockT: 'adj', col: 'black' },
     },
+    vostok: {
+      name: 'AK-47', cls: 'Assault rifle', kind: 'rifle', auto: true, d0: 38, d1: 28, r0: 30, r1: 66, rpm: 600, mag: 30, res: 120,
+      rl: 2.35, rle: 3.0, eq: 0.5, ads: 0.26, mv: 0.93, hip: 0.052, adsS: 0.0019, mov: 0.03, rv: 0.0128, rh: 0.0064, rb: 0.24, kick: 1.12, pen: 1.25,
+      snd: 'ak', calib: '7.62', zoomIron: 1.15, sway: 1.1, ejectV: [3.6, 1.1, -0.4],
+      pts: { grip: [0, -0.045, 0.02], fore: [0, 0.012, -0.31], mag: [0, -0.009, -0.098], stock: 0.27, muzzle: [0, 0.036, -0.62], sight: [0, 0.079, 0.04], rail: [0, 0.0685, -0.04] },
+      geo: { rec: [0.059, 0.07, 0.068, -0.232], hg: [-0.232, -0.398, 0.04], bar: -0.578, magT: 'ak', magL: 0.21, stockT: 'fixed', col: 'ak', ak: true, irons: true }, // no rail: iron sights only
+    },
     bastion: {
       name: 'Bastion R62', cls: 'Battle rifle', kind: 'rifle', auto: true, d0: 42, d1: 33, r0: 34, r1: 75, rpm: 590, mag: 20, res: 80,
       rl: 2.3, rle: 2.85, eq: 0.48, ads: 0.27, mv: 0.91, hip: 0.056, adsS: 0.0018, mov: 0.03, rv: 0.0165, rh: 0.0062, rb: 0.45, kick: 1.35, pen: 1.25,
@@ -87,7 +94,7 @@ const WP = (() => {
       geo: { col: 'black' },
     },
   };
-  const PRIMARY = ['kestrel', 'talon', 'bastion', 'wasp', 'hornet', 'breacher', 'lance', 'heron', 'anvil'], SECONDARY = ['picket', 'warden'];
+  const PRIMARY = ['kestrel', 'vostok', 'talon', 'bastion', 'wasp', 'hornet', 'breacher', 'lance', 'heron', 'anvil'], SECONDARY = ['picket', 'warden'];
   // optics: h sight height above the rail, zoom, relief (eye distance), ads time factor
   const OPTICS = {
     iron: { name: 'Iron sights', h: 0, zoom: 0, relief: 0.16, adsK: 1 },
@@ -107,7 +114,7 @@ const WP = (() => {
   function stats(id, opt = {}) {
     const d = DEFS[id], s = Object.assign({}, d);
     s.id = id;
-    s.optic = d.kind === 'pistol' ? 'iron' : (opt.optic || d.defOptic || 'iron');
+    s.optic = d.kind === 'pistol' || d.geo.irons ? 'iron' : (opt.optic || d.defOptic || 'iron');
     const o = OPTICS[s.optic];
     s.zoom = o.zoom || d.zoomIron; s.relief = o.relief; s.scope = !!o.scope;
     s.ads = d.ads * o.adsK;

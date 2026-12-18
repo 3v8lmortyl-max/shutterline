@@ -80,7 +80,8 @@ const ok = (c, what) => { if (!c) { fails++; console.log('FAIL', what); } };
   AU.listen([-37, 1.6, 0], 0, null); AU.st.echoT = 0; AU.update(1 / 60, true);
   const taps = AU.taps();
   console.log('garage taps', JSON.stringify(taps));
-  ok(taps.filter(t => t.on).length >= taps.length - 1, 'garage: echo taps find the walls');
+  // walls closer than CFG.echo.near are the room reverb's job (short delays comb into a metallic ring): taps that are on are distinct slaps
+  ok(taps.some(t => t.on) && taps.every(t => !t.on || t.d >= 0.04), 'garage: echo taps find the walls, only as distinct slaps');
   ok(taps.every(t => !t.on || (t.d > 0.005 && t.d < 0.2)), 'garage: echo delays are short (slapback)');
   // reverb follows the space: in the hall its own reverb is full and the yard's comes in duller
   AU.listen([-9, 1.6, 1], 0, null); AU.update(1 / 60, true);

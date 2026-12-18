@@ -21,7 +21,7 @@ const AU = (() => {
     // [gain, low-pass Hz] for a space's reverb heard from another space: a room heard from outside, the yard heard from inside, room to room
     leak: { inOut: [0.32, 1100], outIn: [0.42, 2600], inIn: [0.16, 700] },
     irLen: { out: 2.4, small: 0.6, mid: 1.6, hall: 2.6 }, irLite: 0.7, // reverb lengths (s); phones use irLite of them
-    echo: { rays: 8, raysLite: 6, max: 160, near: 1.8, g0: 0.35, d0: 4, every: 0.2 }, // geometric echoes off the walls around you
+    echo: { rays: 8, raysLite: 6, max: 160, near: 7, g0: 0.3, d0: 4, every: 0.2 }, // geometric echoes off the walls around you
     occl: { maxDb: 42, diffDb: 4, floor: 0.05 },  // walls: most loss, least loss of a path bent round a corner or over cover, quietest gain
     agc: { thr: -20, knee: 12, ratio: 2.5, att: 0.003, rel: 0.38, make: 1.3 }, // body cam mic AGC; make = make-up gain
     lim: { thr: -2.5, knee: 0, ratio: 20, att: 0.001, rel: 0.09 }, clip: 0.93,  // limiter, then a soft clipper that holds peaks under 1
@@ -104,6 +104,7 @@ const AU = (() => {
     burst: { f0: 84, td: 0.08, crack: 0.9, lp: 6600, bd: 0.042, mech: [[2600, 0.028, 0.12], [4200, 0.02, 0.08]], len: 0.5, tail: 0.15, body: 0.95 },
     pdw: { f0: 118, td: 0.05, crack: 0.62, lp: 7600, bd: 0.026, mech: [[3200, 0.022, 0.16], [5000, 0.016, 0.1]], len: 0.38, tail: 0.1, body: 0.72 },
     sniper: { f0: 48, td: 0.17, crack: 1.4, lp: 7200, bd: 0.075, mech: [[1900, 0.05, 0.1], [3000, 0.035, 0.06]], len: 1.0, tail: 0.32, body: 1.4 },
+    ak: { f0: 66, td: 0.105, crack: 1.0, lp: 5600, bd: 0.058, mech: [[1900, 0.035, 0.12], [3000, 0.025, 0.08]], len: 0.65, tail: 0.2, body: 1.15 },
     revolver: { f0: 90, td: 0.085, crack: 1.05, lp: 6400, bd: 0.05, mech: [[2500, 0.03, 0.1]], len: 0.62, tail: 0.2, body: 1.05 },
   };
   function gunNear(g) {
@@ -248,7 +249,7 @@ const AU = (() => {
       const g = GUN[k], c = SFXD.guns.clips[k]; if (!c) continue;
       BUF['gun_' + k] = c.map(cl => {
         const s = N.cut(cl), x = new Float32Array(s.length + len(0.02));
-        x.set(s); modes(x, g.mech, len(0.004), 0.05);
+        x.set(s);
         fade(x, 0.02); peak([x], 0.95 * Math.min(1, 0.55 + 0.32 * g.body)); return mk([x]);
       });
       const f = F && SFXD.far.clips[k]; if (!f) continue;
@@ -462,14 +463,14 @@ const AU = (() => {
       if (sparse) for (let i = 0; i < n; i++) if (rnd() < sparse) x[i] = 0; else x[i] /= Math.sqrt(1 - sparse);
       x = filt(filt(x, 'lp', t => bright * Math.exp(-t / (s * 0.5)) + 300), 'hp', hp);
       for (let i = 0; i < n; i++) { const t = i / SR; x[i] *= Math.exp(-t / decay) * Math.min(1, t / 0.008); }
-      for (const [d, a] of early) { const o = len(d * (ch ? 1.07 : 1) + (ch ? 0.002 : 0)); for (let i = 0; i < 96 && o + i < n; i++) x[o + i] += (rnd() * 2 - 1) * a * Math.exp(-i / 16); }
+      for (const [d, a] of early) for (let j = 0; j < 5; j++) { const o = len(d * (0.72 + rnd() * 0.56) + (ch ? 0.0013 : 0)), aa = a * 0.42 * (0.6 + rnd() * 0.4), w = 10 + rnd() * 30; for (let i = 0; i < 160 && o + i < n; i++) x[o + i] += (rnd() * 2 - 1) * aa * Math.exp(-i / w); }
       fade(x, s * 0.15); out.push(x);
     }
     peak(out, 0.5); return mk(out);
   }
   // the four spaces: decay (s), brightness, early reflections [[delay s, level]], sparseness, high-pass
   const SPACE = {
-    out: [0.5, 2000, [[0.07, 0.5], [0.15, 0.42], [0.24, 0.36], [0.37, 0.3], [0.55, 0.22], [0.8, 0.12]], 0.985, 90],
+    out: [0.5, 2000, [[0.07, 0.5], [0.15, 0.42], [0.24, 0.36], [0.37, 0.3], [0.55, 0.22], [0.8, 0.12]], 0.93, 90],
     small: [0.12, 6500, [[0.004, 0.6], [0.007, 0.5], [0.011, 0.42], [0.016, 0.32], [0.022, 0.2]], 0, 140],
     mid: [0.34, 5200, [[0.009, 0.5], [0.015, 0.45], [0.022, 0.4], [0.033, 0.3], [0.047, 0.2]], 0, 90],
     hall: [0.62, 3800, [[0.018, 0.5], [0.029, 0.45], [0.041, 0.38], [0.06, 0.3], [0.085, 0.22], [0.12, 0.15]], 0, 60],
@@ -483,6 +484,7 @@ const AU = (() => {
     burst: x => { click(x, 0, 3500, 0.4); click(x, len(0.016), 2300, 0.8); modes(x, [[rr(900, 960), 0.08, 0.1], [rr(1750, 1820), 0.05, 0.06]], len(0.005), 0.02); },
     br: x => { click(x, 0, 3000, 0.45); click(x, len(0.022), 1800, 1); thud(x, len(0.022), 150, 0.02, 0.25); modes(x, [[rr(640, 690), 0.11, 0.13], [rr(1300, 1380), 0.07, 0.07]], len(0.008), 0.02); },
     dmr: x => { click(x, 0, 2900, 0.45); click(x, len(0.024), 1750, 1); thud(x, len(0.024), 140, 0.02, 0.25); modes(x, [[rr(600, 650), 0.12, 0.12], [rr(1250, 1320), 0.07, 0.06]], len(0.008), 0.02); },
+    ak: x => { click(x, len(0.004), 1500, 1); thud(x, len(0.004), 130, 0.022, 0.3); rattle(x, len(0.01), 0.04, 0.18); },
     lmg: x => { click(x, len(0.004), 1600, 1); thud(x, len(0.004), 120, 0.025, 0.35); rattle(x, len(0.012), 0.05, 0.22); modes(x, [[rr(520, 570), 0.08, 0.1]], len(0.006), 0.03); },
     smg: x => { click(x, 0, 3200, 0.4); click(x, len(0.012), 2600, 0.8); modes(x, [[rr(1080, 1150), 0.06, 0.1], [rr(2200, 2300), 0.035, 0.05]], len(0.004), 0.02); },
     pdw: x => { click(x, 0, 3400, 0.35); click(x, len(0.01), 2800, 0.7); modes(x, [[rr(1250, 1330), 0.05, 0.09]], len(0.004), 0.02); },
@@ -777,24 +779,25 @@ const AU = (() => {
     st.tinn = Math.max(st.tinn, k); st.muffle = Math.max(st.muffle, m);
   }
   // rounds big enough to ring the ears when fired in a room
-  const LOUD = { sniper: 1, sg: 0.9, revolver: 0.8, dmr: 0.8, br: 0.7, lmg: 0.5, ar: 0.4, burst: 0.4, pistol: 0.35, smg: 0.3, pdw: 0.3 };
+  const LOUD = { ak: 0.7, sniper: 1, sg: 0.9, revolver: 0.8, dmr: 0.8, br: 0.7, lmg: 0.5, ar: 0.4, burst: 0.4, pistol: 0.35, smg: 0.3, pdw: 0.3 };
   onShow('fire', e => {
     const cls = e.s.snd, k = 'gun_' + cls;
     if (me(e.so)) {
       const inside = L.env !== 'out';
-      play(k, { vol: 0.8, rev: inside ? 0.55 : 0.35, echo: 1 });
-      play('mech_' + cls, { vol: 0.3, delay: 0.003, jit: 0.05 });
-      if (inside) ring((L.env === 'small' ? 0.32 : L.env === 'mid' ? 0.16 : 0.08) * (LOUD[cls] || 0.4), 0.06 * (LOUD[cls] || 0.4));
+      play(k, { vol: 0.8, rev: inside ? 0.5 : 0.32, echo: inside ? 0 : 0.8, jit: 0.04 });
+      if (!st.recGuns) play('mech_' + cls, { vol: 0.3, delay: 0.003, jit: 0.05 });
+      // indoors the report dulls your hearing a little (no ringing tone: that is kept for explosions)
+      if (inside) ring(0, (L.env === 'small' ? 0.1 : L.env === 'mid' ? 0.05 : 0.025) * (LOUD[cls] || 0.4));
       return;
     }
     const d = V3.dist(e.muzzle, L.p);
     // near: the full report with its crack, fading into the far report (a dull thump and the echoes) with distance
     if (d < 90) play(k, { p: e.muzzle, vol: 0.95 * (1 - 0.6 * sstep(25, 90, d)), ref: 7, max: 150, rev: 0.45, echo: 0.45, speed: true, diff: true });
     if (d > 22) play('far_' + cls, { p: e.muzzle, vol: 0.85 * sstep(22, 70, d), ref: 45, max: 450, rev: 0.25, echo: 0.3, speed: true, occl: 'soft' });
-    if (d < 3 && L.so && L.so.alive && W.clear(L.p, e.muzzle, W.SOLID)) ring((1 - d / 3) * 0.4 * (LOUD[cls] || 0.4) + 0.05, 0.12);
+    if (d < 3 && L.so && L.so.alive && W.clear(L.p, e.muzzle, W.SOLID)) ring(0, 0.1);
   });
   // supersonic rounds crack as they pass (before the report of a distant shooter arrives); slower ones only whirr
-  const SUPER = { ar: 1, br: 1.1, dmr: 1.1, lmg: 1, burst: 1, sniper: 1.25, pdw: 0.8, smg: 0.35, pistol: 0.3, revolver: 0.45, sg: 0 };
+  const SUPER = { ak: 1.05, ar: 1, br: 1.1, dmr: 1.1, lmg: 1, burst: 1, sniper: 1.25, pdw: 0.8, smg: 0.35, pistol: 0.3, revolver: 0.45, sg: 0 };
   onShow('whiz', e => {
     const so = L.so; if (!so || !so.alive || e.so === so) return;
     const o = e.o, dv = e.d, eye = L.p;
@@ -808,7 +811,7 @@ const AU = (() => {
     if (dist < CFG.crack.whiz) play(sup > 0.5 ? 'whiz' : 'zip', { vol: clamp(1.2 - dist / 3.5, 0.15, 1) * (sup > 0.5 ? 0.55 : 0.85), delay: at + 0.002, pan: p0, panTo: p1, panDur: 0.14 });
   });
   // reloads: how heavy each weapon's parts sound (playback rate of the shared foley)
-  const RLR = { pistol: 1.22, revolver: 1.08, smg: 1.1, pdw: 1.12, ar: 1, burst: 1, br: 0.94, dmr: 0.95, lmg: 0.86, sniper: 0.92, sg: 1 };
+  const RLR = { ak: 0.9, pistol: 1.22, revolver: 1.08, smg: 1.1, pdw: 1.12, ar: 1, burst: 1, br: 0.94, dmr: 0.95, lmg: 0.86, sniper: 0.92, sg: 1 };
   const rlr = e => RLR[e.s ? e.s.snd : e.so && e.so.w ? e.so.w.s.snd : 'ar'] || 1;
   onShow('dry', e => soPlay(e.so, 'dry', 0.6));
   onShow('reload', e => {
@@ -869,7 +872,7 @@ const AU = (() => {
     if (c[2] && kind !== 'water') play('imp_heavy', { p: e.p, vol: 0.6 * c[2], ref: ref + 1, max: far + 10, rev: 0.25, occl: false });
   });
   // [volume, playback rate, heavy layer, recorded weight]
-  const CAL = { pistol: [0.8, 1.12, 0, 'l'], pdw: [0.75, 1.15, 0, 'l'], smg: [0.78, 1.1, 0, 'l'], ar: [1, 1, 0, 'm'], burst: [1, 1.02, 0, 'm'], lmg: [1.05, 0.95, 0.3, 'm'], br: [1.1, 0.94, 0.4, 'h'], dmr: [1.2, 0.9, 0.6, 'h'], revolver: [1.15, 0.92, 0.5, 'h'], sniper: [1.35, 0.82, 1, 'h'], sg: [0.5, 1.06, 0, 'l'] };
+  const CAL = { ak: [1.12, 0.93, 0.45, 'h'], pistol: [0.8, 1.12, 0, 'l'], pdw: [0.75, 1.15, 0, 'l'], smg: [0.78, 1.1, 0, 'l'], ar: [1, 1, 0, 'm'], burst: [1, 1.02, 0, 'm'], lmg: [1.05, 0.95, 0.3, 'm'], br: [1.1, 0.94, 0.4, 'h'], dmr: [1.2, 0.9, 0.6, 'h'], revolver: [1.15, 0.92, 0.5, 'h'], sniper: [1.35, 0.82, 1, 'h'], sg: [0.5, 1.06, 0, 'l'] };
   onShow('hit', e => {
     if (me(e.a) && e.v !== e.a) play(e.info.zone === 'head' ? 'hitHead' : 'hit', { vol: e.info.zone === 'head' ? 0.65 : 0.5, jit: 0.02 });
     if (me(e.v)) { play('hurt', { vol: clamp(e.dmg / 50, 0.35, 1) }); st.muffle = Math.max(st.muffle, clamp(e.dmg / 120, 0.1, 0.6)); }

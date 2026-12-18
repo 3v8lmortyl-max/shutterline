@@ -13,6 +13,7 @@ const BOT = (() => {
     { primary: 'bastion', optic: 'holo', comp: true, w: 3 }, { primary: 'wasp', optic: 'reflex', xmag: true, w: 4 }, { primary: 'wasp', optic: 'iron', grip: true, w: 2 },
     { primary: 'breacher', optic: 'iron', w: 2 }, { primary: 'lance', optic: 'x3', w: 2 }, { primary: 'anvil', optic: 'reflex', grip: true, w: 2 },
     { primary: 'talon', optic: 'holo', comp: true, w: 3 }, { primary: 'hornet', optic: 'reflex', w: 3 }, { primary: 'heron', optic: 'x6', w: 1 },
+    { primary: 'vostok', optic: 'iron', w: 3 }, { primary: 'vostok', optic: 'iron', comp: true, w: 2 },
   ];
   const BOT_CAMOS = ['field', 'dune', 'slate', 'brine', 'rust', 'ember', 'nocturne'];
   const botCamo = () => { const r = Math.random(); return r < 0.4 ? 'factory' : r < 0.96 ? BOT_CAMOS[Math.floor(Math.random() * BOT_CAMOS.length)] : r < 0.985 ? 'brass' : 'tempered'; };

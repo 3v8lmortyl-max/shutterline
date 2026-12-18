@@ -35,7 +35,7 @@
   const DEF = {
     name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: 'auto', cam: 'body', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
     invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
-    assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, killcam: true, fullscreen: true,
+    assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, fpsCap: touch ? 30 : 0, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
   };
   const stored = store.get('prefs', {});
@@ -118,19 +118,20 @@
   const DYN = { k: 1, acc: 0, n: 0, slow: 0, good: 0, lastUp: -99, hold: 0 }, DYN_STEPS = [0.6, 0.7, 0.8, 0.9, 1];
   function dynRes(dt, active) {
     if (PREF.dynRes === false || !active) { DYN.acc = DYN.n = DYN.slow = 0; if (PREF.dynRes === false && DYN.k !== 1) { DYN.k = 1; size(); } return; }
-    DYN.acc += dt; DYN.n++; if (dt > 0.0215) DYN.slow++;
+    const T = PREF.fpsCap ? 1 / PREF.fpsCap : 1 / 60;
+    DYN.acc += dt; DYN.n++; if (dt > T * 1.3) DYN.slow++;
     if (DYN.acc < 1.5) return;
     const avg = DYN.acc / DYN.n, slow = DYN.slow / DYN.n, i = DYN_STEPS.indexOf(DYN.k);
     DYN.acc = DYN.n = DYN.slow = 0;
     if (avg > 0.0195 || slow > 0.12) {
       DYN.good = 0;
       if (i > 0) { if (t - DYN.lastUp < 6) DYN.hold = t + 30; DYN.k = DYN_STEPS[i - 1]; size(); }
-    } else if (avg < 0.0178 && slow < 0.03 && ++DYN.good >= 2 && i < DYN_STEPS.length - 1 && t > DYN.hold) {
+    } else if (avg < T * 1.07 && slow < 0.03 && ++DYN.good >= 2 && i < DYN_STEPS.length - 1 && t > DYN.hold) {
       DYN.good = 0; DYN.k = DYN_STEPS[i + 1]; DYN.lastUp = t; size();
     }
   }
   function size() {
-    const dpr = Math.min(devicePixelRatio || 1, touch ? 2 : 1.5);
+    const dpr = Math.min(devicePixelRatio || 1, touch ? (qname === 'high' ? 2 : 1.5) : 1.5); // phones: fewer pixels, less heat
     GFX.resize(innerWidth, innerHeight, dpr * q.scale * PREF.scale * (PREF.dynRes === false ? 1 : DYN.k));
     SIZE.w = innerWidth; SIZE.h = innerHeight;
   }
@@ -160,7 +161,7 @@
   // ------------------------------------------------ boot
   async function boot() {
     try {
-      GFX.st.antitile = q.anti;
+      GFX.st.antitile = q.anti; GFX.st.phone = touch;
       PROP.ARCH.fine = qname !== 'low'; // low tier skips the smallest architectural parts (about 6k triangles on Saltworks)
       GFX.init(cv);
       GFX.setMSAA(q.msaa);
@@ -376,7 +377,7 @@
     const att = (k, label, ok) => `<button class="opt${L[k] ? ' on' : ''}" data-k="${k}" ${ok ? '' : 'disabled style="opacity:.35"'}>${label}</button>`;
     P.innerHTML = `<h2>Loadout</h2>
       <div class="wlist">${WP.PRIMARY.map(id => `<button class="wcard${id === L.primary ? ' on' : ''}" data-w="${id}"><b>${WP.DEFS[id].name}</b><span>${WP.DEFS[id].cls}</span><em>${CR.wrec(id).k} kills · ${CR.countUnlocked(id)} finishes</em></button>`).join('')}</div>
-      <div class="field">Optic <span id="fOptic">${opts([['iron', 'Iron'], ['reflex', 'Reflex'], ['holo', 'Holo'], ['x3', '3x'], ['x6', '6x']], L.optic)}</span></div>
+      <div class="field">Optic <span id="fOptic">${d.geo.irons ? '<span class="muted">Iron sights (no rail)</span>' : opts([['iron', 'Iron'], ['reflex', 'Reflex'], ['holo', 'Holo'], ['x3', '3x'], ['x6', '6x']], L.optic)}</span></div>
       <div class="field">Attachments <div class="opts" id="fAtt">${att('comp', 'Compensator', true)}${att('grip', 'Foregrip', !d.geo.vgrip)}${att('xmag', 'Extended mag', L.primary !== 'breacher')}</div></div>
       <div class="field">Finish <div id="fCamo">${camoPicker(L.primary)}</div></div>
       <div class="field">Sidearm <span id="fSec">${opts(WP.SECONDARY.map(id => [id, WP.DEFS[id].name]), L.secondary)}</span></div>
@@ -430,7 +431,7 @@
       <div class="field">Camera <span id="sCam">${opts([['body', 'Body cam'], ['helmet', 'Helmet cam']], PREF.cam)}</span></div>
       ${rng('sFx', 'Camera look (lens, blur, noise, compression)', 0, 1, 0.05, PREF.fx, x => Math.round(x * 100) + '%')}
       ${rng('sBob', 'Head bob', 0, 1, 0.05, PREF.bob, x => Math.round(x * 100) + '%')}
-      ${tog('sDyn', 'Steady frame rate (lowers the resolution when the phone or PC falls behind)', PREF.dynRes !== false)}${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}
+      ${tog('sDyn', 'Steady frame rate (lowers the resolution when the phone or PC falls behind)', PREF.dynRes !== false)}${tog('sKill', 'Killcam after you go down', PREF.killcam !== false)}${tog('sFps', 'Show frame rate', PREF.showFps)}<div class="field">Frame rate limit (lower keeps phones cooler)<span id="sCap">${opts([[30, '30'], [60, '60'], [0, 'No limit']], PREF.fpsCap | 0)}</span></div>
       ${touch && FS.can() ? tog('sFull', 'Full screen (hides the browser bars)', PREF.fullscreen !== false) : ''}
       <h3>Sound</h3>
       ${rng('sVol', 'Master volume', 0, 1, 0.05, PREF.vol, x => Math.round(x * 100) + '%')}
@@ -457,6 +458,7 @@
     }
     bindOpts(P, '#sAssist .opts', v => { PREF.assist = v === '1'; save(); applyPrefs(); });
     bindOpts(P, '#sFps .opts', v => { PREF.showFps = v === '1'; save(); });
+    bindOpts(P, '#sCap .opts', v => { PREF.fpsCap = +v; save(); DYN.acc = DYN.n = DYN.slow = 0; });
     bindOpts(P, '#sDyn .opts', v => { PREF.dynRes = v === '1'; save(); dynRes(0, false); });
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
@@ -756,6 +758,9 @@
     }
   }
   function loop(now) {
+    // frame-rate limit: skip display refreshes until the next frame is due (half the GPU work at 30 on a 60 Hz phone)
+    const cap = PREF.fpsCap | 0;
+    if (cap && last && now - last < 1000 / cap - 2.5) { requestAnimationFrame(loop); return; }
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016); last = now; t += dt;
     fpsN++; fpsT += dt; if (fpsT >= 0.5) { fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
     if (innerWidth !== SIZE.w || innerHeight !== SIZE.h) size();

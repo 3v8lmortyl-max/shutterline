@@ -974,9 +974,11 @@ void main() {
   const urlAO = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('ao') : null;
   function tier() { return !st.antitile ? 0 : st.msaa >= 4 ? 2 : 1; }
   const urlFX = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new Map();
-  function volSteps() { return urlFX.get('vol') === '0' ? 0 : TUNE.vol.steps[tier()]; }
-  function ssrSteps() { return urlFX.get('ssr') === '0' ? 0 : TUNE.ssr.steps[tier()]; }
-  function aoShare() { if (!caps.cbf) return 0; const s = TUNE.ao.strength[tier()]; return urlAO === '0' ? 0 : urlAO === '1' ? (s || 0.75) : s; }
+  // phones run the full-screen passes lighter: fewer light-shaft and reflection steps, no ambient occlusion pass
+  // (the baked light already darkens corners); these passes are most of what heats a phone
+  function volSteps() { return urlFX.get('vol') === '0' ? 0 : st.phone ? Math.min(4, TUNE.vol.steps[tier()]) : TUNE.vol.steps[tier()]; }
+  function ssrSteps() { return urlFX.get('ssr') === '0' ? 0 : st.phone ? Math.min(8, TUNE.ssr.steps[tier()]) : TUNE.ssr.steps[tier()]; }
+  function aoShare() { if (!caps.cbf) return 0; const s = st.phone && urlAO !== '1' ? 0 : TUNE.ao.strength[tier()]; return urlAO === '0' ? 0 : urlAO === '1' ? (s || 0.75) : s; }
   function targets() {
     freeTargets();
     const w = st.w, h = st.h, hdr = caps.cbf;
