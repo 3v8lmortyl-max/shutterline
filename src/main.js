@@ -124,7 +124,7 @@
     if (DYN.acc < 1.5) return;
     const avg = DYN.acc / DYN.n, slow = DYN.slow / DYN.n, i = DYN_STEPS.indexOf(DYN.k);
     DYN.acc = DYN.n = DYN.slow = 0;
-    if (avg > 0.0195 || slow > 0.12) {
+    if (avg > T * 1.17 || slow > 0.12) {
       DYN.good = 0;
       if (i > 0) { if (t - DYN.lastUp < 6) DYN.hold = t + 30; DYN.k = DYN_STEPS[i - 1]; size(); }
     } else if (avg < T * 1.07 && slow < 0.03 && ++DYN.good >= 2 && i < DYN_STEPS.length - 1 && t > DYN.hold) {
@@ -132,7 +132,7 @@
     }
   }
   function size() {
-    const dpr = Math.min(devicePixelRatio || 1, touch ? (qname === 'high' ? 2 : 1.5) : 1.5); // phones: fewer pixels, less heat
+    const dpr = Math.min(devicePixelRatio || 1, touch ? 2 : 1.5);
     GFX.resize(innerWidth, innerHeight, dpr * q.scale * PREF.scale * (PREF.dynRes === false ? 1 : DYN.k));
     SIZE.w = innerWidth; SIZE.h = innerHeight;
   }

@@ -111,7 +111,7 @@ const ok = (c, what) => { if (!c) { fails++; console.log('FAIL', what); } };
   P.sprint = 1; P.vel[0] = 6; for (let i = 0; i < 60 * 6; i++) AU.update(1 / 60, true);
   ok(AU.st.exert > 0.6, 'sprinting builds breath');
   const a = count(); P.sprint = 0; P.vel[0] = 0; for (let i = 0; i < 60 * 4; i++) AU.update(1 / 60, true);
-  ok(count() - a >= 2, 'breathing after the sprint');
+  ok(count() - a === 0, 'no synthetic breathing after the sprint (removed on request)');
   console.log(fails ? `${fails} audio checks failed` : 'audio checks passed');
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

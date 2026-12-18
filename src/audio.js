@@ -457,7 +457,7 @@ const AU = (() => {
   const rainLoop = () => loop(9, (x, n) => {
     const b = filt(filt(noise(n), 'hp', 900), 'lp', 7000), w = filt(brown(n), 'lp', 400);
     for (let i = 0; i < n; i++) { const t = i / SR; x[i] = b[i] * (0.45 + 0.08 * Math.sin(t * 1.7)) + w[i] * 0.5; }
-    for (let k = 0; k < 900; k++) {
+    for (let k = 0; k < 0; k++) {
       const o = Math.floor(rnd() * (n - 400)), f = rr(1800, 6500), a = rr(0.05, 0.35) * (rnd() < 0.1 ? 2.2 : 1);
       for (let i = 0; i < 300; i++) x[o + i] += Math.sin(TAU * f * i / SR) * a * Math.exp(-i / rr(20, 60));
     }
@@ -466,7 +466,7 @@ const AU = (() => {
   const roofLoop = () => loop(7, (x, n) => {
     const b = filt(brown(n), 'lp', 700);
     for (let i = 0; i < n; i++) x[i] = b[i] * 0.9;
-    for (let k = 0; k < 2600; k++) {
+    for (let k = 0; k < 0; k++) {
       const o = Math.floor(rnd() * (n - 600)), f = rr(300, 1400), a = rr(0.04, 0.2);
       for (let i = 0; i < 500; i++) x[o + i] += Math.sin(TAU * f * i / SR) * a * Math.exp(-i / rr(40, 110));
     }
@@ -870,11 +870,11 @@ const AU = (() => {
       // the cam sits on your chest: your own steps come with the thump through the body and the kit bouncing on the vest
       st.foot = -st.foot;
       const run = loud > 0.9 && BUF['step_' + kind + '_run'] ? '_run' : '';
-      play('step_' + kind + run, { vol: (0.11 + loud * 0.11) * (st.recSteps ? 1.6 : 1), pan: 0.1 * st.foot, rate: st.recSteps ? 1 : loud > 0.9 ? 0.95 : loud < 0.3 ? 1.06 : 1, jit: 0.08, rev: 0.08 });
-      play('bodyStep', { vol: 0.04 + loud * 0.08, jit: 0.1 });
-      if (loud > 0.3) play('gearStep', { vol: 0.02 + loud * loud * 0.1, delay: rr(0.02, 0.05), jit: 0.12 });
+      // recorded boots are dry and short: no room wash and no synthetic kit rustle on top (together they read as a splash)
+      play('step_' + kind + run, { vol: (0.11 + loud * 0.11) * (st.recSteps ? 1.2 : 1), pan: 0.1 * st.foot, rate: st.recSteps ? 1 : loud > 0.9 ? 0.95 : loud < 0.3 ? 1.06 : 1, jit: 0.06, rev: st.recSteps ? 0 : 0.08 });
+      if (!st.recSteps && loud > 0.3) play('gearStep', { vol: 0.02 + loud * loud * 0.1, delay: rr(0.02, 0.05), jit: 0.12 });
       if (!st.recSteps && loud > 0.9 && rnd() < 0.5 && kind !== 'water') play(kind === 'dirt' || kind === 'salt' ? 'scuff_dirt' : kind === 'metal' || kind === 'grate' ? 'scuff_metal' : 'scuff_hard', { vol: 0.07, delay: 0.03 });
-    } else play('step_' + kind + (loud > 0.9 && BUF['step_' + kind + '_run'] ? '_run' : ''), { p: e.so.pos, vol: 0.25 + loud * 0.75, ref: 2.5, max: 32, rev: 0.15, jit: 0.08 });
+    } else play('step_' + kind + (loud > 0.9 && BUF['step_' + kind + '_run'] ? '_run' : ''), { p: e.so.pos, vol: 0.25 + loud * 0.75, ref: 2.5, max: 32, rev: 0.06, jit: 0.08 });
   });
   onShow('land', e => soPlay(e.so, 'land', clamp(e.v / 8, 0.3, 1), { rev: 0.1 }));
   onShow('jump', e => soPlay(e.so, 'jump', 0.6));
@@ -919,8 +919,6 @@ const AU = (() => {
     play(o.snd, { p: o.p, vol: clamp(e.sp / 4, 0.15, 0.8), ref: 1.5, max: 14, rev: 0.12 });
   });
   EV.on('spawn', e => { if (me(e.so)) play('radio', { vol: 0.35 }); });
-  EV.on('matchStart', () => { play('horn', { vol: 0.35 }); });
-  EV.on('end', () => { play('horn', { vol: 0.4 }); });
 
   // ------------------------------------------------ listener, ambience and per-frame mixing
   function listen(eye, yaw, so) {
@@ -961,7 +959,7 @@ const AU = (() => {
     // muffled hearing after a blast or heavy damage, with a ringing tone that fades slowly
     st.muffle = Math.max(0, st.muffle - dt * 0.35); st.tinn = Math.max(0, st.tinn - dt * (0.1 + 0.2 * st.tinn));
     muffle.frequency.setTargetAtTime(20000 * Math.pow(0.035, Math.min(1, st.muffle)), t, 0.03);
-    tinnG.gain.setTargetAtTime(Math.pow(Math.min(1, st.tinn), 1.5) * 0.05, t, 0.05);
+    tinnG.gain.setTargetAtTime(0, t, 0.05); // no ear-ringing tone: only the muffle stays after a blast
     // ambience: wind outside, surf from the sea to the north (coast) or drizzle and a distant town (rain), hum in the halls
     const A = st.amb, coast = st.kind !== 'rain';
     const out = inMatch ? 1 - L.inside * 0.7 : 0.35;
@@ -970,22 +968,22 @@ const AU = (() => {
     A.surf.g.gain.setTargetAtTime(0.2 * seaK * out, t, 0.3); A.surf.pn.pan.setTargetAtTime(clamp(-L.r[2] * 0.6, -0.8, 0.8), t, 0.1);
     A.rain.g.gain.setTargetAtTime(coast ? 0 : 0.2 * (inMatch ? 1 - L.inside * 0.85 : 0.5), t, 0.3);
     A.roof.g.gain.setTargetAtTime(coast || !inMatch ? 0 : 0.16 * L.inside, t, 0.3);
-    A.hum.g.gain.setTargetAtTime(inMatch ? 0.05 * L.hall : 0, t, 0.4);
+    A.hum.g.gain.setTargetAtTime(0, t, 0.4); // hall hum removed (a steady tone)
     // your own body: cloth and kit as you move and turn, rustles on aiming and crouching, breathing after a sprint
     let dy = L.yaw - (st.lastYaw === undefined ? L.yaw : st.lastYaw); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); st.lastYaw = L.yaw;
     st.turn = damp(st.turn, dt > 0 ? Math.abs(dy) / dt : 0, 10, dt);
     const alive = inMatch && so && so.alive;
     if (alive) {
       const spd = Math.hypot(so.vel[0], so.vel[2]);
-      clothG.gain.setTargetAtTime(Math.min(0.2, spd / 6 * 0.09 + Math.min(1, st.turn / 5) * 0.06 + so.sprint * 0.04), t, 0.08);
+      clothG.gain.setTargetAtTime(0, t, 0.08); // cloth rustle removed
       const ads = so.ads > 0.5, cr = so.crouch > 0.5;
-      if (st.wasAds !== undefined && ads !== st.wasAds) play('ads', { vol: ads ? 0.3 : 0.18 });
-      if (st.wasCr !== undefined && cr !== st.wasCr && !so.slide) play('crouch', { vol: 0.28 });
+      
+      
       st.wasAds = ads; st.wasCr = cr;
       st.exert = so.sprint > 0.5 && spd > 3 ? Math.min(1, st.exert + dt * CFG.breath.up) : Math.max(0, st.exert - dt * CFG.breath.down);
       const k = Math.max(st.exert, so.hp < 40 ? (40 - so.hp) / 40 * 0.7 : 0);
       st.breathT -= dt;
-      if (k > 0.18 && st.breathT < 0) {
+      if (false && k > 0.18 && st.breathT < 0) {
         const per = lerp(3.4, 1.15, k); st.breathT = per * rr(0.9, 1.1);
         play('breathIn', { vol: 0.04 + 0.14 * k, jit: 0.08 }); play('breathOut', { vol: 0.05 + 0.16 * k, delay: per * 0.42, jit: 0.08 });
       }
@@ -993,13 +991,13 @@ const AU = (() => {
     if (inMatch) {
       st.gullT -= dt;
       // (sea gull calls removed: their synthesized cries read as a bird noise inside the hall)
-      if (st.gullT < 0 && !coast) {
+      if (false && st.gullT < 0 && !coast) {
         st.gullT = rr(10, 26);
         if (rnd() < 0.3) play('freight', { p: [rr(-120, 120), 6, rr(60, 140) * (rnd() < 0.5 ? -1 : 1)], vol: 0.6, ref: 60, max: 400, occl: false, jit: 0.03 });
         else play('clank', { p: [rr(-90, 90), 1, rr(-80, 80)], vol: 0.45, ref: 25, max: 200, occl: 'soft', rev: 0.2, jit: 0.1 });
       }
       // heartbeat when badly hurt
-      if (so && so.alive && so.hp < 35) { st.heartT -= dt; if (st.heartT < 0) { st.heartT = 0.75 + so.hp / 60; play('heart', { vol: 0.5 * (1 - so.hp / 40) + 0.2 }); } }
+      if (false && so && so.alive && so.hp < 35) { st.heartT -= dt; if (st.heartT < 0) { st.heartT = 0.75 + so.hp / 60; play('heart', { vol: 0.5 * (1 - so.hp / 40) + 0.2 }); } }
     }
     // menu music: a slow generative loop
     if (musicOn) { musT -= dt; if (musT < 0.4) scheduleBar(); }
