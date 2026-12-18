@@ -17,8 +17,10 @@ optional [HD test](#hd-test-saltworks) on Saltworks, which downloads light baked
   breath and steady it for a few seconds, after which you are short of breath for a moment.
 - **Steady frame rate:** when frames fall below about 50 a second, the game lowers its resolution in steps and raises
   it again once there is headroom (Settings, **Steady frame rate**). With **Show frame rate** on, the reading includes the
-  current resolution when it is lowered. Phones run at up to 60 frames a second by default (it was 30; a saved 30 moves
-  to 60 once, and **Frame rate limit** in Settings still offers 30). Frames are drawn on every n-th screen refresh, so they
+  current resolution when it is lowered, never below 80 %: if a phone still can't hold 60 at that, it settles at a
+  steady 30 with the full picture rather than a blurry 60. Phones run at up to 60 frames a second by default (it was 30;
+  a saved 30 moves to 60 once, and **Frame rate limit** in Settings still offers 30). Settings shows the graphics chip
+  the browser reports, the quality in use, the picture size and the frame rate. Frames are drawn on every n-th screen refresh, so they
   stay evenly spaced on 90 and 120 Hz screens. Sprites, decals, the world's draw order and the bots' path checks no longer
   create garbage every frame (about 60 % less in all), so there are fewer collection pauses.
 - **Play online:** https://3v8lmortyl-max.github.io/shutterline/ works on phones and desktops. On a phone, turn it
@@ -119,14 +121,18 @@ background, and the menu applies it once it arrives.
   sensor noise that follows the signal, and only a trace of lens distortion and colour fringing.
 - **Body cam optics** (the default camera), modelled on real body-worn cameras (120 to 170 degree fisheye lenses,
   wide dynamic range, small sensors, low-bitrate H.264):
-  - a fisheye: the scene is rendered about 117 degrees wide and bent by a strong barrel, so straight lines curve hard
-    toward the edges while the centre is magnified back to about the size it had (enemies are not made smaller);
-  - the edge of the image circle: a soft dark rim that starts just inside the sides and goes near black in the corners,
-    and red and blue fringes that grow toward the edges;
-  - a cold, flat picture: low contrast, little colour, a cool white balance, milky blacks and a hazy glow from cheap
-    optics, without sharpening;
+  - a fisheye: the scene is rendered about 127 degrees wide and bent by a strong barrel, so straight lines curve hard
+    toward the edges while the centre is magnified back to about the field of view setting (enemies are not made
+    smaller); the render widens with the barrel, so the **Camera look** slider keeps the centre the same size;
+  - the image circle: the picture is an oval cut off top and bottom, so the corners go black with a short, crisp edge
+    (fitted to body-cam footage: black for about 9 % of the width along the top and 13 % of the height down the sides),
+    with red and blue fringes that grow toward the edges; a wide phone screen shows the same picture, stretched;
+  - a cold, flat picture: low contrast, near-grey colour and a blue-grey white balance, but real blacks (no milky lift
+    or haze) and only faint, grey sensor noise (no coloured speckle), without sharpening;
+  - no floating dust motes, and rain shows only where a lamp lights it, faintly, with no drops sharp against the lens;
   - heavier motion blur on turns, and the camera rolls into fast turns (the shoulders lead) and with each stride;
-  - the weapon is held low and near the middle of the frame, as a chest camera behind the gun sees it;
+  - the weapon is held low and near the middle of the frame, as a chest camera behind the gun sees it (on touch screens
+    lower and to the right, clear of the health bar and ammo count);
   - wide dynamic range (WDR): each region's exposure leans toward its own brightness, so a sunlit doorway seen from a dark
     room keeps its detail (and anyone standing in it) instead of burning to white, with the soft halos WDR cameras show;
   - noise that rises with the camera's gain in the dark, and compression blocks that grow on fast turns (high);
@@ -135,6 +141,7 @@ background, and the menu applies it once it arrives.
   and reads against darker backgrounds at a distance.
 - **Medium and high:** ambient occlusion from the depth buffer (half size, depth-aware blur). The weapon is drawn in
   its own slice of the depth range so the world's depth stays readable.
+- **Wet ground:** a satin film with glossier puddles, never a mirror.
 - **Every tier:** specular anti-aliasing (bumpy surfaces widen their highlights instead of sparkling), reflections that
   see the sky only where a surface can, and no haze in the first stretch of air indoors.
 - `node tools/sky/make.mjs <folder>` remakes the sky files from the .hdr downloads (names in the script); then copy the
@@ -143,8 +150,8 @@ background, and the menu applies it once it arrives.
 ## Graphics tiers
 
 **Auto** (the default) gives desktops high and sorts phones by GPU: Adreno 640 and up, Mali G76 and later, Immortalis,
-Xclipse and Apple GPUs get medium (full-size render, 2x MSAA, anti-tiling, the HD pack); other phones keep low, the
-fallback that runs on any WebGL 2 phone. Phones saved with low from earlier versions move to auto once. Both maps also
+Xclipse and Apple GPUs get medium (full-size render, 2x MSAA, anti-tiling, the HD pack); other phones keep low (85 %
+resolution), the fallback that runs on any WebGL 2 phone. Phones saved with low from earlier versions move to auto once. Both maps also
 get a few hundred wear decals (oil, grime, cracks, tyre marks, salt crust) scattered over open ground at load.
 - **Fallbacks:** if the map's geometry no longer matches the baked light, the game bakes on the device as before. A
   device that can't read the compressed materials keeps the generated ones. If the download fails, nothing changes.

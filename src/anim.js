@@ -821,13 +821,16 @@ const AN = (() => {
     // the pistol sits further out, toed in and canted so its slide reads from the side
     // body cam: the camera rides the chest rig behind the gun, so the rifle reads low and near the middle of the frame,
     // pointing into it (a pistol held out in both hands, just below the centre)
-    const bk = v.body || 0;
-    const hipP = v.pistol ? [lerp(0.12, 0.035, bk), lerp(-0.135, -0.12, bk), -0.43] : [lerp(0.13, 0.05, bk), lerp(-0.15, -0.178, bk), lerp(-0.3, -0.34, bk)];
+    // on a touch screen the health bar and ammo count sit at the bottom middle, so the gun is held lower and to the right
+    // of them (as phone shooters do); aiming still brings the sights to the centre
+    const bk = v.body || 0, sd = v.side || 0;
+    const hipP = v.pistol ? [lerp(lerp(0.12, 0.035, bk), 0.13, sd), lerp(lerp(-0.135, -0.12, bk), -0.155, sd), -0.43]
+      : [lerp(lerp(0.13, 0.05, bk), 0.16, sd), lerp(lerp(-0.15, -0.178, bk), -0.195, sd), lerp(lerp(-0.3, -0.34, bk), -0.33, sd)];
     const adsP = [-sx, -sy, -(v.relief || 0.16) - sz];
     // raising to the eye: the gun swings up and across first, the cheek meets the stock last, with a slight cant on the way
     const ex = easeInOut(clamp(a * 1.12, 0, 1)), ez = easeInOut(clamp((a - 0.08) / 0.92, 0, 1)), ads = easeInOut(a);
     let px = lerp(hipP[0], adsP[0], ex), py = lerp(hipP[1], adsP[1], ex), pz = lerp(hipP[2], adsP[2], ez);
-    let yw = lerp(v.pistol ? lerp(0.13, 0.03, bk) : lerp(0.04, -0.02, bk), 0, ex), pt = 0, rl2 = lerp(v.pistol ? -0.12 : -0.03, 0, ex);
+    let yw = lerp(v.pistol ? lerp(lerp(0.13, 0.03, bk), 0.1, sd) : lerp(lerp(0.04, -0.02, bk), 0.05, sd), 0, ex), pt = 0, rl2 = lerp(v.pistol ? -0.12 : -0.03, 0, ex);
     const arc = Math.sin(PI * a) * (1 - spr);
     py += arc * 0.012; rl2 += arc * 0.13; yw += arc * 0.03; pt += arc * 0.02;
     G.fill(0);

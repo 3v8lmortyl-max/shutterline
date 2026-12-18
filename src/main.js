@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const cv = $('cv');
   const QUALITY = {
-    low: { scale: 0.75, msaa: 0, tex: 256, lmMax: 1024, density: 3.2, shadow: 2048, dirs: 48, dirSize: 1024, anti: false },
+    low: { scale: 0.85, msaa: 0, tex: 256, lmMax: 1024, density: 3.2, shadow: 2048, dirs: 48, dirSize: 1024, anti: false },
     medium: { scale: 1.0, msaa: 2, tex: 512, lmMax: 2048, density: 4.5, shadow: 4096, dirs: 96, dirSize: 1536, anti: true },
     high: { scale: 1.0, msaa: 4, tex: 512, lmMax: 2048, density: 6, shadow: 4096, dirs: 160, dirSize: 2048, anti: true },
   };
@@ -11,17 +11,23 @@
   // Graphics "auto": desktops get high; phones are sorted by their GPU. Recent Adreno (640 and up), Mali G76 and later,
   // Immortalis, Xclipse and Apple GPUs get medium (scanned materials, anti-aliasing, full-size render);
   // everything else keeps low, the fallback that runs on any WebGL 2 phone.
-  function autoQ() {
-    if (!touch) return 'high';
-    let r = '';
+  let GPU = null; // the graphics chip's name as the browser reports it (asked once)
+  function gpuName() {
+    if (GPU !== null) return GPU;
+    GPU = '';
     try {
       const g = document.createElement('canvas').getContext('webgl2');
       if (g) {
         const e = g.getExtension('WEBGL_debug_renderer_info');
-        r = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER) || '');
+        GPU = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER) || '');
         const lose = g.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
       }
     } catch (e) { }
+    return GPU;
+  }
+  function autoQ() {
+    if (!touch) return 'high';
+    const r = gpuName();
     const a = /Adreno[^0-9]*(\d{3})/i.exec(r); if (a) return +a[1] >= 640 ? 'medium' : 'low';
     if (/Immortalis|Xclipse|Apple/i.test(r)) return 'medium';
     const m = /Mali-G(\d+)/i.exec(r); if (m) { const n = +m[1]; return (n >= 76 && n < 100) || n >= 610 ? 'medium' : 'low'; }
@@ -118,12 +124,16 @@
   // ------------------------------------------------ steady frame rate: when the graphics chip falls behind (frames slower than
   // about 50 a second), draw fewer pixels, in steps, and go back up after a few seconds of full speed. A step that has to be
   // undone soon after going up blocks going up again for half a minute, so the resolution does not keep bouncing.
+  // The resolution never drops below 80 %: a phone that still cannot keep 60 a second there runs at a steady 30 (every
+  // second refresh) at full resolution for the rest of the session, rather than a blurred picture.
   // the display's refresh interval (ms): snaps down to the shortest gap between refreshes, creeps up slowly
   const DISP = { dt: 1000 / 60, prev: 0, skip: 0 };
-  const DYN = { k: 1, acc: 0, n: 0, slow: 0, good: 0, lastUp: -99, hold: 0 }, DYN_STEPS = [0.6, 0.7, 0.8, 0.9, 1];
+  const DYN = { k: 1, acc: 0, n: 0, slow: 0, good: 0, lastUp: -99, hold: 0, half: false, bad: 0 }, DYN_STEPS = [0.8, 0.9, 1];
+  // the frame-rate limit in force: the setting's, or 30 once the steady-rate fallback has kicked in
+  const capNow = () => { const c = PREF.fpsCap | 0; return DYN.half && c > 30 && PREF.dynRes !== false ? 30 : c; };
   function dynRes(dt, active) {
     if (PREF.dynRes === false || !active) { DYN.acc = DYN.n = DYN.slow = 0; if (PREF.dynRes === false && DYN.k !== 1) { DYN.k = 1; size(); } return; }
-    const T = PREF.fpsCap ? Math.max(1 / PREF.fpsCap, (DISP.every || 1) * DISP.dt / 1000) : 1 / 60;
+    const cap = capNow(), T = cap ? Math.max(1 / cap, (DISP.every || 1) * DISP.dt / 1000) : 1 / 60;
     DYN.acc += dt; DYN.n++; if (dt > T * 1.3) DYN.slow++;
     if (DYN.acc < 1.5) return;
     const avg = DYN.acc / DYN.n, slow = DYN.slow / DYN.n, i = DYN_STEPS.indexOf(DYN.k);
@@ -131,7 +141,8 @@
     if (avg > T * 1.17 || slow > 0.12) {
       DYN.good = 0;
       if (i > 0) { if (t - DYN.lastUp < 6) DYN.hold = t + 30; DYN.k = DYN_STEPS[i - 1]; size(); }
-    } else if (avg < T * 1.07 && slow < 0.03 && ++DYN.good >= 2 && i < DYN_STEPS.length - 1 && t > DYN.hold) {
+      else if ((PREF.fpsCap | 0) > 30 && !DYN.half && ++DYN.bad >= 2) { DYN.half = true; DYN.k = 1; DYN.hold = 0; size(); }
+    } else if (avg < T * 1.07 && slow < 0.03 && (DYN.bad = 0, ++DYN.good >= 2) && i < DYN_STEPS.length - 1 && t > DYN.hold) {
       DYN.good = 0; DYN.k = DYN_STEPS[i + 1]; DYN.lastUp = t; size();
     }
   }
@@ -159,10 +170,16 @@
   // turn that trails the head a hair, and a roll into fast turns as the shoulders lead. Aiming brings the rifle to the eye
   // and the rig up with it, so the sights still line up. Its lens is much wider than the field of view setting: the final
   // pass bends it into a fisheye (the centre stays about as large as before, the edges curve and darken).
-  const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 2.1, yaw: 1.1, lag: 26, lagMax: 0.012, fovAdd: 25, fovMax: 126,
+  const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 2.1, yaw: 1.1, lag: 26, lagMax: 0.012, fovAdd: 6, fovMax: 132,
     turnRoll: 0.024, turnRollMax: 0.1 };
   const bodyCam = () => PREF.cam !== 'helmet';
-  const hfovDeg = () => bodyCam() ? Math.min(BODY.fovMax, PREF.fov + BODY.fovAdd) : PREF.fov;
+  // the body cam renders wide enough that, after the fisheye magnifies the centre, the middle of the picture shows about the
+  // field of view setting (plus fovAdd); 1.04 is the corner of a 16:9 frame squared, where the lens is pinned
+  const hfovDeg = () => {
+    if (!bodyCam()) return PREF.fov;
+    const k = GFX.TUNE.cam.barrel * PREF.fx, h = (PREF.fov + BODY.fovAdd) * DEG / 2;
+    return Math.min(BODY.fovMax, 2 * Math.atan(Math.tan(h) * (1 + k * 1.04)) / DEG);
+  };
   const vfov = () => 2 * Math.atan(Math.tan(hfovDeg() * DEG / 2) / (16 / 9));
 
   // ------------------------------------------------ boot
@@ -407,6 +424,14 @@
     P.querySelectorAll('#fAtt .opt').forEach(b => b.addEventListener('click', () => { if (b.disabled) return; L[b.dataset.k] = !L[b.dataset.k]; b.classList.toggle('on', L[b.dataset.k]); save(); AU.ui(); $('fStats').innerHTML = statRows(L.primary); queueLoadout(); }));
   }
   function queueLoadout() { const P = MT.player; if (P) P.nextLoadout = cleanLoadout(PREF.loadout); }
+  // what this device is running: its graphics chip, the quality in use, the picture size and the frame rate
+  function gpuText() {
+    const name = gpuName().replace(/^ANGLE \((.*)\)$/, '$1').replace(/, (OpenGL|Vulkan|Direct3D|D3D).*$/, '')
+      .replace(/\s*\(0x[0-9a-f]+\)/i, '').replace(/\s+Direct3D.*$/, '') || 'not reported';
+    const Q = { low: 'Low', medium: 'Medium', high: 'High' }[qname] || qname;
+    const txt = `Graphics chip: ${name}. Running: ${Q}, picture ${GFX.st.w} × ${GFX.st.h} pixels${fps ? ', ' + fps + ' frames a second' : ''}${DYN.half ? ' (held at a steady 30 to keep the full picture)' : ''}.`;
+    return txt.replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]);
+  }
   function settingsPanel() {
     const P = $('mSettings');
     const rng = (id, label, min, max, step, v, fmt = x => x) => `<label class="field">${label}<span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}"><span class="v" id="${id}V">${fmt(v)}</span></span></label>`;
@@ -431,6 +456,7 @@
       <h3>Display</h3>
       ${tog('sDmg', 'Damage numbers (body and head)', PREF.dmgNums !== false)}
       <div class="field">Graphics <span id="sQ">${opts([['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], PREF.q)}</span></div>
+      <p class="muted" id="sGpu">${gpuText()}</p>
       ${tog('sHD', 'HD test on Saltworks', PREF.hd)}
       <p class="muted" id="sHDNote">${hdText()}</p>
       ${rng('sScale', 'Render scale', 0.5, 1, 0.05, PREF.scale, x => Math.round(x * 100) + '%')}
@@ -465,7 +491,7 @@
     }
     bindOpts(P, '#sAssist .opts', v => { PREF.assist = v === '1'; save(); applyPrefs(); });
     bindOpts(P, '#sFps .opts', v => { PREF.showFps = v === '1'; save(); });
-    bindOpts(P, '#sCap .opts', v => { PREF.fpsCap = +v; save(); DYN.acc = DYN.n = DYN.slow = 0; });
+    bindOpts(P, '#sCap .opts', v => { PREF.fpsCap = +v; save(); DYN.acc = DYN.n = DYN.slow = 0; DYN.half = false; DYN.bad = 0; });
     bindOpts(P, '#sDyn .opts', v => { PREF.dynRes = v === '1'; save(); dynRes(0, false); });
     bindOpts(P, '#sKill .opts', v => { PREF.killcam = v === '1'; save(); applyPrefs(); });
     if ($('sFull')) bindOpts(P, '#sFull .opts', v => { PREF.fullscreen = v === '1'; save(); if (PREF.fullscreen) FS.enter(); else FS.exit(); FS.hint(); });
@@ -727,7 +753,7 @@
     if (kc) playerCam(view, dt);
     else if (playing) { if (P.alive) { playerCam(P, dt); CAM.deathInit = false; } else deathCam(P, dt); }
     else specCam(dt);
-    FX.V.viewer = playing ? view : CAM.spec; FX.V.thirdPerson = !firstPerson;
+    FX.V.viewer = playing ? view : CAM.spec; FX.V.thirdPerson = !firstPerson; FX.V.motes = !bodyCam();
     AU.listen(CAM.eye, CAM.yaw, playing ? view : null);
     AU.update(dt, state === 'play' || state === 'ending');
     FX.rain(CAM.eye, simulate ? dt : 0);
@@ -771,7 +797,7 @@
       decals: () => FX.decals(),
       sprites: () => FX.sprites(),
       vm: firstPerson ? () => {
-        const v = SC.viewModel(view, { eye: CAM.eye, b }, dt, t, { fov: vmFov, hide: CAM.scoped, body: bodyCam() ? 1 : 0, sprites: () => FX.vmSprites() });
+        const v = SC.viewModel(view, { eye: CAM.eye, b }, dt, t, { fov: vmFov, hide: CAM.scoped, body: bodyCam() ? 1 : 0, side: touch || IN.mode === 'touch' ? 1 : 0, sprites: () => FX.vmSprites() });
         if (v) { vmW.set(v.w); FX.V.vmW = vmW; M4.tp(vmMz, vmW, view.w.s.pts.muzzle); FX.V.vmMuzzle = vmMz; }
       } : null,
     });
@@ -788,7 +814,7 @@
     // every second refresh; on a 90 Hz one, every refresh rather than an uneven 45 or 60)
     if (DISP.prev) { const g = now - DISP.prev; if (g > 3 && g < 50) DISP.dt = Math.min(DISP.dt * 1.002, g); }
     DISP.prev = now;
-    const cap = PREF.fpsCap | 0, every = cap ? Math.max(1, Math.floor(1000 / DISP.dt / cap + 0.25)) : 1;
+    const cap = capNow(), every = cap ? Math.max(1, Math.floor(1000 / DISP.dt / cap + 0.25)) : 1;
     DISP.every = every;
     if (++DISP.skip < every) { requestAnimationFrame(loop); return; }
     DISP.skip = 0;

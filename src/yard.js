@@ -712,7 +712,7 @@ const YARD = (() => {
       fog: [0.012, 0.012, 0.013], fogD: 0.016, fogP: [0, 0.05, 0.35, 0.86], atm: [0.6, 1.0], cloud: 0.58, gAlb: 0.22, ldrExp: 2.6, occ: [0.004, 0.004, 0.005],
     },
     look: { key: 0.09, con: 0.55, sat: 1.04, wb: [1.0, 1.0, 1.0], bloom: 0.05 },
-    water: [0.05, 0.06, 0.06], sea: [0.02, 0.025, 0.03], wet: 0.85, stars: 0.8, rain: 0.7, outLight: [0.07, 0.075, 0.09], ambience: 'rain', expMax: 3, grain: 1.8,
+    water: [0.05, 0.06, 0.06], sea: [0.02, 0.025, 0.03], wet: 0.6, stars: 0.8, rain: 0.7, outLight: [0.07, 0.075, 0.09], ambience: 'rain', expMax: 3, grain: 1.8,
     mm: { bg: '#2c2d2f', water: '#3a4c55', bands: [['#323335', -30.2, 3.4, 30.2, 9.8], ...TRACKS.map(([z, hx]) => ['#252628', -hx, z - 1.6, hx, z + 1.6]), ...SHED_ROADS.map(z => ['#252628', -31, z - 1.6, 31, z + 1.6])] },
     labels: [[0, -23.5, 'GOODS PLATFORM'], [0, -6.6, 'SIGNAL BOX'], [0, 20, 'ENGINE SHED'], [-37.7, 0.6, 'BLUE'], [37.7, 0.6, 'RED'], [-27, 25.5, 'FUEL DEPOT'], [27, 25.5, 'FUEL DEPOT'], [-18, -10.2, 'SIDINGS'], [18, -10.2, 'SIDINGS'], [0, 5.2, 'WEIGHBRIDGE']],
     // zone control: the junctions either side of the signal box and the floor of the engine shed

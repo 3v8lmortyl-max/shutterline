@@ -240,7 +240,7 @@ const SC = (() => {
     const v = AN.viewModel({
       eye: cam.eye, b: cam.b, pts, ads: so.ads, sight: s.sightP, relief: s.relief, pistol: s.kind === 'pistol', sprint: so.sprint,
       walk: so.walk, move: clamp(so.move, 0, 1.2) * (so.ground ? 1 : 0.3), time, swayX: VM.swayX, swayY: VM.swayY, kick: so.kick, kickR: so.kickR,
-      body: opts.body || 0, reload: sl.reload, equip: so.equip, throwT: so.throwT >= 0 ? so.throwT : (so.cook >= 0 ? 0.0 : -1), lean: so.lean, bolt,
+      body: opts.body || 0, side: opts.side || 0, reload: sl.reload, equip: so.equip, throwT: so.throwT >= 0 ? so.throwT : (so.cook >= 0 ? 0.0 : -1), lean: so.lean, bolt,
     });
     if (opts.hide) return v;
     GFX.beginViewmodel(opts.fov || 62 * DEG);

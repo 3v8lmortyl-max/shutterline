@@ -17,32 +17,35 @@ const GFX = (() => {
     // Body cam (round 5): the picture of a small chest-mounted police camera. Every effect is scaled by post.body (0: the
     // helmet cam as before, 1: full body cam, times the "camera look" setting). Arrays are per tier [low, medium, high].
     cam: {
-      barrel: 0.3,                    // the barrel of a small wide lens: rendered at ~117 degrees, centre magnified ~30 %, straight
-                                      // lines bow hard toward the edges (real body cams see 120 to 170 degrees through a fisheye)
-      wdr: [0.3, 0.38, 0.42],         // wide dynamic range by tier: each region is partly exposed for its own brightness (as body
+      barrel: 0.7,                    // the barrel of a small fisheye: rendered at ~127 degrees, centre magnified ~70 % (the field
+                                      // of view is widened to match, main.js), straight lines bow hard toward the edges (real body
+                                      // cams see 120 to 170 degrees through a fisheye)
+      wdr: [0.14, 0.16, 0.18],        // wide dynamic range by tier: each region is partly exposed for its own brightness (as body
                                       // cams do), so a sunlit doorway seen from a dark room keeps its detail and anyone in it
       wdrHelmet: 0.22,                // the same for the helmet cam
-      gainNoise: 0.3,                 // more sensor noise as the exposure is pushed in the dark (per doubling of gain)
+      gainNoise: 0.1,                 // more sensor noise as the exposure is pushed in the dark (per doubling of gain)
       moveBlock: 0.7,                 // the encoder starves on fast turns: compression blocks grow and reach into the mid tones
-      corner: [0.9, 1.0, 1.0],        // the image circle: a soft dark rim, near black in the corners ...
-      cornerR: 0.72,                  // ... starting at this share of the corner distance (just inside the side edges)
+      circle: [0.9, 1.0],             // the fisheye's image circle: where its edge starts to darken and where it is black, on an oval
+                                      // 1.05 x 0.69 frame heights (measured from body-cam footage: the picture is cut off top and
+                                      // bottom, the corners black for ~9 % of the width along the top, ~13 % of the height down the
+                                      // sides); a wide phone screen shows the same picture, stretched
       key: 0.95,                      // exposure key over the map's look (body cams meter for the scene, skies blow out)
-      con: -0.18, sat: -0.5,          // a flat, washed-out picture profile: low contrast and little colour (added to the map's look)
-      wb: [0.93, 0.99, 1.1],          // cold white balance (times the map's)
+      con: -0.06, sat: -0.78,         // a washed-out picture profile: near grey colour, contrast close to the map's (added to its look)
+      wb: [0.86, 0.97, 1.2],          // cold, blue-grey white balance (times the map's)
       meter: [4.2, 2.4],              // auto exposure speed (per second) closing in bright light / opening in the dark
       clip: 0.1,                      // the sensor's hard shoulder: highlights reach white sooner than film (display gain)
-      lift: 0.009,                    // lifted blacks (linear display light): no true black on a small sensor
-      noise: [1.25, 1.25, 1.25],      // sensor noise gain over the helmet cam's (read noise shows in the shadows) ...
-      chromaN: 0.75,                  // ... and its colour share (blotchy colour noise in the dark)
-      bloom: 0.05,                    // extra lens glow share: veiling glare of cheap optics, a soft hazy picture
-      halation: 0.02,                 // warm bleed around blown highlights
+      lift: 0.0012,                   // barely lifted blacks (linear display light): shadows stay dark, the picture does not go milky
+      noise: [0.4, 0.4, 0.4],         // sensor noise over the helmet cam's: the encoder smooths most of it away ...
+      chromaN: 0.08,                  // ... colour noise almost all of it (no coloured blotches)
+      bloom: -0.02,                   // less lens glow than the map's look: no milky haze over the picture
+      halation: 0,                    // warm bleed around blown highlights (off: it read as coloured rings)
       sharpen: [0, 0, 0],             // small-sensor sharpening: thin halos along contrast edges (4 taps; off: the picture is soft)
       block: [0, 0, 0.6],             // H.264 blocks: detail crushed to flat 8 px blocks in dark, flat areas (4 taps, high only)
       shutter: 1 / 36,                // exposure time (s): motion blur length from the camera's turn
       blurMax: 0.09,                  // longest blur (uv)
       taps: [4, 7, 9],                // blur samples
       readout: 0.018,                 // rolling shutter: time to read the sensor top to bottom (s)
-      chroma: 0.0028,                 // lateral colour: red and blue fringes that grow toward the edges
+      chroma: 0.0024,                 // lateral colour: red and blue fringes that grow toward the edges of the image circle
     },
     // light shafts (medium, high): sunlight scattered by dusty air, marched through the sun's shadow map at half size
     vol: { steps: [0, 7, 10], dist: 70, dOut: 0.0005, dIn: 0.02, g: 0.4, strength: 0.75, lamp: 0.0004 }, // lamp: glow of lamps in the air (x3 in rain)
@@ -154,7 +157,7 @@ void main() {
     float pd = smoothstep(0.5, 0.64, texture(uNoise, vP.xz * 0.041).b * 0.72 + texture(uNoise, vP.xz * 0.19).r * 0.28);
     float w = wet * mix(0.62, 1.0, pd);
     alb *= mix(1.0, 0.58, w);
-    rough = mix(rough, mix(0.2, 0.025, pd), w);
+    rough = mix(rough, mix(0.34, 0.09, pd), w); // a satin film, glossier puddles; never a mirror
     N = normalize(mix(N, n, w * (0.35 + 0.65 * pd)));
     metal *= 1.0 - w * pd;
     // rain rings on standing water
@@ -622,8 +625,8 @@ uniform vec4 uP4; // rgb white balance, w exposure key (mid grey)
 uniform vec4 uP5; // x contrast, y saturation, z ambient occlusion share (0: none), w 1 / bloom levels
 uniform mat3 uDR; // camera rotation from this frame's view space to the last frame's
 uniform vec4 uC0; // x blur scale (shutter / frame time), y longest blur, z taps, w 1: depth bound (spare the weapon)
-uniform vec4 uC1; // xy rolling shutter shift per frame height, z image circle darkening, w its start
-uniform vec4 uC2; // x highlight shoulder gain, y black lift, z halation, w -
+uniform vec4 uC1; // xy rolling shutter shift per frame height, z image circle darkening, w its start (16:9 heights)
+uniform vec4 uC2; // x highlight shoulder gain, y black lift, z halation, w where the image circle is fully black
 uniform vec4 uC3; // x sharpening, y compression blocks, z colour share of the noise, w light shafts on
 uniform vec4 uC4; // x screen reflections on, y weapon depth slice, zw texel
 uniform vec4 uS0; // scope: xy eye-box shadow offset, z how tight the eye box is (0 settled, 1 just raised or moving), w unused
@@ -714,7 +717,7 @@ void main() {
   // natural lens fall-off toward the corners, and the edge of the image circle in the far corners
   float vr = length(c) / (0.5 * sqrt(asp * asp + 1.0));
   col *= 1.0 - uP0.z * vr * vr * (0.6 + 0.4 * vr * vr);
-  float cf = smoothstep(uC1.w, 1.06, vr); col *= 1.0 - uC1.z * cf * cf;
+  float cf = smoothstep(uC1.w, uC2.w, length((vUV - 0.5) * vec2(1.693, 1.449))); col *= 1.0 - uC1.z * cf * (2.0 - cf);
   if (uP2.w > 0.0) {
     // a rifle scope as the eye sees it: the tube's black ring, the lens darkening toward its rim, and the eye-box shadow, a
     // crescent of black that slides in from the side the eye drifts to (sway, turning, walking, recoil) and closes in while
@@ -1437,7 +1440,7 @@ void main() {
     gl.uniform4f(pr.u.uP1, 0, 0, caps.ldr ? 1 : post.expComp, post.time || 0);
     gl.uniform4f(pr.u.uP2, post.hurt || 0, post.flash || 0, post.desat || 0, post.scope || 0);
     if (pr.u.uS0) gl.uniform4f(pr.u.uS0, post.scopeX || 0, post.scopeY || 0, post.scopeT || 0, 0);
-    gl.uniform4f(pr.u.uP3, st.w / st.h, (lk.bloom !== undefined ? lk.bloom : post.bloom) + C.bloom * body, caps.ldr ? -1 : (post.expMin || 0.35), caps.ldr ? -1 : (post.expMax || 4.5));
+    gl.uniform4f(pr.u.uP3, st.w / st.h, Math.max(0, (lk.bloom !== undefined ? lk.bloom : post.bloom) + C.bloom * body), caps.ldr ? -1 : (post.expMin || 0.35), caps.ldr ? -1 : (post.expMax || 4.5));
     // camera turn since the last frame (post.prevB: the last frame's basis) -> blur and rolling shutter
     const fdt = Math.max(post.dt || 0.016, 1 / 240), pb = post.prevB, blurK = post.blur === undefined ? 1 : post.blur;
     let blurS = 0, rsx = 0, rsy = 0;
@@ -1455,8 +1458,8 @@ void main() {
     gl.uniformMatrix3fv(pr.u.uDR, false, DR);
     gl.uniform4f(pr.u.uPj, PW[0], PW[1], 0, 0);
     gl.uniform4f(pr.u.uC0, blurS, C.blurMax, C.taps[bt], T.depT ? 1 : 0);
-    gl.uniform4f(pr.u.uC1, clamp(rsx, -0.03, 0.03), clamp(rsy, -0.03, 0.03), C.corner[bt] * body, C.cornerR);
-    gl.uniform4f(pr.u.uC2, C.clip * body, C.lift * body, C.halation * body, 0);
+    gl.uniform4f(pr.u.uC1, clamp(rsx, -0.03, 0.03), clamp(rsy, -0.03, 0.03), body, C.circle[0]);
+    gl.uniform4f(pr.u.uC2, C.clip * body, C.lift * body, C.halation * body, C.circle[1]);
     gl.uniform4f(pr.u.uC3, C.sharpen[bt] * body, caps.ldr ? 0 : C.block[bt] * body * (1 + C.moveBlock * clamp(Math.acos(clamp((DR[0] + DR[4] + DR[8] - 1) / 2, -1, 1)) / fdt / 3, 0, 1)), lerp(0.35, C.chromaN, body), volOn ? 1 : 0);
     gl.uniform4f(pr.u.uC4, T.ssr ? 1 : 0, TUNE.vmDepth, 1 / st.w, 1 / st.h);
     // camera turn speed (from this frame's rotation against the last) for the encoder

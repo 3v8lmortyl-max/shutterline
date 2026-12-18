@@ -25,7 +25,8 @@ const FX = (() => {
   // drawn only where the sun reaches them (the sprite shader reads the shadow map), so they show in the light shafts
   const MOTES = [], MOTE_R = 4.5;
   function motes(eye, dt) {
-    const inside = typeof GFX !== 'undefined' && GFX.tier() > 0 && rooms.some(r => eye[0] > r.mn[0] && eye[0] < r.mx[0] && eye[1] > r.mn[1] - 0.5 && eye[1] < r.mx[1] && eye[2] > r.mn[2] && eye[2] < r.mx[2]);
+    // (not through the body cam: its small sensor does not resolve them, and they read as white specks on the lens)
+    const inside = V.motes !== false && typeof GFX !== 'undefined' && GFX.tier() > 0 && rooms.some(r => eye[0] > r.mn[0] && eye[0] < r.mx[0] && eye[1] > r.mn[1] - 0.5 && eye[1] < r.mx[1] && eye[2] > r.mn[2] && eye[2] < r.mx[2]);
     if (!inside) { MOTES.length = 0; return; }
     while (MOTES.length < 160) MOTES.push({ p: [eye[0] + rr(-1, 1) * MOTE_R, eye[1] + rr(-1.5, 2.5), eye[2] + rr(-1, 1) * MOTE_R], v: [rr(-0.04, 0.04), rr(-0.02, 0.02), rr(-0.04, 0.04)], s: rr(0.004, 0.01), ph: rr(0, TAU) });
     for (const m of MOTES) {
@@ -39,8 +40,9 @@ const FX = (() => {
     }
   }
   // ------------------------------------------------ drizzle: streaks in a column around the camera, splashes where they land
+  const REYE = [0, 0, 0];
   function rain(eye, dt) {
-    motes(eye, dt);
+    motes(eye, dt); REYE[0] = eye[0]; REYE[1] = eye[1]; REYE[2] = eye[2];
     if (!rainK) return;
     const N = Math.round(420 * rainK * V.quality), R = 13;
     while (RAIN.length < N) RAIN.push({ x: eye[0] + rr(-R, R), y: eye[1] + rr(-4, 10), z: eye[2] + rr(-R, R), v: rr(7.5, 9.5), g: 0 });
@@ -50,7 +52,7 @@ const FX = (() => {
       const dx = d.x - eye[0], dz = d.z - eye[2];
       const landed = d.y < d.g;
       // splash: two tiny droplets thrown up and falling back (lit like the air around them, so only bright near lamps)
-      if (landed && d.g > -50 && dx * dx + dz * dz < 49 && P.length < MAXP - 200) for (let j = 0; j < 2; j++) part({ p: [d.x, d.g + 0.01, d.z], v: [rr(-0.45, 0.45), rr(0.7, 1.3), rr(-0.45, 0.45)], life: rr(0.16, 0.26), s: 0.012, gs: 0, cell: TG.S.dot, c: [0.35, 0.37, 0.4], a: 0.4, add: 0, drag: 1, g: 9.8, lit: true, fade: 'out' });
+      if (landed && d.g > -50 && dx * dx + dz * dz < 49 && P.length < MAXP - 200) for (let j = 0; j < 2; j++) part({ p: [d.x, d.g + 0.01, d.z], v: [rr(-0.45, 0.45), rr(0.7, 1.3), rr(-0.45, 0.45)], life: rr(0.16, 0.26), s: 0.012, gs: 0, cell: TG.S.dot, c: [0.35, 0.37, 0.4], a: V.motes === false ? 0.12 : 0.4, add: 0, drag: 1, g: 9.8, lit: true, fade: 'out' });
       // re-seed above the camera when a drop lands (on the ground or a roof) or drifts out of the column
       if (landed || d.y < eye[1] - 4 || Math.abs(dx) > R || Math.abs(dz) > R) {
         d.x = eye[0] + rr(-R, R); d.z = eye[2] + rr(-R, R); d.y = eye[1] + rr(4, 10);
@@ -411,7 +413,15 @@ const FX = (() => {
         p[0] = d.x; p[1] = d.y; p[2] = d.z; lightAt(p, L);
         let lr = 0, lg = 0, lb = 0;
         for (const l of glints) { const d2 = V3.dist2(l.p, p), r2 = l.r * l.r * 1.6; if (d2 < r2) { const k = (1 - d2 / r2) ** 2 * 2.2; lr += l.c[0] * k; lg += l.c[1] * k; lb += l.c[2] * k; } }
-        SP.x = d.x; SP.y = d.y; SP.z = d.z; SP.r = L[0] * 0.3 + lr; SP.g = L[1] * 0.3 + lg; SP.b = L[2] * 0.32 + lb; SP.a = 0.1 + Math.min(0.25, (lr + lg + lb) * 0.1);
+        // drops close to the lens are a blur, not streaks (they read as white specks and scratches on the picture); the body
+        // cam's small sensor shows rain fainter still
+        const ex = d.x - REYE[0], ey = d.y - REYE[1], ez = d.z - REYE[2], near = Math.min(1, Math.max(0, (Math.sqrt(ex * ex + ey * ey + ez * ez) - 2) / 3));
+        if (near <= 0) continue;
+        // on the body cam, rain only shows where a lamp lights it (unlit drops far off read as white specks on a small sensor)
+        const bc = V.motes === false, fk = near * near * (bc ? 0.8 : 1);
+        SP.x = d.x; SP.y = d.y; SP.z = d.z; SP.r = L[0] * 0.3 + lr; SP.g = L[1] * 0.3 + lg; SP.b = L[2] * 0.32 + lb; SP.a = ((bc ? 0.025 : 0.1) + Math.min(bc ? 0.06 : 0.25, (lr + lg + lb) * 0.1)) * fk;
+        // and a lamp-lit drop stays a faint glint, never a white dot (its light is capped below the lamp's own)
+        if (bc) { const m = Math.max(SP.r, SP.g, SP.b); if (m > 1.5) { const s = 1.5 / m; SP.r *= s; SP.g *= s; SP.b *= s; } }
         GFX.sprite(SP);
       }
     }
