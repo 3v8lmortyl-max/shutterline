@@ -181,6 +181,8 @@
   // field of view setting (plus fovAdd); 1.04 is the corner of a 16:9 frame squared, where the lens is pinned
   const hfovDeg = () => {
     if (!bodyCam() && !lensOn()) return PREF.fov;
+    // the lens alone: a very wide, nearly straight-line lens (about 130 degrees across, measured from body-cam game footage)
+    if (!bodyCam()) return lerp(PREF.fov, GFX.TUNE.lens.hfov, PREF.fx);
     const k = GFX.TUNE.cam.barrel * PREF.fx, h = (PREF.fov + BODY.fovAdd) * DEG / 2;
     return Math.min(BODY.fovMax, 2 * Math.atan(Math.tan(h) * (1 + k * 1.04)) / DEG);
   };
