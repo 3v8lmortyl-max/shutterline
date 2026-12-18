@@ -374,8 +374,8 @@ const YARD = (() => {
   function perimeter(ctx) {
     const brick = { mat: 'brick', tint: [0.62, 0.58, 0.55] }, panel = { mat: 'concreteWall', tint: [0.66, 0.65, 0.62] };
     PROP.wall(ctx, 'x', -32.25, 0.4, -42.4, 42.4, 0, 5.2, [], brick);
-    PROP.wall(ctx, 'x', 32.2, 0.35, -42.4, 42.4, 0, 3.2, [], panel);
-    for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 42.2, 0.35, -32.0, 32.0, 0, 4.0, [], brick);
+    PROP.wall(ctx, 'x', 32.2, 0.35, -42.4, 42.4, 0, 3.2, [], { ...panel, coping: true });
+    for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 42.2, 0.35, -32.0, 32.0, 0, 4.0, [], { ...brick, coping: [0.5, 0.5, 0.48] });
     W.add(-42.4, 5.2, -32.6, 42.4, 9, -31.9, 'concrete', W.CLIP); W.add(-42.4, 3.2, 32.0, 42.4, 9, 32.4, 'concrete', W.CLIP);
     W.add(-42.4, 4.0, -32.6, -42.0, 9, 32.4, 'concrete', W.CLIP); W.add(42.0, 4.0, -32.6, 42.4, 9, 32.4, 'concrete', W.CLIP);
     // brick piers along the north wall, coping, wire above the south panels
@@ -397,8 +397,8 @@ const YARD = (() => {
     PROP.slab(ctx, -24.6, -27.8, 24.6, -19.4, 0, 1.1, [], { top: 'concrete', edge: 'concreteWall', tint: [0.74, 0.73, 0.7] });
     lm.mat('paint', [0.88, 0.72, 0.12]).box(-24.6, 1.1, -20.05, 24.6, 1.106, -19.85, 0b110111);
     lm.mat('concrete', [0.85, 0.84, 0.8]).box(-24.6, 0.98, -19.42, 24.6, 1.12, -19.25, 0b000100);
-    PROP.wall(ctx, 'x', -27.95, 0.3, -24.6, 24.6, 1.1, 7.6, [], { mat: 'brick', tint: [0.55, 0.5, 0.47] });
-    PROP.wall(ctx, 'x', -27.95, 0.3, -24.6, 24.6, 0, 1.1, [], { mat: 'brick', tint: [0.5, 0.46, 0.43], noTop: true });
+    PROP.wall(ctx, 'x', -27.95, 0.3, -24.6, 24.6, 1.1, 7.6, [], { mat: 'brick', tint: [0.55, 0.5, 0.47], grounded: true, noBack: false });
+    PROP.wall(ctx, 'x', -27.95, 0.3, -24.6, 24.6, 0, 1.1, [], { mat: 'brick', tint: [0.5, 0.46, 0.43], noTop: true, dirt: false });
     // goods doors in the back wall (closed steel shutters)
     for (const xx of [-17.5, -8.5, 8.5, 17.5]) {
       lm.mat('container', [0.36, 0.38, 0.4]).box(xx - 1.9, 1.1, -27.8, xx + 1.9, 4.3, -27.76, 0b011111);
@@ -412,7 +412,7 @@ const YARD = (() => {
     for (const xx of [-21, -14, -7, 0, 7, 14, 21]) PROP.beam(ctx, [xx, 4.95, -27.8], [xx, 4.95, -19.1], 0.22, 0.14, [0.16, 0.24, 0.19]);
     for (const xx of [-17.5, -10.5, -3.5, 3.5, 10.5, 17.5]) hangLamp(ctx, xx, 4.88, -23.2, CANOPY, 10);
     // platform office (on the platform, between the doors)
-    const ow = { mat: 'plaster', tint: [0.7, 0.68, 0.62] };
+    const ow = { mat: 'plaster', tint: [0.7, 0.68, 0.62], grounded: true, floor: 1.1 };
     PROP.wall(ctx, 'x', -24.55, 0.2, -3.4, 3.4, 1.1, 4.0, [[-0.6, 0.6, 1.1, 3.3], [-2.9, -1.2, 2.2, 3.2], [1.2, 2.9, 2.2, 3.2]], ow);
     for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 3.3, 0.2, -27.8, -24.45, 1.1, 4.0, [[-26.8, -25.4, 2.2, 3.2]], { ...ow, noEnds: true });
     PROP.slab(ctx, -3.6, -27.8, 3.6, -24.3, 4.0, 4.2, [], { top: 'plate', bot: 'plaster', edge: 'paint', tint: [0.4, 0.4, 0.38], botTint: [0.8, 0.78, 0.74] });
@@ -433,10 +433,11 @@ const YARD = (() => {
     PROP.wall(ctx, 'x', -1.0, 0.25, -3.3, 3.3, 3.2, 6.0, [[-2.9, 2.9, 4.1, 5.6]], uw);
     for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 3.15, 0.25, -5.25, -1.15, 3.2, 6.0, [[-3.8, -2.6, 3.2, 5.3], [-2.3, -1.4, 4.1, 5.6], [-5.1, -4.1, 4.1, 5.6]], { ...uw, noEnds: true });
     PROP.slab(ctx, -3.8, -5.95, 3.8, -0.45, 6.0, 6.25, [], { top: 'plate', bot: 'wood', edge: 'paint', tint: [0.3, 0.3, 0.3], botTint: [0.5, 0.42, 0.33] });
-    // window frames (mullions) on the long sides
-    const ob = ctx.obj; ob.mat('paint', [0.85, 0.83, 0.78]);
-    for (const zz of [-5.4, -1.0]) for (let k = -2; k <= 2; k++) ob.box(k * 1.2 - 0.04, 4.1, zz - 0.13, k * 1.2 + 0.04, 5.6, zz + 0.13);
-    for (const zz of [-5.4, -1.0]) ob.box(-2.95, 4.84, zz - 0.13, 2.95, 4.9, zz + 0.13);
+    // (window frames, mullions and glass come from PROP.wall); gutters and downpipes off the roof
+    for (const [zz, s] of [[-0.45, 1], [-5.95, -1]]) {
+      PROP.gutter(ctx, [-3.8, zz], [3.8, zz], 6.23, [0, s], { face: [0.43, 0.3] });
+      for (const xx of [-2.95, 2.95]) PROP.downpipe(ctx, xx, zz - s * 0.43, 6.1, 0, [0, s]);
+    }
     const lroom = ctx.room(-3.0, 3.2, -5.25, 3.0, 6.0, -1.15, [0.035, 0.032, 0.028], 'signal box');
     const rroom = ctx.room(-3.0, 0, -5.25, 3.0, 3.0, -1.15, [0.02, 0.019, 0.018], 'relay room');
     leverFrame(ctx, 0, 3.2, -4.6, 0, 14);
@@ -462,7 +463,7 @@ const YARD = (() => {
     ctx.mmRect(-1.8, 6.9, 1.8, 9.5, 'b');
 
     // ---- engine shed
-    const sw = { mat: 'brick', tint: [0.55, 0.38, 0.3] };
+    const sw = { mat: 'brick', tint: [0.55, 0.38, 0.3], leafSide: 1 };
     const wins = [[-13.2, -9.8, 4.2, 6.6], [-4.7, -1.3, 4.2, 6.6], [1.3, 4.7, 4.2, 6.6], [9.8, 13.2, 4.2, 6.6]];
     PROP.wall(ctx, 'x', 10.4, 0.4, -15.6, 15.6, 0, 8.5, [[-7.8, -6.4, 0, 2.4], [6.4, 7.8, 0, 2.4], ...wins], sw);
     PROP.wall(ctx, 'x', 29.6, 0.4, -15.6, 15.6, 0, 8.5, [[-11.2, -9.9, 0, 2.3], [9.9, 11.2, 0, 2.3], ...wins], sw);
@@ -473,6 +474,14 @@ const YARD = (() => {
       lm.mat('paint', [0.2, 0.2, 0.2]).box(s * 15.62, 6.0, zz - 2.6, s * 15.68, 6.3, zz + 2.6);
       PROP.sign(ctx, s * 15.63, 6.5, zz, s > 0 ? -PI / 2 : PI / 2, 'signShed', 2.4, 1.1);
     }
+    // gutters along both eaves, downpipes between the doors and windows, pack lights over the personnel doors
+    for (const [zz, s, face] of [[10.0, -1, 10.2], [30.0, 1, 29.8]]) {
+      PROP.gutter(ctx, [-15.9, zz], [15.9, zz], 8.78, [0, s], { face: [0.2, 0.3] });
+      for (const xx of [-15.2, -5.5, 5.5, 15.2]) PROP.downpipe(ctx, xx, face, 8.65, 0, [0, s]);
+    }
+    for (const xx of [-7.1, 7.1]) PROP.wallLight(ctx, xx, 2.75, 10.19, 0, { on: true });
+    for (const xx of [-10.55, 10.55]) PROP.wallLight(ctx, xx, 2.65, 29.81, PI, { on: true });
+    for (const s of [-1, 1]) for (const zz of [12.0, 27.5]) PROP.vent(ctx, s * 15.61, 7.2, zz, s > 0 ? -PI / 2 : PI / 2, 0.9, 0.6);
     // foreman's office on the south mezzanine (its room first, so it wins over the shed in room lookups)
     const fw = { mat: 'plaster', tint: [0.7, 0.68, 0.62] };
     PROP.wall(ctx, 'x', 26.7, 0.2, -3.6, 3.6, 3.6, 6.4, [[-3.0, -0.8, 4.6, 5.8], [0.8, 3.0, 4.6, 5.8]], fw);
@@ -509,7 +518,7 @@ const YARD = (() => {
       : fn === 'tires' ? PROP.tires(ctx, X(x), y, z, ...rest)
       : PROP[fn](ctx, X(x), y, z, fn === 'container' && m < 0 ? PI - yaw : Yw(yaw), ...rest);
     const wallZ = (x, t, z0, z1, y0, y1, holes, o) => PROP.wall(ctx, 'z', X(x), t, z0, z1, y0, y1, holes, o);
-    const wallX = (z, t, x0, x1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.wall(ctx, 'x', z, t, a, b, y0, y1, holes.map(h => [...xr(h[0], h[1]), h[2], h[3]]), o); };
+    const wallX = (z, t, x0, x1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.wall(ctx, 'x', z, t, a, b, y0, y1, holes.map(h => [...xr(h[0], h[1]), h[2], h[3], h[4]]), o); };
     const slab = (x0, z0, x1, z1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.slab(ctx, a, z0, b, z1, y0, y1, holes.map(h => { const [p, q] = xr(h[0], h[2]); return [p, h[1], q, h[3]]; }), o); };
     const room = (x0, y0, z0, x1, y1, z1, fill, name) => { const [a, b] = xr(x0, x1); return ctx.room(a, y0, z0, b, y1, z1, fill, name); };
     const mm = (x0, z0, x1, z1, k) => { const [a, b] = xr(x0, x1); ctx.mmRect(a, z0, b, z1, k); };
@@ -611,8 +620,8 @@ const YARD = (() => {
     // ---- fuel depot outside the shed
     tankCar(ctx, X(-23.5), 22.6, {});
     for (const z of SHED_ROADS) bufferStop(ctx, X(-30.7), z, -m);
-    { const [a, b] = xr(-33.6, -20.4); PROP.wall(ctx, 'x', 26.9, 0.3, a, b, 0, 0.95, [], { mat: 'concrete', tint: [0.6, 0.58, 0.55] }); }
-    wallZ(-20.55, 0.3, 27.05, 32.0, 0, 0.95, [], { mat: 'concrete', tint: [0.6, 0.58, 0.55], noEnds: true });
+    { const [a, b] = xr(-33.6, -20.4); PROP.wall(ctx, 'x', 26.9, 0.3, a, b, 0, 0.95, [], { mat: 'concrete', tint: [0.6, 0.58, 0.55], coping: true }); }
+    wallZ(-20.55, 0.3, 27.05, 32.0, 0, 0.95, [], { mat: 'concrete', tint: [0.6, 0.58, 0.55], noEnds: true, coping: true });
     fuelTank(ctx, X(-27.0), 29.5, 9.6, 1.4);
     P('sign', -20.7, 1.2, 28.5, -PI / 2, 'signFuel', 1.1, 0.8);
     PROP.hopper(ctx, X(-24.5), 11.9, { tint: [0.4, 0.42, 0.4], leg: [0.3, 0.3, 0.3] });

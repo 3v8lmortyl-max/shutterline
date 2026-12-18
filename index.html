@@ -2658,6 +2658,14 @@ void main() {
     float n = fbv(uv, vec2(4.0), 4, 515); a = smoothstep(0.1, 0.0, abs(r - 0.7 + (n - 0.5) * 0.2)) * 0.6 + smoothstep(0.75, 0.0, r) * 0.25; c = vec3(0.7, 0.68, 0.64);
   } else if (id == 14) { // salt crust (whitish cannot be multiplied: use soft grey edge)
     float n = fbv(uv, vec2(5.0), 4, 516); a = smoothstep(0.9, 0.3, r + (n - 0.5)) * 0.4; c = vec3(0.8, 0.78, 0.74);
+  } else if (id == 15) { // run-off streaks down a wall from a fixing, sill or gutter (top of the decal = uv.y 0)
+    float x = uv.x * 11.0, cx = floor(x), fx = fract(x);
+    float w = hf1(cx, 517), L = 0.25 + 0.75 * hf1(cx, 518);
+    float line = smoothstep(0.5, 0.15, abs(fx - 0.5 - (w - 0.5) * 0.3)) * step(0.3, w);
+    float n = fbv(uv * vec2(1.0, 0.5), vec2(11.0, 4.0), 4, 519);
+    float run = line * smoothstep(L, L * 0.25, uv.y + (n - 0.5) * 0.25) * (0.55 + 0.45 * w);
+    float wash = smoothstep(0.55, 0.0, uv.y + (n - 0.5) * 0.35) * 0.45;
+    a = clamp(max(run, wash) * smoothstep(1.0, 0.75, abs(p.x)), 0.0, 1.0); c = vec3(0.62, 0.55, 0.48) * (0.85 + n * 0.3);
   } else { a = 0.0; }
   oC = vec4(c, clamp(a, 0.0, 1.0));
 }`;
@@ -2675,7 +2683,7 @@ void main() {
   }
   // sprite and decal cell ids
   const S = { smoke: [0, 1, 2, 3], spark: 4, glow: 5, flash: [6, 7, 8], chips: 9, drops: 10, dust: 11, mist: 12, ring: 13, fire: 14, dot: 15 };
-  const D = { holeC: [0, 1], holeM: 2, holeW: 3, scorch: 4, blood: 5, grime: 6, oil: 7, crack: 8, tyre: 9, stripe: 10, scuff: 11, splash: 12, stain: 13, salt: 14 };
+  const D = { holeC: [0, 1], holeM: 2, holeW: 3, scorch: 4, blood: 5, grime: 6, oil: 7, crack: 8, tyre: 9, stripe: 10, scuff: 11, splash: 12, stain: 13, salt: 14, streak: 15 };
   return { generate, L, TILE, LIST, COUNT, SPARE, SPR, S, D, get size() { return size; } };
 })();
 
@@ -3368,17 +3376,124 @@ const PROP = (() => {
   }
 
   // ------------------------------------------------ architecture
-  // wall along 'x' (spans x a0..a1, centred on z = c) or 'z' (spans z, centred on x = c); holes: [[a0, a1, y0, y1], ...]
+  // Round 5 architectural detail. Tunables in one place; all of it is decoration with no collision, so movement,
+  // cover and sight lines stay as they were (the maps' bollards are the only new collision). Choices that vary from
+  // place to place hash |x| (mh), so the two mirrored halves of a map get the same dressing.
+  const ARCH = {
+    dirtRings: [[0, 1], [0.3, 0.55], [1.0, 0]],   // dirt at a wall's foot: [height above the base, strength]
+    dirtUp: [[0, 0.42], [0.75, 0]],               // the weaker dirt that carries on above a plinth
+    dirt: [0.56, 0.5, 0.42],                      // colour multiplied in at full strength (damp and splash-back)
+    seg: 0.9,                                     // the dirt varies along a wall every this many metres
+    plinthH: 0.34, plinthOut: 0.035,              // concrete plinth under brick, plaster and sheet walls
+    plinthTint: [0.74, 0.72, 0.68],
+    frame: 0.075, frameOut: 0.03,                 // door and window frames: face width, how far they stand proud
+    sillOut: 0.075, sillH: 0.055,
+    pane: 1.05,                                   // widest window pane between mullions
+    patch: 0.17,                                  // share of corrugated sheet columns that are odd replacement sheets
+    shutterMin: 2.7,                              // floor-level openings at least this wide get roller shutters
+    wallDecals: 0.55,                             // chance a long enough face of brick, plaster or concrete gets a stain
+    fine: true,                                   // small parts (glass shards, hinges, tray rungs, gutter brackets); a cheap
+                                                  // build may set PROP.ARCH.fine = false before MAP.build
+  };
+  const mh = (a, b, k) => hash3(Math.round(Math.abs(a) * 8), Math.round(Math.abs(b) * 8), 900 + k);
+  const PLINTH = new Set(['brick', 'plaster', 'corrugated']);
+  // frame colour for openings by wall material
+  const FRAME = {
+    brick: ['paint', [0.2, 0.24, 0.22]], plaster: ['paint', [0.74, 0.72, 0.66]], corrugated: ['galv', [0.6, 0.61, 0.6]],
+    concrete: ['paint', [0.3, 0.31, 0.31]], concreteWall: ['paint', [0.3, 0.31, 0.31]], wood: ['rust', [0.5, 0.45, 0.4]],
+  };
+  const DOORS = [[0.3, 0.36, 0.4], [0.22, 0.3, 0.25], [0.42, 0.22, 0.13], [0.5, 0.5, 0.47]];
+  // multiply the tint bytes of vertices i0.. (count n) by mul(k) where k is the vertex's index
+  function shade(b, i0, n, f) {
+    for (let k = 0; k < n; k++) {
+      const m = f(k); if (!m) continue;
+      const o = (i0 + k) * 40 + 36;
+      for (let c = 0; c < 3; c++) b.u8[o + c] = Math.round(clamp(b.u8[o + c] * m[c], 0, 255));
+    }
+  }
+  // a vertical strip of wall face (one lightmap chart) from pA to pB, rows at the given heights, with dirt multiplied
+  // into the vertex colour: rings [[y, strength], ...]; P(a, y, off) gives the world point, n the face normal
+  function band(b, P, n, off, pA, pB, rings, c) {
+    const [U] = axesFor(n), al = sub(P(1, 0, 0), P(0, 0, 0)), dir = dt3(al, U) >= 0 ? 1 : -1;
+    const first = dir > 0 ? pA : pB, L = Math.abs(pB - pA), N = Math.max(1, Math.ceil(L / ARCH.seg));
+    const R = [], y0 = rings[0][0];
+    for (const [y] of rings) {
+      const ring = [];
+      for (let k = 0; k <= N; k++) {
+        const a = first + dir * L * k / N, p = P(a, y, off);
+        ring.push({ p, n, t: U, u: dt3(p, U), v: p[1], s: L * k / N, l: y - y0 });
+      }
+      R.push(ring);
+    }
+    const i0 = b.grid(R, false);
+    const C = N + 1;
+    shade(b, i0, R.length * C, k => {
+      const r = Math.floor(k / C), col = k % C, s = rings[r][1];
+      if (s <= 0) return null;
+      const p = R[r][col].p, j = s * (0.6 + 0.65 * mh(p[0], p[2], 7 + r));
+      const D = ARCH.dirt;
+      return [lerp(1, D[0], Math.min(1, j)), lerp(1, D[1], Math.min(1, j)), lerp(1, D[2], Math.min(1, j))];
+    });
+  }
+  // rings for a band from yA to yB given relative [height, strength] pairs (cut off at yB with the strength there)
+  function ringsFor(rel, yA, yB) {
+    const out = [];
+    for (let k = 0; k < rel.length; k++) {
+      const y = yA + rel[k][0];
+      if (y < yB - 1e-3) { out.push([y, rel[k][1]]); continue; }
+      const p = rel[k - 1], t = (yB - yA - p[0]) / (rel[k][0] - p[0]);
+      out.push([yB, lerp(p[1], rel[k][1], clamp(t, 0, 1))]); break;
+    }
+    if (out.length < 2) out.push([yB, 0]);
+    return out;
+  }
+  // run-off streak on a wall: top centre p, face normal n, width w, length len (TG.D.streak runs down from its top)
+  function streak(ctx, p, n, w, len, a = 0.7, col = [0.62, 0.52, 0.44]) {
+    if (TG.D.streak === undefined) return;
+    ctx.decal(p[0] + n[0] * 0.003, p[1] - len / 2, p[2] + n[2] * 0.003, n, TG.D.streak, w / 2, col, a, 0);
+    ctx.decals[ctx.decals.length - 1].sy = len / w;
+  }
+
+  // wall along 'x' (spans x a0..a1, centred on z = c) or 'z' (spans z, centred on x = c); holes: [[a0, a1, y0, y1, kind], ...]
+  // kind (optional): 'door', 'window', 'shutter', 'open' (frame only) or 'none'; left out, it follows from the shape.
+  // o: mat, tint, noFront/noBack/noEnds/noTop, noCol, cmat, flags, inner; grounded (dirt and plinth at the foot; default
+  // when y0 is ground level), dirt/plinth/dress/patch = false to leave those out, coping (a cap on a free-standing top)
   function wall(ctx, axis, c, t, a0, a1, y0, y1, holes = [], o = {}) {
-    const b = o.b || ctx.lm; b.mat(o.mat || 'concreteWall', o.tint);
+    const b = o.b || ctx.lm, mat = o.mat || 'concreteWall'; b.mat(mat, o.tint);
     const P = axis === 'x' ? (a, y, s) => [a, y, c + s] : (a, y, s) => [c + s, y, a];
     const acr = axis === 'x' ? [0, 0, 1] : [1, 0, 0], alo = axis === 'x' ? [1, 0, 0] : [0, 0, 1];
     const neg = v => [-v[0], -v[1], -v[2]], h = t / 2;
+    const grounded = o.grounded !== undefined ? o.grounded : y0 < 0.05;
+    const dirt = grounded && o.dirt !== false && b === ctx.lm;
+    const pl = dirt && o.plinth !== false && (o.plinth || PLINTH.has(mat)) ? ARCH.plinthH : 0, po = ARCH.plinthOut;
     let rects = [[a0, y0, a1, y1]];
     for (const q of holes) rects = GEO.rectSub(rects, [q[0], q[2], q[1], q[3]]);
     for (const [p0, q0, p1, q1] of rects) {
-      if (!o.noFront) qd(b, [P(p0, q0, h), P(p1, q0, h), P(p1, q1, h), P(p0, q1, h)], acr);
-      if (!o.noBack) qd(b, [P(p0, q0, -h), P(p1, q0, -h), P(p1, q1, -h), P(p0, q1, -h)], neg(acr));
+      for (const sg of [1, -1]) {
+        if (sg > 0 ? o.noFront : o.noBack) continue;
+        const n = sg > 0 ? acr : neg(acr);
+        let qa = q0;
+        if (dirt && q0 < y0 + 0.01) {
+          if (pl) {
+            // plinth: concrete band standing proud, a chamfered top, end caps; it runs past the wall's own ends
+            const yT = Math.min(q1, y0 + pl), e0 = p0 <= a0 + 1e-3 ? p0 - po : p0, e1 = p1 >= a1 - 1e-3 ? p1 + po : p1;
+            b.mat('concrete', ARCH.plinthTint);
+            band(b, P, n, sg * (h + po), e0, e1, ringsFor(ARCH.dirtRings, q0, yT));
+            qd(b, [P(e0, yT, sg * (h + po)), P(e1, yT, sg * (h + po)), P(e1, yT + po, sg * h), P(e0, yT + po, sg * h)], V3.norm([0, 0, 0], [n[0], 1, n[2]]));
+            qd(b, [P(e0, q0, sg * h), P(e0, q0, sg * (h + po)), P(e0, yT, sg * (h + po)), P(e0, yT + po, sg * h)], neg(alo));
+            qd(b, [P(e1, q0, sg * h), P(e1, q0, sg * (h + po)), P(e1, yT, sg * (h + po)), P(e1, yT + po, sg * h)], alo);
+            b.mat(mat, o.tint);
+            qa = yT;
+            const yU = Math.min(q1, yT + ARCH.dirtUp[ARCH.dirtUp.length - 1][0]);
+            if (yU > yT + 0.05) { band(b, P, n, sg * h, p0, p1, ringsFor(ARCH.dirtUp, yT, yU)); qa = yU; }
+          } else {
+            const top = ARCH.dirtRings[ARCH.dirtRings.length - 1][0], yU = Math.min(q1, q0 + top);
+            band(b, P, n, sg * h, p0, p1, ringsFor(ARCH.dirtRings, q0, yU)); qa = yU;
+          }
+        }
+        if (q1 > qa + 1e-4) qd(b, [P(p0, qa, sg * h), P(p1, qa, sg * h), P(p1, q1, sg * h), P(p0, q1, sg * h)], n);
+        if (mat === 'corrugated' && o.patch !== false && b === ctx.lm) sheets(ctx, b, P, n, axis === 'z' ? sg * Math.sign(c || 1) : sg, h, p0, qa === q0 ? q0 : y0 + pl, p1, q1, o);
+      }
       if (!o.noCol) ctx.W.add(...P(p0, q0, -h), ...P(p1, q1, h), o.cmat || 'concrete', o.flags || W.BLOCK);
     }
     if (o.inner) { b.mat(o.inner.mat, o.inner.tint); }
@@ -3389,12 +3504,240 @@ const PROP = (() => {
       if (hy1 < y1) qd(b, [P(ha, hy1, -h), P(hb, hy1, -h), P(hb, hy1, h), P(ha, hy1, h)], [0, -1, 0]);
       if (hy0 > y0) qd(b, [P(ha, hy0, -h), P(hb, hy0, -h), P(hb, hy0, h), P(ha, hy0, h)], [0, 1, 0]);
     }
+    b.mat(mat, o.tint);
     if (!o.noEnds) {
       qd(b, [P(a0, y0, -h), P(a0, y0, h), P(a0, y1, h), P(a0, y1, -h)], neg(alo));
       qd(b, [P(a1, y0, -h), P(a1, y0, h), P(a1, y1, h), P(a1, y1, -h)], alo);
     }
     if (!o.noTop) qd(b, [P(a0, y1, -h), P(a1, y1, -h), P(a1, y1, h), P(a0, y1, h)], [0, 1, 0]);
+    if (o.dress !== false && b === ctx.lm) dressWall(ctx, axis, c, t, a0, a1, y0, y1, holes, o, P, acr, alo, rects, grounded);
     return rects;
+  }
+  // odd sheets on a corrugated face: replacement panels standing a little proud, newer or rustier than the rest
+  function sheets(ctx, b, P, n, sk, h, p0, q0, p1, q1, o) {
+    const sg = Math.sign(dt3(n, P(0, 0, 1)) - dt3(n, P(0, 0, 0))) || 1; // which face (offset sign)
+    if (q1 - q0 < 0.8) return;
+    const SW = 0.9, k0 = Math.ceil(Math.min(p0, p1) / SW), k1 = Math.floor(Math.max(p0, p1) / SW) - 1;
+    for (let k = k0; k <= k1; k++) {
+      const ma = (k + 0.5) * SW, pw = P(ma, 0, 0);
+      const r = mh(pw[0], pw[2] * 3 + sk, 11);
+      if (r > ARCH.patch) continue;
+      const hgt = q1 - q0, ya = q0 + (mh(pw[0], pw[2], 12) < 0.5 ? 0 : hgt * 0.35 * mh(pw[0], pw[2], 13)), yb = q1 - (mh(pw[0], pw[2], 14) < 0.5 ? 0 : hgt * 0.3 * mh(pw[0], pw[2], 15));
+      const tn = o.tint || [1, 1, 1], f = r < ARCH.patch * 0.45 ? [1.1, 1.1, 1.08] : [0.94, 0.86, 0.78];
+      b.mat('corrugated', [tn[0] * f[0], tn[1] * f[1], tn[2] * f[2]]); b.uv(0.37, 0);
+      const off = sg * (h + 0.014), a = k * SW, e = (k + 1) * SW;
+      qd(b, [P(a, ya, off), P(e, ya, off), P(e, yb, off), P(a, yb, off)], n);
+      b.uv(); b.mat('corrugated', o.tint);
+      // rust run-off from the fixings along the sheet's top edge
+      if (r >= ARCH.patch * 0.45 && mh(pw[0], pw[2], 16) < 0.6) streak(ctx, P(ma, yb - 0.05, off), n, 0.8, Math.min(1.6, yb - ya - 0.1), 0.55, [0.66, 0.5, 0.38]);
+    }
+  }
+  // frames, sills, mullions, broken glass, door leaves, roller shutters and stains for a wall's openings
+  function dressWall(ctx, axis, c, t, a0, a1, y0, y1, holes, o, P, acr, alo, rects, grounded) {
+    const ob = ctx.obj, h = t / 2, mat = o.mat || 'concreteWall';
+    const [fm, ft] = o.frame || FRAME[mat] || FRAME.concrete;
+    const fw = ARCH.frame, fo = ARCH.frameOut;
+    // an axis-aligned box given in wall terms: along a0..a1, height y0..y1, across s0..s1
+    const wb = (A0, A1, Y0, Y1, S0, S1) => { const p = P(A0, Y0, S0), q = P(A1, Y1, S1); ob.box(p[0], p[1], p[2], q[0], q[1], q[2]); };
+    const sides = [1, -1].filter(s => !(s > 0 ? o.noFront : o.noBack));
+    const nOf = s => s > 0 ? acr : [-acr[0], -acr[1], -acr[2]];
+    for (const q of holes) {
+      const ha = Math.max(q[0], a0), hb = Math.min(q[1], a1), hy0 = Math.max(q[2], y0), hy1 = Math.min(q[3], y1);
+      if (hb - ha < 0.2 || hy1 - hy0 < 0.2) continue;
+      const W_ = hb - ha, H_ = hy1 - hy0, base = hy0 <= y0 + 0.02, head = hy1 < y1 - 0.02;
+      const kind = q[4] || (!base ? 'window' : W_ >= ARCH.shutterMin ? 'shutter' : 'door');
+      if (kind === 'none') continue;
+      const m0 = P((ha + hb) / 2, 0, 0), seed = (k) => mh(m0[0], m0[2] + hy0 * 3, k), sk = s => axis === 'z' ? s * Math.sign(c || 1) : s;
+      // face frames on both sides (architrave / steel angle / flashing)
+      ob.mat(fm, ft);
+      for (const s of sides) {
+        const f0 = s * h, f1 = s * (h + fo), la = Math.max(a0, ha - fw), lb = Math.min(a1, hb + fw);
+        const yb = base ? hy0 : hy0 - (kind === 'window' ? 0 : fw), yt = head ? hy1 + fw : hy1;
+        if (ha - fw >= a0 - 1e-3) wb(la, ha, yb, yt, f0, f1);
+        if (hb + fw <= a1 + 1e-3) wb(hb, lb, yb, yt, f0, f1);
+        if (head) wb(la, lb, hy1, Math.min(y1, hy1 + fw), f0, f1);
+      }
+      if (kind === 'window') {
+        // sills both sides, stained below; the window frame in the reveal; mullions and a transom; what is left of the glass
+        ob.mat('concrete', [0.72, 0.7, 0.66]);
+        for (const s of sides) wb(Math.max(a0, ha - 0.05), Math.min(a1, hb + 0.05), hy0 - ARCH.sillH, hy0, s * h, s * (h + ARCH.sillOut));
+        ob.mat(fm, ft);
+        const fr = 0.05, fd = 0.045;
+        wb(ha, ha + fr, hy0, hy1, -fd, fd); wb(hb - fr, hb, hy0, hy1, -fd, fd);
+        wb(ha, hb, hy0, hy0 + fr, -fd, fd); wb(ha, hb, hy1 - fr, hy1, -fd, fd);
+        const np = Math.max(1, Math.ceil((W_ - 2 * fr) / ARCH.pane)), pw = (W_ - 2 * fr) / np;
+        for (let k = 1; k < np; k++) { const x = ha + fr + k * pw; wb(x - 0.022, x + 0.022, hy0, hy1, -0.03, 0.03); }
+        const tr = H_ > 1.25 ? hy0 + H_ * 0.62 : 0;
+        if (tr) wb(ha, hb, tr - 0.022, tr + 0.022, -0.03, 0.03);
+        const rows = tr ? [[hy0 + fr, tr - 0.022], [tr + 0.022, hy1 - fr]] : [[hy0 + fr, hy1 - fr]];
+        ob.mat('glass', [0.2, 0.23, 0.23]);
+        let pi = 0;
+        for (let k = 0; k < np; k++) for (const [ya, yb] of rows) {
+          const xa = ha + fr + k * pw + (k ? 0.022 : 0), xb = ha + fr + (k + 1) * pw - (k < np - 1 ? 0.022 : 0);
+          shards(ob, P, xa, xb, ya, yb, seed(30 + pi++), acr);
+        }
+        // run-off under the sill on both faces
+        for (const s of sides) if (seed(40 + sk(s)) < 0.85) {
+          const n = nOf(s), len = Math.min(hy0 - y0 - 0.1, 0.6 + 1.2 * seed(42 + sk(s)));
+          if (len > 0.3) streak(ctx, P((ha + hb) / 2, hy0 - ARCH.sillH, s * (h + 0.001)), n, Math.min(W_ * 0.9, 2.4), len, 0.5 + 0.3 * seed(44 + sk(s)));
+        }
+      } else if (kind === 'door') {
+        // threshold plate, then the leaf folded back flat against the wall (if there is room) with hinges and a handle
+        const fl = o.floor !== undefined ? o.floor : hy0, LH = hy1 - fl;
+        if (grounded) { ob.mat('plate', [0.45, 0.45, 0.43]); wb(ha, hb, hy0, hy0 + 0.012, -h, h); }
+        if (LH > 1.8 && W_ < 1.9) {
+          const ls = o.leafSide || (c < 0 ? 1 : -1);
+          const hinge = axis === 'x' ? (Math.abs(ha) > Math.abs(hb) ? ha : hb) : ha, dir = hinge === ha ? -1 : 1;
+          const lw = W_ - 0.04, lh = Math.min(LH - 0.03, 2.12), e0 = hinge + dir * fw, e1 = e0 + dir * lw, hy0 = fl;
+          const room = Math.min(e0, e1) >= a0 && Math.max(e0, e1) <= a1 && !holes.some(z => z !== q && z[0] < Math.max(e0, e1) && z[1] > Math.min(e0, e1) && z[2] < hy0 + lh && z[3] > hy0);
+          if (room && sides.includes(ls)) {
+            const s0 = ls * (h + fo + 0.004), s1 = ls * (h + fo + 0.05), tint = DOORS[Math.floor(seed(50) * DOORS.length)];
+            ob.mat('paint', tint); wb(Math.min(e0, e1), Math.max(e0, e1), hy0 + 0.01, hy0 + lh, s0, s1);
+            ob.mat('paint', [tint[0] * 0.8, tint[1] * 0.8, tint[2] * 0.8]);
+            const pin = (lo, hi) => wb(Math.min(e0, e1) + 0.08, Math.max(e0, e1) - 0.08, lo, hi, s1, s1 + ls * 0.006);
+            pin(hy0 + 0.25, hy0 + lh * 0.48); pin(hy0 + lh * 0.54, hy0 + lh - 0.15);
+            ob.mat('rust', [0.55, 0.45, 0.38]); wb(Math.min(e0, e1) + 0.02, Math.max(e0, e1) - 0.02, hy0 + 0.02, hy0 + 0.22, s1, s1 + ls * 0.004);
+            ob.mat('galv', [0.55, 0.55, 0.53]);
+            if (ARCH.fine) for (const yy of [0.25, lh * 0.5, lh - 0.25]) wb(hinge + dir * (fw - 0.015) - 0.015, hinge + dir * (fw - 0.015) + 0.015, hy0 + yy - 0.07, hy0 + yy + 0.07, ls * h, s1 + ls * 0.01);
+            const hx = e1 - dir * 0.08; wb(hx - 0.02, hx + 0.02, hy0 + 1.0, hy0 + 1.08, s1, s1 + ls * 0.06); wb(hx - dir * 0.11 - 0.012, hx + 0.012, hy0 + 1.02, hy0 + 1.05, s1 + ls * 0.045, s1 + ls * 0.065);
+          }
+        }
+      } else if (kind === 'shutter') {
+        // guide channels in the reveal, and the curtain rolled up to its last slats under the head
+        ob.mat('galv', [0.5, 0.51, 0.5]);
+        wb(ha, ha + 0.07, hy0, hy1, -0.06, 0.06); wb(hb - 0.07, hb, hy0, hy1, -0.06, 0.06);
+        if (head) {
+          const hang = Math.min(0.5, H_ * 0.11), ns = Math.max(2, Math.round(hang / 0.075));
+          ob.mat('galv', [0.6, 0.61, 0.6]);
+          for (let k = 0; k < ns; k++) { const yy = hy1 - (k + 1) * hang / ns; wb(ha + 0.04, hb - 0.04, yy + 0.006, yy + hang / ns, -0.02 + (k & 1) * 0.004, 0.02 + (k & 1) * 0.004); }
+          ob.mat('paint', [0.25, 0.25, 0.25]); wb(ha + 0.04, hb - 0.04, hy1 - hang - 0.05, hy1 - hang, -0.03, 0.03);
+          for (const s of sides) streak(ctx, P((ha + hb) / 2, hy1 + (head ? fw : 0), s * (h + fo + 0.001)), nOf(s), W_ * 0.8, 0.8, 0.35);
+        }
+      }
+    }
+    // corner trims on sheet walls, coping on free-standing tops
+    if (mat === 'corrugated' && !o.noEnds) {
+      ob.mat('galv', FRAME.corrugated[1]);
+      for (const e of [a0, a1]) { const d = e === a0 ? -1 : 1; wb(e - d * 0.1, e + d * 0.012, y0 + (grounded ? ARCH.plinthH : 0), y1 + 0.01, -h - 0.012, h + 0.012); }
+    }
+    if (o.coping) {
+      ob.mat('concrete', o.coping === true ? [0.7, 0.69, 0.66] : o.coping);
+      wb(a0 - 0.03, a1 + 0.03, y1, y1 + 0.08, -h - 0.045, h + 0.045);
+      ob.mat('concrete', [0.55, 0.54, 0.51]); wb(a0 - 0.03, a1 + 0.03, y1 - 0.012, y1, -h - 0.045, -h - 0.03); wb(a0 - 0.03, a1 + 0.03, y1 - 0.012, y1, h + 0.03, h + 0.045);
+    }
+    // stains on long plain faces at the foot or under the top
+    if (grounded && o.stains !== false && mat !== 'corrugated') for (const [p0, q0, p1, q1] of rects) {
+      if (p1 - p0 < 2.2 || q1 - q0 < 1.6) continue;
+      for (const s of [1, -1]) {
+        if (s > 0 ? o.noFront : o.noBack) continue;
+        const pm = P((p0 + p1) / 2, 0, 0), sk = axis === 'z' ? s * Math.sign(c || 1) : s, r = mh(pm[0], pm[2] + sk * 0.37, 60);
+        if (r > ARCH.wallDecals) continue;
+        const n = nOf(s), u = lerp(p0 + 0.8, p1 - 0.8, mh(pm[0], pm[2] + sk, 61)), um = axis === 'x' && pm[0] < 0 ? p0 + p1 - u : u;
+        if (r < ARCH.wallDecals * 0.5) streak(ctx, P(um, q1 - 0.05, s * (h + 0.001)), n, 0.9 + mh(pm[0], pm[2], 62) * 1.2, Math.min(q1 - q0 - 0.3, 1.2 + 1.5 * mh(pm[0], pm[2], 63)), 0.45, [0.6, 0.56, 0.5]);
+        else { const pp = P(um, q0 + 0.9 + mh(pm[0], pm[2], 64) * Math.min(1.2, q1 - q0 - 1.4), s * (h + 0.001)); ctx.decal(pp[0], pp[1], pp[2], n, r < ARCH.wallDecals * 0.75 ? TG.D.crack : TG.D.stain, 0.7 + mh(pm[0], pm[2], 65) * 0.6, [1, 1, 1], 0.55, 0); }
+      }
+    }
+  }
+  // broken window glass: jagged shards left in some corners of a pane (two-sided, at the wall's centre plane)
+  function shards(ob, P, xa, xb, ya, yb, r, acr) {
+    if (r < 0.4 || !ARCH.fine) return; // pane gone completely
+    const w = xb - xa, hh = yb - ya, ng = 1 + Math.floor((r - 0.4) * 3.4);
+    for (let k = 0; k < ng; k++) {
+      const cx = (k & 1) ? xb : xa, cy = (k & 2) ? yb : ya, sx = (k & 1) ? -1 : 1, sy = (k & 2) ? -1 : 1;
+      const r1 = Math.min(0.3, 0.1 + 0.22 * hash3(k, Math.round(r * 1e4), 3)), r2 = Math.min(0.35, 0.1 + 0.3 * hash3(k, Math.round(r * 1e4), 4));
+      const pts = [[cx, cy], [cx + sx * w * r1, cy], [cx + sx * w * r1 * 0.35, cy + sy * hh * r2 * 0.45], [cx, cy + sy * hh * r2]];
+      for (const d of [0.004, -0.004]) {
+        const n = [acr[0] * Math.sign(d), 0, acr[2] * Math.sign(d)];
+        qd(ob, pts.map(([x, y]) => P(x, y, d)), n);
+      }
+    }
+  }
+  // ---- fixtures for building faces (visual; maps place them)
+  // gutter along an eave from a to b ([x, z]) at height y, hanging off the outward side out ([dx, dz] unit)
+  function gutter(ctx, a, b, y, out, o = {}) {
+    const ob = ctx.obj, g = (t0, t1, o0, o1, y0, y1) => {
+      const p = [a[0] + (b[0] - a[0]) * t0 + out[0] * o0, a[1] + (b[1] - a[1]) * t0 + out[1] * o0];
+      const q = [a[0] + (b[0] - a[0]) * t1 + out[0] * o1, a[1] + (b[1] - a[1]) * t1 + out[1] * o1];
+      ob.box(p[0], y0, p[1], q[0], y1, q[1]);
+    };
+    ob.mat(o.mat || 'galv', o.tint || [0.5, 0.51, 0.5]);
+    g(0, 1, 0, 0.14, y - 0.13, y - 0.115); g(0, 1, 0.125, 0.14, y - 0.13, y - 0.01); g(0, 1, 0, 0.012, y - 0.13, y - 0.02);
+    g(0, 0.004, 0, 0.14, y - 0.13, y - 0.02); g(0.996, 1, 0, 0.14, y - 0.13, y - 0.02);
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / 0.9));
+    if (ARCH.fine) for (let k = 1; k < n; k++) { const t = k / n; g(t - 0.012 / L, t + 0.012 / L, 0, 0.15, y - 0.14, y - 0.005); }
+    // rust and dirt run down the fascia from the gutter's seams
+    if (o.streaks !== false) for (let k = 0; k < Math.floor(L / 4); k++) {
+      const t = (k + 0.5 + (hash3(Math.round(Math.abs(a[0] + b[0]) * 3), Math.round(a[1] * 3), k) - 0.5) * 0.6) / Math.floor(L / 4);
+      if (o.face) streak(ctx, [a[0] + (b[0] - a[0]) * t - out[0] * o.face[0], y - 0.05 - o.face[1], a[1] + (b[1] - a[1]) * t - out[1] * o.face[0]], [out[0], 0, out[1]], 0.7, 1.0 + hash3(k, 5, 7) * 1.4, 0.45);
+    }
+  }
+  // downpipe from a gutter at yTop down a wall face at (x, z) (the face point) to the ground at y0; out: [dx, dz] unit
+  function downpipe(ctx, x, z, yTop, y0, out, o = {}) {
+    const ob = ctx.obj, d = 0.085, R = o.r || 0.042;
+    const at = (k, y) => [x + out[0] * k, y, z + out[1] * k];
+    ob.mat(o.mat || 'galv', o.tint || [0.48, 0.49, 0.48]);
+    ob.tube([at(0.16, yTop - 0.12), at(0.16, yTop - 0.24), at(d, yTop - 0.46), at(d, y0 + 0.3), at(d + 0.05, y0 + 0.14), at(d + 0.2, y0 + 0.08)], R, 8);
+    ob.mat('galv', [0.4, 0.4, 0.4]);
+    const al = out[0] ? [0, 1] : [1, 0], e = R + 0.012;
+    for (let y = yTop - 0.9; y > y0 + 0.6; y -= 1.7) {
+      const p = at(0, y), q = at(d + R + 0.01, y);
+      ob.box(Math.min(p[0], q[0]) - al[0] * e, y - 0.03, Math.min(p[2], q[2]) - al[1] * e, Math.max(p[0], q[0]) + al[0] * e, y + 0.03, Math.max(p[2], q[2]) + al[1] * e);
+    }
+    // a dark wet streak on the wall behind it and a stain where it empties
+    streak(ctx, [x, yTop - 0.3, z], [out[0], 0, out[1]], 0.45, yTop - y0 - 0.5, 0.4, [0.55, 0.52, 0.48]);
+    const g = at(d + 0.45, y0); ctx.decal(g[0], y0 + 0.004, g[2], [0, 1, 0], TG.D.stain, 0.55, [1, 1, 1], 0.6, mh(x, z, 70) * TAU);
+  }
+  // wall-mounted pack light (yaw: the way it faces); on: a lit lens (no baked lamp of its own)
+  function wallLight(ctx, x, y, z, yaw, o = {}) {
+    const ob = ctx.obj; ctx.at(x, y, z, yaw);
+    ob.mat('paint', [0.22, 0.23, 0.23]).box(-0.16, -0.12, -0.17, 0.16, 0.1, 0).box(-0.05, 0.1, -0.06, 0.05, 0.16, 0);
+    ob.em = o.on ? 120 : 0; ob.mat(o.on ? 'lamp' : 'glass', o.on ? [1, 0.88, 0.7] : [0.6, 0.6, 0.58]).box(-0.13, -0.135, -0.15, 0.13, -0.12, -0.03); ob.em = 0;
+    ob.mat('galv', [0.45, 0.45, 0.45]); for (const s of [-1, 1]) ob.box(s * 0.12 - 0.004, -0.12, -0.172, s * 0.12 + 0.004, 0.1, -0.168);
+    ctx.end();
+  }
+  // louvred vent on a wall (yaw: the way it faces): frame and slanted blades
+  function vent(ctx, x, y, z, yaw, w = 0.6, hh = 0.45) {
+    const ob = ctx.obj; ctx.at(x, y, z, yaw);
+    ob.mat('galv', [0.55, 0.55, 0.53]);
+    ob.box(-w / 2, -hh / 2, -0.05, w / 2, -hh / 2 + 0.03, 0).box(-w / 2, hh / 2 - 0.03, -0.05, w / 2, hh / 2, 0);
+    ob.box(-w / 2, -hh / 2, -0.05, -w / 2 + 0.03, hh / 2, 0).box(w / 2 - 0.03, -hh / 2, -0.05, w / 2, hh / 2, 0);
+    ob.mat('paint', [0.08, 0.08, 0.08]).box(-w / 2 + 0.03, -hh / 2 + 0.03, -0.01, w / 2 - 0.03, hh / 2 - 0.03, -0.005);
+    ob.mat('galv', [0.5, 0.5, 0.48]);
+    const n = Math.max(3, Math.round(hh / 0.075));
+    for (let k = 0; k < n; k++) { const yy = -hh / 2 + 0.04 + (k + 0.5) * (hh - 0.08) / n; ob.pushT(0, yy, -0.03, 0, -0.75, 0).box(-w / 2 + 0.03, -0.004, -0.035, w / 2 - 0.03, 0.004, 0.035).pop(); }
+    ctx.end();
+    const yw = yaw, n_ = [-Math.sin(yw), 0, -Math.cos(yw)];
+    streak(ctx, [x + n_[0] * 0.01, y - hh / 2, z + n_[2] * 0.01], n_, w * 0.9, 0.9, 0.45, [0.6, 0.5, 0.42]);
+  }
+  // fixed steel ladder up a wall face from y0 to y1 at (x, z) (the face point), facing yaw (out from the wall)
+  function ladderUp(ctx, x, z, y0, y1, yaw, o = {}) {
+    const ob = ctx.obj; ctx.at(x, 0, z, yaw);
+    ob.mat('galv', o.tint || [0.55, 0.56, 0.55]);
+    const w = 0.22, d = -0.2;
+    for (const s of [-1, 1]) {
+      ob.box(s * w - 0.025, y0, d - 0.03, s * w + 0.025, y1 + 1.0, d + 0.006);
+      for (let y = y0 + 0.4; y < y1 + 0.5; y += 1.5) ob.box(s * w - 0.02, y, d, s * w + 0.02, y + 0.04, 0);
+    }
+    for (let y = y0 + 0.3; y < y1 + 0.05; y += 0.3) ob.tube([[-w, y, d - 0.012], [w, y, d - 0.012]], 0.012, 5);
+    if (o.cage !== false && y1 - y0 > 3) {
+      ob.mat('galv', [0.5, 0.5, 0.49]);
+      const hoops = []; for (let y = y0 + 2.4; y < y1 + 1.0; y += 0.75) hoops.push(y);
+      for (const y of hoops) { const pts = []; for (let k = 0; k <= 10; k++) { const a = PI * k / 10; pts.push([Math.cos(a) * 0.36, y, d - 0.03 - Math.sin(a) * 0.62]); } ob.tube(pts, 0.01, 4); }
+      for (const a of [0.15, 0.5, 0.85]) ob.tube([[Math.cos(a * PI) * 0.36, hoops[0], d - 0.03 - Math.sin(a * PI) * 0.62], [Math.cos(a * PI) * 0.36, hoops[hoops.length - 1], d - 0.03 - Math.sin(a * PI) * 0.62]], 0.012, 4);
+    }
+    ctx.end();
+  }
+  // ladder-type cable tray along a wall from a to b ([x, z], face points) at height y, standing out along out ([dx, dz])
+  function cableTray(ctx, a, b, y, out, o = {}) {
+    const ob = ctx.obj, wdt = o.w || 0.3, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const at = (t, k) => [a[0] + (b[0] - a[0]) * t + out[0] * k, a[1] + (b[1] - a[1]) * t + out[1] * k];
+    const bx = (t0, t1, k0, k1, ya, yb) => { const p = at(t0, k0), q = at(t1, k1); ob.box(p[0], ya, p[1], q[0], yb, q[1]); };
+    ob.mat('galv', [0.58, 0.59, 0.58]);
+    bx(0, 1, 0.05, 0.062, y, y + 0.08); bx(0, 1, 0.05 + wdt, 0.062 + wdt, y, y + 0.08);
+    if (ARCH.fine) for (let k = 0; k <= L / 0.3; k++) { const t = k * 0.3 / L; bx(t - 0.012 / L, t + 0.012 / L, 0.05, 0.062 + wdt, y, y + 0.015); }
+    for (let k = 0; k <= L / 1.5; k++) { const t = k * 1.5 / L; bx(t - 0.02 / L, t + 0.02 / L, 0, 0.062 + wdt, y - 0.04, y); }
+    const cols = [[0.12, 0.12, 0.12], [0.6, 0.6, 0.62], [0.12, 0.12, 0.12], [0.55, 0.3, 0.12]];
+    for (let i = 0; i < 4; i++) { const k = 0.1 + i * (wdt - 0.08) / 3, p = at(0, k), q = at(1, k); ob.mat('rubber', cols[i]).tube([[p[0], y + 0.03, p[1]], [q[0], y + 0.03, q[1]]], 0.014 + (i & 1) * 0.006, 4); }
   }
   // horizontal slab x0..x1, z0..z1, y0..y1 with rectangular holes [[x0, z0, x1, z1], ...]
   function slab(ctx, x0, z0, x1, z1, y0, y1, holes = [], o = {}) {
@@ -4250,6 +4593,7 @@ const PROP = (() => {
     cabinet, acUnit, tires, cableReel, gasBottles, lockers, bench, desk, chair, console: console_, fluoro, bulkhead, lampPost, bollard, fence, sign, pipe,
     pipeRack, conveyor, hopper, heap, wheel, boxTruck, pickup, forklift, loader, weeds,
     utilityBox, trashBags, woodCrate, cartons, blockRow, deadTree, log, stump, stonesAlong, rubble, cable, patch, puddle,
+    ARCH, streak, gutter, downpipe, wallLight, vent, ladderUp, cableTray,
   };
 })();
 
@@ -4366,7 +4710,7 @@ const MAP = (() => {
     PROP.qd(ctx.far, [[-300, -3.2, -32.6], [300, -3.2, -32.6], [300, 0, -32.6], [-300, 0, -32.6]], [0, 0, -1]);
     W.add(-42.4, 1.15, -32.6, 42.4, 7, -32, 'concrete', W.CLIP, 'clip');
     // south and side boundary walls (precast panels, wire on top)
-    const panel = { mat: 'concreteWall', tint: [0.88, 0.86, 0.82] };
+    const panel = { mat: 'concreteWall', tint: [0.88, 0.86, 0.82], coping: true };
     PROP.wall(ctx, 'x', 32.2, 0.35, -42.4, 42.4, 0, 3.0, [], panel);
     for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 42.2, 0.35, -32, 32.4, 0, 3.0, [], panel);
     W.add(-42.4, 3.0, 32.0, 42.4, 7, 32.4, 'concrete', W.CLIP); W.add(-42.4, 3.0, -32.6, -42, 7, 32.4, 'concrete', W.CLIP); W.add(42, 3.0, -32.6, 42.4, 7, 32.4, 'concrete', W.CLIP);
@@ -4401,7 +4745,7 @@ const MAP = (() => {
     // props symmetric across their local x mirror with yaw -> -yaw; containers (long along local x) with yaw -> pi - yaw
     const P = (fn, x, y, z, yaw, ...rest) => PROP[fn](ctx, X(x), y, z, fn === 'container' && m < 0 ? PI - yaw : Yw(yaw), ...rest);
     const wallZ = (x, t, z0, z1, y0, y1, holes, o) => PROP.wall(ctx, 'z', X(x), t, z0, z1, y0, y1, holes, o);
-    const wallX = (z, t, x0, x1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.wall(ctx, 'x', z, t, a, b, y0, y1, holes.map(h => [...xr(h[0], h[1]), h[2], h[3]]), o); };
+    const wallX = (z, t, x0, x1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.wall(ctx, 'x', z, t, a, b, y0, y1, holes.map(h => [...xr(h[0], h[1]), h[2], h[3], h[4]]), o); };
     const slab = (x0, z0, x1, z1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.slab(ctx, a, z0, b, z1, y0, y1, holes.map(h => { const [p, q] = xr(h[0], h[2]); return [p, h[1], q, h[3]]; }), o); };
     const col = (x0, y0, z0, x1, y1, z1, mat, fl, tag) => { const [a, b] = xr(x0, x1); W.add(a, y0, z0, b, y1, z1, mat, fl, tag); };
     const room = (x0, y0, z0, x1, y1, z1, fill, name) => { const [a, b] = xr(x0, x1); return ctx.room(a, y0, z0, b, y1, z1, fill, name); };
@@ -4413,7 +4757,7 @@ const MAP = (() => {
     const gx0 = -41.3, gx1 = -33.0;
     const gw = { mat: 'brick', tint: [0.9, 0.85, 0.8] };
     wallZ(-41.15, 0.3, -7.7, 7.7, 0, 5, [], { ...gw, noEnds: true });
-    wallZ(-33.15, 0.3, -7.7, 7.7, 0, 5, [[-3, 3, 0, 4.2]], { ...gw, noEnds: true });
+    wallZ(-33.15, 0.3, -7.7, 7.7, 0, 5, [[-3, 3, 0, 4.2, 'open']], { ...gw, noEnds: true });
     wallX(-7.85, 0.3, gx0, gx1, 0, 5, [[-39.4, -37.0, 0, 2.5], [-35.6, -34.2, 2.6, 3.6]], gw);
     wallX(7.85, 0.3, gx0, gx1, 0, 5, [[-39.4, -37.0, 0, 2.5], [-35.6, -34.2, 2.6, 3.6]], gw);
     slab(gx0 - 0.1, -8.1, gx1 + 0.1, 8.1, 5.0, 5.3, [[-38.5, -2, -35.8, 2]], { top: 'plate', bot: 'concrete', edge: 'concrete', tint: [0.8, 0.8, 0.78], botTint: [0.85, 0.85, 0.85] });
@@ -4465,7 +4809,7 @@ const MAP = (() => {
 
     // ---- wash hall: end wall, columns, stairs, landings, floor props
     const hw = { mat: 'corrugated', tint: [0.58, 0.64, 0.66], noTop: true };
-    wallZ(-19.85, 0.3, -9.7, 9.7, 1.0, 9, [[-3.2, 3.2, 1.0, 5.2], [6.0, 7.3, 1.0, 2.5]], { ...hw, noEnds: true });
+    wallZ(-19.85, 0.3, -9.7, 9.7, 1.0, 9, [[-3.2, 3.2, 1.0, 5.2], [6.0, 7.3, 1.0, 2.5]], { ...hw, noEnds: true, floor: 0 });
     wallZ(-19.85, 0.32, -9.7, 9.7, 0, 1.0, [[-3.2, 3.2, 0, 1.0], [6.0, 7.3, 0, 1.0]], { mat: 'concrete', tint: [0.75, 0.74, 0.72], noEnds: true });
     lm.mat('paint', [0.85, 0.75, 0.15]); { const [a, b] = xr(-20.06, -19.98); lm.box(a, 0, -3.45, b, 5.4, -3.2, 4); lm.box(a, 0, 3.2, b, 5.4, 3.45, 4); }
     lm.mat('paint', [0.35, 0.36, 0.36]); { const [a, b] = xr(-19.7, -19.1); lm.box(a, 5.2, -3.4, b, 5.9, 3.4); }
@@ -4508,6 +4852,24 @@ const MAP = (() => {
     ctx.decal(X(-15.0), 0, 0.5, [0, 1, 0], TG.D.oil, 2.0, [1, 1, 1], 0.5, 1.4);
     ctx.decal(X(-7.0), 0, 3.6, [0, 1, 0], TG.D.grime, 3.5, [1, 1, 1], 0.5, 2.4);
     ctx.decal(X(-9.5), 0, -5.0, [0, 1, 0], TG.D.crack, 3.0, [1, 1, 1], 0.7, 0.9);
+
+    // ---- building fixtures (round 5): gutters, downpipes, lights, vents, a roof ladder, cable trays (all visual)
+    // garage: gutter along the plaza eave, downpipes at its corners, lights either side of the shutter
+    PROP.gutter(ctx, [X(-32.9), -8.1], [X(-32.9), 8.1], 5.28, [m, 0], { face: [0.1, 0.3] });
+    for (const zz of [-7.55, 7.55]) PROP.downpipe(ctx, X(-33.0), zz, 5.2, 0, [m, 0]);
+    for (const zz of [-3.75, 3.75]) PROP.wallLight(ctx, X(-32.99), 3.85, zz, Yw(-PI / 2));
+    PROP.vent(ctx, X(-41.31), 3.9, -3.0, Yw(PI / 2), 0.7, 0.5);
+    // wash hall west end: pack lights over the doors, high vents, a caged ladder to the roof, a cable tray inside
+    PROP.wallLight(ctx, X(-20.03), 5.75, -2.4, Yw(PI / 2)); PROP.wallLight(ctx, X(-20.03), 5.75, 2.4, Yw(PI / 2));
+    PROP.wallLight(ctx, X(-20.03), 2.85, 6.65, Yw(PI / 2));
+    for (const zz of [-6.2, 6.2]) PROP.vent(ctx, X(-20.03), 7.4, zz, Yw(PI / 2), 0.9, 0.6);
+    PROP.ladderUp(ctx, X(-20.0), 8.75, 0, 9.25, Yw(PI / 2));
+    PROP.cableTray(ctx, [X(-19.7), -9.4], [X(-19.7), -3.8], 3.05, [m, 0]);
+    // pump-side sluice hut: gutter over its door, a downpipe
+    PROP.gutter(ctx, [X(-15.75), -24.75], [X(-12.85), -24.75], 2.76, [0, 1], { face: [0.25, 0.2] });
+    PROP.downpipe(ctx, X(-15.25), -25.0, 2.7, 0, [0, 1]);
+    // west flank shed: a downpipe off its roof and a vent
+    PROP.downpipe(ctx, X(-38.2), -24.0, 2.85, 0, [0, 1], { r: 0.035 });
 
     // ---- north lane (brine ponds)
     // sluice hut
@@ -4656,7 +5018,7 @@ const MAP = (() => {
     const sWin = [[-17.5, -15.0, 4.9, 6.8], [-6.0, -3.0, 4.9, 6.8], [3.0, 6.0, 4.9, 6.8], [15.0, 17.5, 4.9, 6.8]];
     const clip = (holes, y0, y1) => holes.filter(h => h[2] < y1 && h[3] > y0).map(h => [h[0], h[1], Math.max(h[2], y0), Math.min(h[3], y1)]);
     for (const [z, D, Wn] of [[-9.85, nDoors, nWin], [9.85, sDoors, sWin]]) {
-      PROP.wall(ctx, 'x', z, 0.3, -20, 20, 1.0, 9, clip([...D, ...Wn], 1.0, 9), hw);
+      PROP.wall(ctx, 'x', z, 0.3, -20, 20, 1.0, 9, clip([...D, ...Wn], 1.0, 9), { ...hw, floor: 0 });
       PROP.wall(ctx, 'x', z, 0.32, -20, 20, 0, 1.0, clip([...D, ...Wn], 0, 1.0), { mat: 'concrete', tint: [0.75, 0.74, 0.72] });
     }
     // roof with skylights
@@ -4706,6 +5068,16 @@ const MAP = (() => {
     ctx.decal(0, 0, 0, [0, 1, 0], TG.D.oil, 2.5, [1, 1, 1], 0.6, 0.2);
     ctx.decal(-1.5, 0, 6.5, [0, 1, 0], TG.D.crack, 3.2, [1, 1, 1], 0.7, 1.7);
     ctx.mmRect(-20, -10, 20, 10, 'h');
+    // ---- wash hall outside and in: gutters along both eaves, downpipes clear of the doors and windows, bollards
+    // guarding the truck doors, ladder trays of cable along the long walls under the mezzanines (all visual but the bollards)
+    for (const s of [-1, 1]) {
+      PROP.gutter(ctx, [-20.1, s * 10.1], [20.1, s * 10.1], 9.23, [0, s], { face: [0.1, 0.3] });
+      for (const xx of [-19.55, -7.5, 7.5, 19.55]) PROP.downpipe(ctx, xx, s * 10.0, 9.1, 0, [0, s]);
+      PROP.cableTray(ctx, [-19.4, s * 9.7], [19.4, s * 9.7], 3.05, [0, -s]);
+      for (const xx of [-17.0, -11.0, -4.5, 4.5, 11.0, 17.0]) PROP.wallLight(ctx, xx, 3.2, s * 9.68, s > 0 ? 0 : PI, { on: false });
+    }
+    for (const xx of [-12.82, -8.18, 8.18, 12.82]) PROP.bollard(ctx, xx, 10.3, {});
+    for (const xx of [-15.82, -13.68, 13.68, 15.82]) PROP.bollard(ctx, xx, -10.3, {});
     // pump house
     const ph = { mat: 'brick', tint: [0.92, 0.88, 0.84] };
     PROP.wall(ctx, 'z', -3.45, 0.3, -21.2, -15.6, 0, 3.6, [[-19.0, -17.8, 0, 2.3]], ph);
@@ -4713,6 +5085,12 @@ const MAP = (() => {
     PROP.wall(ctx, 'x', -21.05, 0.3, -3.3, 3.3, 0, 3.6, [[-2.6, -1.0, 1.2, 2.4], [1.0, 2.6, 1.2, 2.4]], { ...ph, noEnds: true });
     PROP.wall(ctx, 'x', -15.75, 0.3, -3.3, 3.3, 0, 3.6, [[-2.8, -1.4, 1.2, 2.4], [1.4, 2.8, 1.2, 2.4], [-0.6, 0.6, 0, 2.3]], { ...ph, noEnds: true });
     PROP.slab(ctx, -3.8, -21.4, 3.8, -15.4, 3.6, 3.85, [], { top: 'concrete', bot: 'plaster', edge: 'concrete', tint: [0.75, 0.73, 0.7] });
+    // gutters front and back, corner downpipes, vents high on the back wall, a ladder up the east side
+    for (const [zz, s] of [[-15.4, 1], [-21.4, -1]]) {
+      PROP.gutter(ctx, [-3.8, zz], [3.8, zz], 3.83, [0, s], { face: [0.2, 0.25] });
+      for (const xx of [-3.35, 3.35]) PROP.downpipe(ctx, xx, zz - s * 0.2, 3.7, 0, [0, s]);
+    }
+    for (const xx of [-1.9, 1.9]) PROP.vent(ctx, xx, 2.95, -21.21, 0, 0.55, 0.4);
     const proom = ctx.room(-3.3, 0, -20.9, 3.3, 3.6, -15.9, [0.1, 0.095, 0.085], 'pump house');
     for (const xx of [-1.6, 1.6]) {
       ob.mat('paint', [0.2, 0.4, 0.55]);
@@ -5258,8 +5636,8 @@ const YARD = (() => {
   function perimeter(ctx) {
     const brick = { mat: 'brick', tint: [0.62, 0.58, 0.55] }, panel = { mat: 'concreteWall', tint: [0.66, 0.65, 0.62] };
     PROP.wall(ctx, 'x', -32.25, 0.4, -42.4, 42.4, 0, 5.2, [], brick);
-    PROP.wall(ctx, 'x', 32.2, 0.35, -42.4, 42.4, 0, 3.2, [], panel);
-    for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 42.2, 0.35, -32.0, 32.0, 0, 4.0, [], brick);
+    PROP.wall(ctx, 'x', 32.2, 0.35, -42.4, 42.4, 0, 3.2, [], { ...panel, coping: true });
+    for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 42.2, 0.35, -32.0, 32.0, 0, 4.0, [], { ...brick, coping: [0.5, 0.5, 0.48] });
     W.add(-42.4, 5.2, -32.6, 42.4, 9, -31.9, 'concrete', W.CLIP); W.add(-42.4, 3.2, 32.0, 42.4, 9, 32.4, 'concrete', W.CLIP);
     W.add(-42.4, 4.0, -32.6, -42.0, 9, 32.4, 'concrete', W.CLIP); W.add(42.0, 4.0, -32.6, 42.4, 9, 32.4, 'concrete', W.CLIP);
     // brick piers along the north wall, coping, wire above the south panels
@@ -5281,8 +5659,8 @@ const YARD = (() => {
     PROP.slab(ctx, -24.6, -27.8, 24.6, -19.4, 0, 1.1, [], { top: 'concrete', edge: 'concreteWall', tint: [0.74, 0.73, 0.7] });
     lm.mat('paint', [0.88, 0.72, 0.12]).box(-24.6, 1.1, -20.05, 24.6, 1.106, -19.85, 0b110111);
     lm.mat('concrete', [0.85, 0.84, 0.8]).box(-24.6, 0.98, -19.42, 24.6, 1.12, -19.25, 0b000100);
-    PROP.wall(ctx, 'x', -27.95, 0.3, -24.6, 24.6, 1.1, 7.6, [], { mat: 'brick', tint: [0.55, 0.5, 0.47] });
-    PROP.wall(ctx, 'x', -27.95, 0.3, -24.6, 24.6, 0, 1.1, [], { mat: 'brick', tint: [0.5, 0.46, 0.43], noTop: true });
+    PROP.wall(ctx, 'x', -27.95, 0.3, -24.6, 24.6, 1.1, 7.6, [], { mat: 'brick', tint: [0.55, 0.5, 0.47], grounded: true, noBack: false });
+    PROP.wall(ctx, 'x', -27.95, 0.3, -24.6, 24.6, 0, 1.1, [], { mat: 'brick', tint: [0.5, 0.46, 0.43], noTop: true, dirt: false });
     // goods doors in the back wall (closed steel shutters)
     for (const xx of [-17.5, -8.5, 8.5, 17.5]) {
       lm.mat('container', [0.36, 0.38, 0.4]).box(xx - 1.9, 1.1, -27.8, xx + 1.9, 4.3, -27.76, 0b011111);
@@ -5296,7 +5674,7 @@ const YARD = (() => {
     for (const xx of [-21, -14, -7, 0, 7, 14, 21]) PROP.beam(ctx, [xx, 4.95, -27.8], [xx, 4.95, -19.1], 0.22, 0.14, [0.16, 0.24, 0.19]);
     for (const xx of [-17.5, -10.5, -3.5, 3.5, 10.5, 17.5]) hangLamp(ctx, xx, 4.88, -23.2, CANOPY, 10);
     // platform office (on the platform, between the doors)
-    const ow = { mat: 'plaster', tint: [0.7, 0.68, 0.62] };
+    const ow = { mat: 'plaster', tint: [0.7, 0.68, 0.62], grounded: true, floor: 1.1 };
     PROP.wall(ctx, 'x', -24.55, 0.2, -3.4, 3.4, 1.1, 4.0, [[-0.6, 0.6, 1.1, 3.3], [-2.9, -1.2, 2.2, 3.2], [1.2, 2.9, 2.2, 3.2]], ow);
     for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 3.3, 0.2, -27.8, -24.45, 1.1, 4.0, [[-26.8, -25.4, 2.2, 3.2]], { ...ow, noEnds: true });
     PROP.slab(ctx, -3.6, -27.8, 3.6, -24.3, 4.0, 4.2, [], { top: 'plate', bot: 'plaster', edge: 'paint', tint: [0.4, 0.4, 0.38], botTint: [0.8, 0.78, 0.74] });
@@ -5317,10 +5695,11 @@ const YARD = (() => {
     PROP.wall(ctx, 'x', -1.0, 0.25, -3.3, 3.3, 3.2, 6.0, [[-2.9, 2.9, 4.1, 5.6]], uw);
     for (const s of [-1, 1]) PROP.wall(ctx, 'z', s * 3.15, 0.25, -5.25, -1.15, 3.2, 6.0, [[-3.8, -2.6, 3.2, 5.3], [-2.3, -1.4, 4.1, 5.6], [-5.1, -4.1, 4.1, 5.6]], { ...uw, noEnds: true });
     PROP.slab(ctx, -3.8, -5.95, 3.8, -0.45, 6.0, 6.25, [], { top: 'plate', bot: 'wood', edge: 'paint', tint: [0.3, 0.3, 0.3], botTint: [0.5, 0.42, 0.33] });
-    // window frames (mullions) on the long sides
-    const ob = ctx.obj; ob.mat('paint', [0.85, 0.83, 0.78]);
-    for (const zz of [-5.4, -1.0]) for (let k = -2; k <= 2; k++) ob.box(k * 1.2 - 0.04, 4.1, zz - 0.13, k * 1.2 + 0.04, 5.6, zz + 0.13);
-    for (const zz of [-5.4, -1.0]) ob.box(-2.95, 4.84, zz - 0.13, 2.95, 4.9, zz + 0.13);
+    // (window frames, mullions and glass come from PROP.wall); gutters and downpipes off the roof
+    for (const [zz, s] of [[-0.45, 1], [-5.95, -1]]) {
+      PROP.gutter(ctx, [-3.8, zz], [3.8, zz], 6.23, [0, s], { face: [0.43, 0.3] });
+      for (const xx of [-2.95, 2.95]) PROP.downpipe(ctx, xx, zz - s * 0.43, 6.1, 0, [0, s]);
+    }
     const lroom = ctx.room(-3.0, 3.2, -5.25, 3.0, 6.0, -1.15, [0.035, 0.032, 0.028], 'signal box');
     const rroom = ctx.room(-3.0, 0, -5.25, 3.0, 3.0, -1.15, [0.02, 0.019, 0.018], 'relay room');
     leverFrame(ctx, 0, 3.2, -4.6, 0, 14);
@@ -5346,7 +5725,7 @@ const YARD = (() => {
     ctx.mmRect(-1.8, 6.9, 1.8, 9.5, 'b');
 
     // ---- engine shed
-    const sw = { mat: 'brick', tint: [0.55, 0.38, 0.3] };
+    const sw = { mat: 'brick', tint: [0.55, 0.38, 0.3], leafSide: 1 };
     const wins = [[-13.2, -9.8, 4.2, 6.6], [-4.7, -1.3, 4.2, 6.6], [1.3, 4.7, 4.2, 6.6], [9.8, 13.2, 4.2, 6.6]];
     PROP.wall(ctx, 'x', 10.4, 0.4, -15.6, 15.6, 0, 8.5, [[-7.8, -6.4, 0, 2.4], [6.4, 7.8, 0, 2.4], ...wins], sw);
     PROP.wall(ctx, 'x', 29.6, 0.4, -15.6, 15.6, 0, 8.5, [[-11.2, -9.9, 0, 2.3], [9.9, 11.2, 0, 2.3], ...wins], sw);
@@ -5357,6 +5736,14 @@ const YARD = (() => {
       lm.mat('paint', [0.2, 0.2, 0.2]).box(s * 15.62, 6.0, zz - 2.6, s * 15.68, 6.3, zz + 2.6);
       PROP.sign(ctx, s * 15.63, 6.5, zz, s > 0 ? -PI / 2 : PI / 2, 'signShed', 2.4, 1.1);
     }
+    // gutters along both eaves, downpipes between the doors and windows, pack lights over the personnel doors
+    for (const [zz, s, face] of [[10.0, -1, 10.2], [30.0, 1, 29.8]]) {
+      PROP.gutter(ctx, [-15.9, zz], [15.9, zz], 8.78, [0, s], { face: [0.2, 0.3] });
+      for (const xx of [-15.2, -5.5, 5.5, 15.2]) PROP.downpipe(ctx, xx, face, 8.65, 0, [0, s]);
+    }
+    for (const xx of [-7.1, 7.1]) PROP.wallLight(ctx, xx, 2.75, 10.19, 0, { on: true });
+    for (const xx of [-10.55, 10.55]) PROP.wallLight(ctx, xx, 2.65, 29.81, PI, { on: true });
+    for (const s of [-1, 1]) for (const zz of [12.0, 27.5]) PROP.vent(ctx, s * 15.61, 7.2, zz, s > 0 ? -PI / 2 : PI / 2, 0.9, 0.6);
     // foreman's office on the south mezzanine (its room first, so it wins over the shed in room lookups)
     const fw = { mat: 'plaster', tint: [0.7, 0.68, 0.62] };
     PROP.wall(ctx, 'x', 26.7, 0.2, -3.6, 3.6, 3.6, 6.4, [[-3.0, -0.8, 4.6, 5.8], [0.8, 3.0, 4.6, 5.8]], fw);
@@ -5393,7 +5780,7 @@ const YARD = (() => {
       : fn === 'tires' ? PROP.tires(ctx, X(x), y, z, ...rest)
       : PROP[fn](ctx, X(x), y, z, fn === 'container' && m < 0 ? PI - yaw : Yw(yaw), ...rest);
     const wallZ = (x, t, z0, z1, y0, y1, holes, o) => PROP.wall(ctx, 'z', X(x), t, z0, z1, y0, y1, holes, o);
-    const wallX = (z, t, x0, x1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.wall(ctx, 'x', z, t, a, b, y0, y1, holes.map(h => [...xr(h[0], h[1]), h[2], h[3]]), o); };
+    const wallX = (z, t, x0, x1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.wall(ctx, 'x', z, t, a, b, y0, y1, holes.map(h => [...xr(h[0], h[1]), h[2], h[3], h[4]]), o); };
     const slab = (x0, z0, x1, z1, y0, y1, holes = [], o) => { const [a, b] = xr(x0, x1); return PROP.slab(ctx, a, z0, b, z1, y0, y1, holes.map(h => { const [p, q] = xr(h[0], h[2]); return [p, h[1], q, h[3]]; }), o); };
     const room = (x0, y0, z0, x1, y1, z1, fill, name) => { const [a, b] = xr(x0, x1); return ctx.room(a, y0, z0, b, y1, z1, fill, name); };
     const mm = (x0, z0, x1, z1, k) => { const [a, b] = xr(x0, x1); ctx.mmRect(a, z0, b, z1, k); };
@@ -5495,8 +5882,8 @@ const YARD = (() => {
     // ---- fuel depot outside the shed
     tankCar(ctx, X(-23.5), 22.6, {});
     for (const z of SHED_ROADS) bufferStop(ctx, X(-30.7), z, -m);
-    { const [a, b] = xr(-33.6, -20.4); PROP.wall(ctx, 'x', 26.9, 0.3, a, b, 0, 0.95, [], { mat: 'concrete', tint: [0.6, 0.58, 0.55] }); }
-    wallZ(-20.55, 0.3, 27.05, 32.0, 0, 0.95, [], { mat: 'concrete', tint: [0.6, 0.58, 0.55], noEnds: true });
+    { const [a, b] = xr(-33.6, -20.4); PROP.wall(ctx, 'x', 26.9, 0.3, a, b, 0, 0.95, [], { mat: 'concrete', tint: [0.6, 0.58, 0.55], coping: true }); }
+    wallZ(-20.55, 0.3, 27.05, 32.0, 0, 0.95, [], { mat: 'concrete', tint: [0.6, 0.58, 0.55], noEnds: true, coping: true });
     fuelTank(ctx, X(-27.0), 29.5, 9.6, 1.4);
     P('sign', -20.7, 1.2, 28.5, -PI / 2, 'signFuel', 1.1, 0.8);
     PROP.hopper(ctx, X(-24.5), 11.9, { tint: [0.4, 0.42, 0.4], leg: [0.3, 0.3, 0.3] });
