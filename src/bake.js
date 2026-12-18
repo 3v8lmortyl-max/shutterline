@@ -151,10 +151,10 @@ void main() {
     const env = world.env;
     release();
     // 1. pack charts and upload the static meshes (pre-baked light brings its own layout; a map that changed since gets baked here)
-    let pk = null;
+    let pk = null; info.preRejected = false;
     if (pre) {
       pk = GEO.packCharts(world.lmB, pre.lmMax, pre.lmMax, pre.density);
-      if (pk.W !== pre.W || pk.H !== pre.H || pk.charts !== pre.charts || chartHash(world.lmB) !== pre.hash) { console.warn('pre-baked light does not fit this map; baking it here'); pre = null; }
+      if (pk.W !== pre.W || pk.H !== pre.H || pk.charts !== pre.charts || chartHash(world.lmB) !== pre.hash) { console.warn('pre-baked light does not fit this map; baking it here'); pre = null; info.preRejected = world.mapId || true; }
     }
     if (!pre) pk = GEO.packCharts(world.lmB, q.lmMax, q.lmMax, q.density);
     lmW = pk.W; lmH = pk.H; info.lmW = lmW; info.lmH = lmH; info.charts = pk.charts; info.density = pk.density; info.hash = chartHash(world.lmB); info.hd = !!pre;

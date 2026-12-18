@@ -129,7 +129,13 @@ const YARD = (() => {
     b.mat('paint', dark);
     for (const s of [-1, 1]) b.box(s * (hl - 2.1) - 0.45, 1.1, -1.0, s * (hl - 2.1) + 0.45, yc - R + 0.25, 1.0);
     for (const s of [-1, 1]) ladder(b, 0, 1.2, yc + R + 0.35, s * (R + 0.05));
-    ctx.col(-hl, 1.12, -R, hl, yc + R + 0.4, R, 'metal', W.BLOCK, 'tank wagon');
+    // the tank is round: a cross of two boxes and a square between them follow its section (one square box left the four
+    // long corners standing in the air); the saddles and the dome walkway on their own
+    ctx.col(-hl + 0.2, yc - R * 0.5, -R, hl - 0.2, yc + R * 0.5, R, 'metal', W.BLOCK, 'tank wagon');
+    ctx.col(-hl + 0.2, yc - R, -R * 0.5, hl - 0.2, yc + R, R * 0.5, 'metal', W.BLOCK, 'tank wagon');
+    ctx.col(-hl + 0.2, yc - R * 0.78, -R * 0.78, hl - 0.2, yc + R * 0.78, R * 0.78, 'metal', W.BLOCK, 'tank wagon');
+    for (const sg of [-1, 1]) ctx.col(sg * (hl - 2.1) - 0.45, 1.12, -1.0, sg * (hl - 2.1) + 0.45, yc - R + 0.25, 1.0, 'metal', W.BLOCK, 'tank wagon');
+    ctx.col(-1.2, yc + R - 0.1, -0.9, 1.2, yc + R + 0.4, 0.9, 'metal', W.SOLID, 'tank wagon');
     ctx.end();
   }
   // flat wagon with two short containers on it
@@ -201,7 +207,9 @@ const YARD = (() => {
     for (const s of [-1, 1]) qd(b, [[0, 1.1, s * 1.2 - 0.08], [0, 1.1, s * 1.2 + 0.08], [dir * 1.6, 0.0, s * 1.2 + 0.08], [dir * 1.6, 0.0, s * 1.2 - 0.08]], V3.norm([0, 0, 0], [dir * 0.57, 0.82, 0]), { noLM: true }), b.box(dir * 0.1, 0, s * 1.2 - 0.06, dir * 1.6, 0.12, s * 1.2 + 0.06);
     b.mat('paint', dark).box(-0.03, 1.2, -0.03, 0.03, 1.55, 0.03);
     b.em = 160; b.mat('lamp', [1, 0.08, 0.04]).box(-0.07, 1.55, -0.07, 0.07, 1.68, 0.07); b.em = 0;
-    ctx.col(-0.55, 0, -1.35, 0.55, 1.2, 1.35, 'metal');
+    // walking: one block; bullets and sight: only the beam and its buffers (it stands on open struts)
+    ctx.col(-0.55, 0, -1.35, 0.55, 1.2, 1.35, 'metal', W.SOLID);
+    ctx.col(Math.min(-dir * 0.52, 0.16), 0.7, -1.35, Math.max(-dir * 0.52, -0.16), 1.2, 1.35, 'metal', W.BLOCK);
     ctx.end();
   }
   // track: ballast bed with sleepers (one textured strip lined up with the rails) and two steel rails

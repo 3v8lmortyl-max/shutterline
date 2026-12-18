@@ -101,7 +101,7 @@ const ok = (c, what) => { if (!c) { fails++; console.log('FAIL', what); } };
   B.w.s.snd = 'sg'; ok(ev('whiz', { o: [-16, 1.6, 2.5], d: [-1, 0, 0], len: 40, so: B }) === 1, 'pellet: flutter, no crack'); B.w.s.snd = 'ar';
   ok(ev('reload', { so: P, s: P.w.s, empty: false }) === 2, 'reload: grip shift and the pouch');
   ok(ev('magIn', { so: P, s: P.w.s }) === 2, 'mag in: seat and palm tap');
-  ok(ev('step', { so: P, mat: W.M.concrete, water: 0, loud: 1 }) >= 3, 'sprint step: foot, body, kit');
+  ok(ev('step', { so: P, mat: W.M.concrete, water: 0, loud: 1 }) >= 1, 'sprint step: the recorded boot (body thump and kit rustle removed on request)');
   ok(ev('objBounce', { o: { snd: 'brass', bounces: 0, p: [-25.5, 0.02, 2.4] }, sp: 3, mat: W.M.metal }) === 1, 'brass on steel');
   const brassSrc = NODES.filter(n => n.kind === 'src').pop();
   ok(AU.BUF.brass_metal.includes(brassSrc.buffer), 'brass on steel uses the steel sound');

@@ -24,15 +24,8 @@ const MAP = (() => {
     ctx.col = (x0, y0, z0, x1, y1, z1, mat, flags, tag) => {
       const t = ctx.tf;
       if (!t) return W.add(x0, y0, z0, x1, y1, z1, mat, flags, tag);
-      let ax = 1e9, az = 1e9, bx = -1e9, bz = -1e9;
-      for (const [lx, lz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
-        const wx = t.x + t.c * lx + t.s * lz, wz = t.z - t.s * lx + t.c * lz;
-        ax = Math.min(ax, wx); az = Math.min(az, wz); bx = Math.max(bx, wx); bz = Math.max(bz, wz);
-      }
-      // rotated by a non-right angle: shrink the bounding box toward the true footprint
-      const q = Math.abs(Math.sin(2 * t.yaw));
-      if (q > 0.05) { const kx = (bx - ax) * 0.07 * q, kz = (bz - az) * 0.07 * q; ax += kx; bx -= kx; az += kz; bz -= kz; }
-      return W.add(ax, t.y + y0, az, bx, t.y + y1, bz, mat, flags, tag);
+      // turned by any angle: boxes that follow the turned footprint (see W.addTurned)
+      return W.addTurned(t.x, t.z, t.c, t.s, Math.min(x0, x1), Math.max(x0, x1), Math.min(z0, z1), Math.max(z0, z1), t.y + Math.min(y0, y1), t.y + Math.max(y0, y1), mat, flags, tag);
     };
     // a scanned prop (cell id from hd/props/pack.json) at a local point, like ctx.col; o: pitch, roll, s (scale), tint
     ctx.dress = (m, x, y, z, yaw = 0, o = {}) => {
@@ -211,7 +204,7 @@ const MAP = (() => {
     const hw = { mat: 'corrugated', tint: [0.58, 0.64, 0.66], noTop: true };
     wallZ(-19.85, 0.3, -9.7, 9.7, 1.0, 9, [[-3.2, 3.2, 1.0, 5.2], [6.0, 7.3, 1.0, 2.5]], { ...hw, noEnds: true, floor: 0 });
     wallZ(-19.85, 0.32, -9.7, 9.7, 0, 1.0, [[-3.2, 3.2, 0, 1.0], [6.0, 7.3, 0, 1.0]], { mat: 'concrete', tint: [0.75, 0.74, 0.72], noEnds: true });
-    lm.mat('paint', [0.85, 0.75, 0.15]); { const [a, b] = xr(-20.06, -19.98); lm.box(a, 0, -3.45, b, 5.4, -3.2, 4); lm.box(a, 0, 3.2, b, 5.4, 3.45, 4); }
+    lm.mat('paint', [0.85, 0.75, 0.15]); { const [a, b] = xr(-20.06, -19.98); lm.box(a, 0, -3.45, b, 5.4, -3.212, 4); lm.box(a, 0, 3.212, b, 5.4, 3.45, 4); } // kept 12 mm off the reveal: a shared face flickered as a jagged black edge
     lm.mat('paint', [0.35, 0.36, 0.36]); { const [a, b] = xr(-19.7, -19.1); lm.box(a, 5.2, -3.4, b, 5.9, 3.4); }
     for (const xx of [-16, -11, -6]) for (const zz of [-6.25, 6.25]) PROP.column(ctx, X(xx), zz, 0, 9, { tint: [0.2, 0.32, 0.55] });
     // north mezzanine stairs: up toward the west end, landing onto the deck
