@@ -14,7 +14,7 @@ export async function launch({ width = 1600, height = 900, angle = process.env.A
   if (!exe) throw new Error('no Edge or Chrome found (set BROWSER to its path)');
   const port = 9400 + Math.floor(Math.random() * 400), prof = mkdtempSync(join(tmpdir(), 'sl-hd-'));
   const br = spawn(exe, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, `--window-size=${width},${height}`, '--enable-gpu', '--ignore-gpu-blocklist',
-    `--use-angle=${angle}`, '--enable-unsafe-swiftshader', '--disable-gpu-watchdog', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+    `--use-angle=${angle}`, '--enable-unsafe-swiftshader', '--disable-gpu-watchdog', '--no-first-run', ...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
   let ws;
   for (let i = 0; i < 80 && !ws; i++) {
     try { const t = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); const p = t.find(x => x.type === 'page'); if (p) ws = new WebSocket(p.webSocketDebuggerUrl); } catch { }

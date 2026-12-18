@@ -1,12 +1,13 @@
 // ---------- HD pack (a test on Saltworks): light baked ahead of time on a PC with ray tracing, and scanned PBR materials in
 // GPU-compressed formats, downloaded in the background. The game starts and plays without it. When the pack has arrived,
 // the map's light is swapped for the pre-baked atlas (no bake on the device) and the listed material layers sample the
-// scans instead of the generated textures (HDMAT in gfx.js). Files live in hd/<map>/, described by pack.json; tools/hd
-// makes them.
+// scans instead of the generated textures (HDMAT in gfx.js), on every map: each scan is colour matched to the generated
+// layer it replaces, not to a map. Files live in hd/<map>/, described by pack.json; tools/hd makes them.
+// Scanned props (hd/props: meshes and atlas pages, see scan.js) come last, into extra layers of the same arrays.
 const HD = (() => {
-  const BASE = 'hd/', MAPS = ['saltworks'];
+  const BASE = 'hd/', MAPS = ['saltworks'], PROPS = 'props';
   // phase: off, loading, ready, error
-  const st = { want: false, map: '', phase: 'off', err: '', got: 0, total: 0, mats: 0, matsN: 0, fam: '', light: false, noTex: false };
+  const st = { want: false, map: '', phase: 'off', err: '', got: 0, total: 0, mats: 0, matsN: 0, fam: '', light: false, noTex: false, props: 0 };
   let man = null, light = null, abort = null, A = null, Nm = null, Rg = null, ph = null, onMap = '', job = 0;
   const table = new Float32Array(256), none = new Float32Array(256);
   for (let i = 0; i < 64; i++) table[i * 4] = none[i * 4] = -1;
@@ -104,18 +105,22 @@ const HD = (() => {
     if (!ph) ph = GFX.tex.uHDA.t;
     GFX.setTex('uHDA', on ? A : ph, gl.TEXTURE_2D_ARRAY); GFX.setTex('uHDN', on ? Nm : ph, gl.TEXTURE_2D_ARRAY); GFX.setTex('uHDR', on ? Rg : ph, gl.TEXTURE_2D_ARRAY);
   }
-  // the scans replace layers only on the pack's own map
-  function setMap(id) { onMap = id; GFX.setHD(st.want && man && id === man.map ? table : none); }
+  // the scans replace their layers on every map (the light is only for the pack's own map, see lightFor)
+  function setMap(id) { onMap = id; GFX.setHD(st.want && man ? table : none); }
 
   async function load(mapId) {
     const my = ++job; abort = new AbortController(); const sig = abort.signal;
     Object.assign(st, { phase: 'loading', err: '', got: 0, total: 0, mats: 0, matsN: 0, light: false, noTex: false }); tick();
     try {
-      const m = JSON.parse(new TextDecoder().decode(await get(mapId + '/pack.json', sig)));
+      const json = async f => JSON.parse(new TextDecoder().decode(await get(f, sig)));
+      const [m, pp] = await Promise.all([json(mapId + '/pack.json'), json(PROPS + '/pack.json').catch(() => null)]);
       if (my !== job) return;
-      man = m; const L = m.light, T = m.tex, fam = T && family();
-      st.fam = fam ? fam.id : ''; st.noTex = !!T && !fam; st.matsN = fam ? T.mats.length : 0;
-      st.total = (L ? L.bytes + L.probeBytes : 0) + (fam ? T[fam.id].bytes.reduce((a, b) => a + b, 0) : 0); tick();
+      man = m; const L = m.light, T = m.tex, fam = (T || pp) && family();
+      // props need the same texture sizes as the materials, room in the layer table, and gzip in the browser
+      const PT = pp && pp.tex, np = fam && PT && (!T || (PT.size === T.size && PT.rsize === T.rsize)) && typeof DecompressionStream === 'function' ? Math.min(PT.pages, TG.SPARE.length) : 0;
+      const nm = fam && T ? T.mats.length : 0, TS = T || PT;
+      st.fam = fam ? fam.id : ''; st.noTex = !!(T || pp) && !fam; st.matsN = nm + np;
+      st.total = (L ? L.bytes + L.probeBytes : 0) + (nm ? T[fam.id].bytes.reduce((a, b) => a + b, 0) : 0) + (np ? PT[fam.id].bytes.slice(0, np).reduce((a, b) => a + b, 0) + pp.geo.bytes : 0); tick();
       // 1. light (needs DecompressionStream; without it the map keeps the light it bakes itself)
       if (L && typeof DecompressionStream === 'function') {
         const [lb, pb] = await Promise.all([get(mapId + '/' + L.file, sig), get(mapId + '/' + L.probes, sig)]);
@@ -129,10 +134,10 @@ const HD = (() => {
         if (ev.light) ev.light(mapId);
       }
       // 2. materials, one file each, shown as they arrive
-      if (fam) {
-        A = arr(fam.alb, T.size, T.mats.length); Nm = arr(fam.nrm, T.size, T.mats.length); Rg = arr(fam.rgh, T.rsize, T.mats.length);
+      if (nm + np) {
+        A = arr(fam.alb, TS.size, nm + np); Nm = arr(fam.nrm, TS.size, nm + np); Rg = arr(fam.rgh, TS.rsize, nm + np);
         bindArrays(true);
-        for (let i = 0; i < T.mats.length; i++) {
+        for (let i = 0; i < nm; i++) {
           const M = T.mats[i], data = await get(mapId + '/tex/' + M.id + '.' + fam.id + '.bin', sig);
           if (my !== job) return;
           if (!upload(fam, T, i, data)) throw new Error('the GPU refused the ' + fam.id + ' textures');
@@ -141,6 +146,25 @@ const HD = (() => {
           st.mats = i + 1; setMap(onMap); tick();
           await nextFrame();
         }
+      }
+      // 3. scanned props: meshes, then their atlas pages into the layers after the materials
+      if (np) {
+        const raw = await gunzip(await get(PROPS + '/' + pp.geo.file, sig));
+        if (my !== job) return;
+        if (raw.length !== pp.geo.raw) throw new Error('props geometry size');
+        const layers = [];
+        for (let k = 0; k < np; k++) {
+          const data = await get(PROPS + '/tex/page' + k + '.' + fam.id + '.bin', sig);
+          if (my !== job) return;
+          if (!upload(fam, PT, nm + k, data)) throw new Error('the GPU refused the ' + fam.id + ' textures');
+          const li = TG.SPARE[k]; layers.push(li);
+          table[li * 4] = nm + k; table[li * 4 + 1] = 1; table[li * 4 + 2] = 0; table[li * 4 + 3] = 0;
+          st.mats = nm + k + 1; tick();
+          await nextFrame();
+        }
+        for (let k = layers.length; k < PT.pages; k++) layers.push(-1);
+        setMap(onMap);
+        SCAN.setPack(pp, raw, layers); st.props = SCAN.st.models;
       }
       st.phase = 'ready'; tick();
     } catch (e) {
@@ -153,6 +177,8 @@ const HD = (() => {
   function dropTex() {
     const gl = GFX.gl;
     for (let i = 0; i < 64; i++) { table[i * 4] = -1; table[i * 4 + 1] = table[i * 4 + 2] = table[i * 4 + 3] = 0; }
+    if (st.props) SCAN.drop();
+    st.props = 0;
     setMap(onMap); bindArrays(false);
     for (const t of [A, Nm, Rg]) if (t) gl.deleteTexture(t);
     A = Nm = Rg = null; st.mats = 0;
@@ -172,8 +198,8 @@ const HD = (() => {
   // pre-baked light for this map, if it has arrived
   const lightFor = id => (st.want && light && light.map === id ? light : null);
   // download size in MB for this device (filled in by the tools in tools/hd)
-  const SIZE = { light: 2.9, bc: 30.3, etc: 30.3 };
-  const MB = () => { const f = GFX.gl && family(), v = SIZE.light + (f ? SIZE[f.id] : 0); return v < 10 ? +v.toFixed(1) : Math.round(v); };
+  const SIZE = { light: 2.9, bc: 36.8, etc: 36.8, pbc: 11.1, petc: 11.1 };
+  const MB = () => { const f = GFX.gl && family(), v = SIZE.light + (f ? SIZE[f.id] + SIZE['p' + f.id] : 0); return v < 10 ? +v.toFixed(1) : Math.round(v); };
   const hasTex = () => SIZE.bc > 0 || SIZE.etc > 0;
   return { st, ev, want, setMap, light: lightFor, family, MB, hasTex, MAPS };
 })();

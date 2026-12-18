@@ -23,7 +23,7 @@ const SC = (() => {
     BRINE = def.water || BRINE; SEA = def.sea || SEA;
     GFX.setWeather(def.wet || 0, def.stars || 0);
     const world = {
-      lmB: [ctx.lm, ctx.cut, ctx.gnd, ctx.wat, ctx.sky], depth: [], acc: [], rooms: ctx.rooms, lamps: ctx.lamps, bounds: MAP.BOUNDS, env: ENV,
+      lmB: [ctx.lm, ctx.cut, ctx.gnd, ctx.wat, ctx.sky, ...(ctx.rep ? [ctx.rep] : [])], depth: [], acc: [], rooms: ctx.rooms, lamps: ctx.lamps, bounds: MAP.BOUNDS, env: ENV,
       // runs after the lightmap atlas is packed: the atlas uvs live in the vertex data
       after() {
         const lm = ctx.lm.chunks(12).map(c => ({ ...c, cut: false }));
@@ -39,6 +39,8 @@ const SC = (() => {
         const skyM = S.skyM = ctx.sky.toMesh();
         world.depth.push(...lm, ...gnd, ...cut, ...S.obj.map(c => ({ mesh: c.mesh, cut: false })));
         world.acc.push(...lm.map(c => c.mesh), ...gnd.map(c => c.mesh), ...cut.map(c => c.mesh), S.water, skyM);
+        // hook: scanned props (src/scan.js) add their procedural stand-ins (ctx.rep) to the depth and lightmap lists
+        SCAN.after(ctx, world);
       },
     };
     const info = await BK.run(world, q, progress, pre);
@@ -62,6 +64,7 @@ const SC = (() => {
     GFX.beginMain();
     GFX.drawWorld(S.chunks, false);
     for (const c of S.obj) if (GFX.boxVisible(c.mn, c.mx)) GFX.drawObj(c.mesh, IDM);
+    SCAN.draw(v.eye); // hook: scanned props (src/scan.js), or their procedural stand-ins without the HD pack
     if (v.draw) v.draw();
     GFX.drawObj(S.far, IDM, FAR);
     GFX.drawWorld(S.chunks, true);

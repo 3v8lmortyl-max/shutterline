@@ -642,6 +642,16 @@ const YARD = (() => {
     ctx.decal(X(-5.0), 0.01, 13.0, [0, 1, 0], TG.D.oil, 1.6, [1, 1, 1], 0.6, 1.8);
 
     // waypoints for the bots on this side
+    // ---- wear and dressing (scans with the HD pack; see PROP and scan.js)
+    const sd = 301 + (m > 0 ? 0 : 50);
+    P('trashBags', -40.9, 0, -17.55, PI / 2, 2);
+    P('trashBags', -34.95, 0, 12.2, PI / 2, 2);
+    PROP.rubble(ctx, X(-41.3), 24.3, 0.7, 6, sd);
+    PROP.rubble(ctx, X(-39.6), -22.4, 0.8, 6, sd + 1);
+    PROP.weeds(ctx, X(-41.4), 25.4, 0.9, 7, sd + 2);
+    PROP.weeds(ctx, X(-41.3), -21.5, 0.8, 6, sd + 3);
+    PROP.cable(ctx, [-7.0, -5.2, -3.4, -1.6, 0, 1.6, 3.4, 5.2, 7.0].map(zz => [X(-41.13), 3.4, zz]), { sag: 0.07 });
+
     ctx.cps.push({ p: [X(-14), 1.1, -23.5], lane: 'N' }, { p: [X(-37), 0, -22.0], lane: 'N' }, { p: [X(-26), 0, -9.9], lane: 'M' }, { p: [X(-14), 0, -3.3], lane: 'M' },
       { p: [X(-11), 0, -14.8], lane: 'M' }, { p: [X(-24), 0, 19.4], lane: 'S' }, { p: [X(-10), 0, 12.4], lane: 'S' }, { p: [X(-20), 0, 6.6], lane: 'S' }, { p: [X(-12), 3.6, 28.0], lane: 'U' });
   }

@@ -103,10 +103,31 @@
     "layer": "salt",
     "size": 1.8,
     "metal": 0
+   },
+   {
+    "id": "metal_plate",
+    "layer": "tread",
+    "size": 0.5,
+    "metal": 0.714
+   },
+   {
+    "id": "metal_plate_02",
+    "layer": "plate",
+    "size": 2,
+    "metal": 0.149
+   },
+   {
+    "id": "hessian_230",
+    "layer": "sandbag",
+    "size": 0.27,
+    "metal": 0
    }
   ],
   "bc": {
    "bytes": [
+    2271968,
+    2271968,
+    2271968,
     2271968,
     2271968,
     2271968,
@@ -125,6 +146,9 @@
   },
   "etc": {
    "bytes": [
+    2271968,
+    2271968,
+    2271968,
     2271968,
     2271968,
     2271968,

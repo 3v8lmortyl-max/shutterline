@@ -2162,6 +2162,8 @@ vec3 lum3(vec3 c, float k) { return c * k; }
   DEF.forEach(([n, tile, ns], i) => { L[n] = i; TILE[n] = tile; LIST.push({ n, tile, ns }); });
   SIGNS.forEach((n, i) => { L[n] = DEF.length + i; TILE[n] = 1; LIST.push({ n, tile: 1, ns: 0.4, sign: true }); });
   const COUNT = LIST.length;
+  // vertex layer numbers past the generated ones, up to the 64 the HD table holds: atlas pages of the scanned props (scan.js)
+  const SPARE = []; for (let i = COUNT; i < 64; i++) SPARE.push(i);
 
   const FS_GEN = body => `
 uniform vec4 uTG;
@@ -2439,7 +2441,7 @@ void main() {
   // sprite and decal cell ids
   const S = { smoke: [0, 1, 2, 3], spark: 4, glow: 5, flash: [6, 7, 8], chips: 9, drops: 10, dust: 11, mist: 12, ring: 13, fire: 14, dot: 15 };
   const D = { holeC: [0, 1], holeM: 2, holeW: 3, scorch: 4, blood: 5, grime: 6, oil: 7, crack: 8, tyre: 9, stripe: 10, scuff: 11, splash: 12, stain: 13, salt: 14 };
-  return { generate, L, TILE, LIST, COUNT, SPR, S, D, get size() { return size; } };
+  return { generate, L, TILE, LIST, COUNT, SPARE, SPR, S, D, get size() { return size; } };
 })();
 
 // ==== geo.js ====
@@ -3408,8 +3410,16 @@ const PROP = (() => {
     ctx.col(-s - 0.04, 0, -s - 0.04, s + 0.04, h, s + 0.04, 'salt', W.BLOCK, 'bag');
     ctx.end();
   }
-  function barrel(ctx, x, y, z, o = {}) {
-    const b = ctx.obj; ctx.at(x, y, z, o.yaw || 0);
+  // the scanned barrel whose paint is nearest to a tint (all four are 0.88 m drums, like the procedural one)
+  const DRUMS = [['barrelBlue', C.blue], ['barrelGreen', C.green], ['barrelYellow', C.yellow], ['barrelRed', C.oxide], ['barrelRed', C.red], ['barrelGreen', C.olive]];
+  const drumFor = t => { let best = DRUMS[3][0], bd = 1e9; for (const [id, c] of DRUMS) { const d = (c[0] - t[0]) ** 2 + (c[1] - t[1]) ** 2 + (c[2] - t[2]) ** 2; if (d < bd) { bd = d; best = id; } } return best; };
+  // turn of a scan placed at (x, z): fixed for a spot, different between spots
+  const spin = (x, z, k = 0) => hash3(Math.round(x * 31), Math.round(z * 31), 77 + k) * TAU;
+  // (map helpers pass a yaw before the options: barrel(ctx, x, y, z, yaw, o) works too)
+  function barrel(ctx, x, y, z, o = {}, o2) {
+    if (typeof o === 'number') o = Object.assign({ yaw: o }, o2 || {});
+    const b = ctx.rep; ctx.at(x, y, z, o.yaw || 0);
+    ctx.dress(drumFor(o.tint || C.blue), 0, 0, 0, spin(x, z));
     const r = 0.29, h = 0.88;
     b.mat('paint', o.tint || C.blue);
     const prof = [[r - 0.01, 0], [r, 0.03], [r, 0.28], [r + 0.012, 0.29], [r + 0.012, 0.31], [r, 0.32], [r, 0.56], [r + 0.012, 0.57], [r + 0.012, 0.59], [r, 0.6], [r, h - 0.03], [r - 0.012, h]];
@@ -3421,7 +3431,10 @@ const PROP = (() => {
     ctx.end();
   }
   function jersey(ctx, x, y, z, yaw, len = 3, o = {}) {
-    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    // scanned: precast road barriers end to end (1.55 m each, scaled to the run), every other one turned around
+    { const n = Math.max(1, Math.round(len / 1.5)), seg = len / n;
+      for (let i = 0; i < n; i++) ctx.dress('barrier', -len / 2 + seg * (i + 0.5), 0, 0, (i & 1 ? PI : 0) + (hash3(i, Math.round(x * 7 + z * 13), 5) - 0.5) * 0.04, { s: seg / 1.55 }); }
     b.mat('concrete', o.tint || [0.95, 0.93, 0.88]);
     const prof = [[-0.3, 0], [0.3, 0], [0.3, 0.08], [0.17, 0.33], [0.1, 0.85], [-0.1, 0.85], [-0.17, 0.33], [-0.3, 0.08]];
     // profile is in (z, y); extrude along x
@@ -3486,8 +3499,10 @@ const PROP = (() => {
     ctx.end();
   }
   function tires(ctx, x, y, z, n = 4) {
-    const b = ctx.obj; ctx.at(x, y, z, 0);
+    const b = ctx.rep; ctx.at(x, y, z, 0);
     b.mat('rubber');
+    // scanned: worn car tyres scaled up to these truck tyres (0.6 m -> 0.84 m)
+    for (let i = 0; i < n; i++) ctx.dress('tyre', Math.sin(i * 2.1) * 0.05, i * 0.226, Math.cos(i * 1.7) * 0.05, i * 0.7 + spin(x, z), { s: 1.4 });
     for (let i = 0; i < n; i++) {
       b.pushT(Math.sin(i * 2.1) * 0.05, i * 0.24, Math.cos(i * 1.7) * 0.05, i * 0.7);
       b.lathe([[0.25, 0], [0.38, 0.01], [0.42, 0.12], [0.38, 0.23], [0.25, 0.24], [0.24, 0.12], [0.25, 0]], 14);
@@ -3860,10 +3875,146 @@ const PROP = (() => {
     cb.uv();
   }
 
+
+  // ------------------------------------------------ scanned dressing (HD pack, see scan.js) and the clutter of a worn site
+  // Props with bulk get a procedural stand-in (ctx.rep) and collision, so the game is the same with or without the pack;
+  // small dressing that you walk over (stones, rocks, twigs, manhole covers) has neither and only shows with the pack.
+  // A wall-mounted electrical cabinet; its back is on local -z (put it with that side to the wall)
+  function utilityBox(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('paint', o.tint || [0.42, 0.48, 0.4]).box(-0.46, 0, -0.21, 0.46, 1.12, 0.21);
+    b.mat('galv').box(-0.44, 0.08, 0.21, -0.01, 1.04, 0.225).box(0.01, 0.08, 0.21, 0.44, 1.04, 0.225);
+    ctx.col(-0.46, 0, -0.21, 0.46, 1.12, 0.21, 'metal', W.BLOCK, 'ubox');
+    ctx.dress('ubox', 0, 0, 0, o.face || 0);
+    ctx.end();
+  }
+  // black rubbish bags heaped against something
+  function trashBags(ctx, x, y, z, yaw, n = 3) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('tarp', [0.09, 0.09, 0.1]);
+    for (let i = 0; i < n; i++) {
+      const lx = (i - (n - 1) / 2) * 0.46 + Math.sin(i * 2.3) * 0.06, lz = Math.cos(i * 1.9) * 0.1;
+      b.pushT(lx, 0, lz, i * 1.3, 0, 0, 1).lathe([[0.001, 0], [0.2, 0.03], [0.26, 0.2], [0.22, 0.42], [0.1, 0.52], [0.04, 0.56], [0.001, 0.57]], 9).pop();
+      ctx.dress('trash', lx, 0, lz, i * 1.3 + spin(x, z, i), { s: 0.95 + (i % 2) * 0.1 });
+    }
+    ctx.col(-n * 0.23 - 0.05, 0, -0.27, n * 0.23 + 0.05, 0.55, 0.27, 'cloth', W.BLOCK, 'bags');
+    ctx.end();
+  }
+  // wooden crate with a lid (1.17 x 0.47 x 0.53 m), long along local z
+  function woodCrate(ctx, x, y, z, yaw) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('wood', [0.8, 0.7, 0.6]).box(-0.26, 0, -0.58, 0.26, 0.44, 0.58);
+    ctx.col(-0.27, 0, -0.59, 0.27, 0.46, 0.59, 'wood', W.BLOCK, 'crate');
+    ctx.dress('crate', 0, 0.03, 0, 0);
+    ctx.end();
+  }
+  // cardboard boxes, stacked and knocked about
+  function cartons(ctx, x, y, z, yaw, n = 3) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('cardboard');
+    const at = [[-0.2, 0, 0, 0], [0.22, 0, 0.05, 0.2], [-0.02, 0.34, 0.02, -0.25], [-0.25, 0.34, -0.06, 0.6]].slice(0, n);
+    for (const [lx, ly, lz, r] of at) { b.pushT(lx, ly, lz, r).box(-0.19, 0, -0.26, 0.19, 0.34, 0.26).pop(); ctx.dress('carton', lx, ly, lz, r); }
+    ctx.col(-0.5, 0, -0.35, 0.5, n > 2 ? 0.68 : 0.34, 0.35, 'cloth', W.BLOCK, 'cartons');
+    ctx.end();
+  }
+  // tall precast barrier blocks (1.57 x 1.11 x 0.44 m) end to end along local x
+  function blockRow(ctx, x, y, z, yaw, n = 2) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('concrete', [0.85, 0.83, 0.78]);
+    const prof = [[-0.22, 0], [0.22, 0], [0.22, 0.12], [0.1, 0.45], [0.08, 1.11], [-0.08, 1.11], [-0.1, 0.45], [-0.22, 0.12]];
+    for (let i = 0; i < n; i++) {
+      const cx = (i - (n - 1) / 2) * 1.6;
+      b.pushT(cx, 0, 0).prism(prof, -0.78, 0.78).pop();
+      ctx.dress('barrier2', cx, 0, 0, (i & 1 ? PI : 0) + (hash3(i, Math.round(x * 5 + z * 3), 9) - 0.5) * 0.05);
+    }
+    ctx.col(-n * 0.8, 0, -0.22, n * 0.8, 1.11, 0.22, 'concrete', W.BLOCK, 'blocks');
+    ctx.end();
+  }
+  // a dead tree grown up in a neglected corner: bare trunk, h metres tall
+  function deadTree(ctx, x, z, h = 5, yaw = 0) {
+    const b = ctx.rep; ctx.at(x, 0, z, yaw);
+    const k = h / 2;
+    b.mat('wood', [0.55, 0.52, 0.48]).tube([[0, -0.1, 0], [0.03 * k, h * 0.5, 0.02 * k], [-0.02 * k, h * 0.95, 0.04 * k]], [0.15 * k, 0.1 * k, 0.04 * k], 7);
+    b.tube([[0.02 * k, h * 0.55, 0], [0.25 * k, h * 0.75, 0.1 * k]], [0.05 * k, 0.015 * k], 5);
+    b.tube([[0, h * 0.7, 0.02 * k], [-0.2 * k, h * 0.85, -0.12 * k]], [0.04 * k, 0.012 * k], 5);
+    ctx.col(-0.11 * k, 0, -0.11 * k, 0.11 * k, h * 0.9, 0.11 * k, 'wood', W.BLOCK, 'tree');
+    // scanned: a broken dead trunk stood upright (3 m, scaled), with bundles of dry branches near its top
+    ctx.dress('snag', 0, 0, 0, 0, { s: h / 3.0 });
+    ctx.dress('branches', 0.05 * k, h * 0.6, 0, 0.3, { pitch: -0.95, s: 0.85 * Math.min(1.3, k), noContact: true });
+    ctx.dress('branches', -0.04 * k, h * 0.76, 0.03 * k, 2.4, { pitch: -1.15, s: 0.7 * Math.min(1.3, k), noContact: true });
+    ctx.end();
+  }
+  // a fallen trunk lying along local x (4 m)
+  function log(ctx, x, z, yaw) {
+    const b = ctx.rep; ctx.at(x, 0, z, yaw);
+    b.mat('wood', [0.5, 0.45, 0.4]).tube([[-2.0, 0.32, 0], [0, 0.36, 0.05], [2.0, 0.3, 0.02]], [0.34, 0.36, 0.3], 8);
+    ctx.col(-1.9, 0, -0.38, 1.9, 0.66, 0.38, 'wood', W.BLOCK, 'log');
+    ctx.dress('log', 0, 0, 0, 0);
+    ctx.end();
+  }
+  function stump(ctx, x, z, yaw) {
+    const b = ctx.rep; ctx.at(x, 0, z, yaw);
+    b.mat('wood', [0.5, 0.45, 0.4]).can(0.42, -0.05, 0.42, 9);
+    ctx.col(-0.45, 0, -0.45, 0.45, 0.45, 0.45, 'wood', W.BLOCK, 'stump');
+    ctx.dress('stump', 0, 0, 0, 0);
+    ctx.end();
+  }
+  // stones, gravel and the odd rock along a wall base from a to b (no collision: they are ankle high)
+  function stonesAlong(ctx, ax, az, bx, bz, seed) {
+    const r = RNG(seed), len = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(-(bz - az), bx - ax), n = Math.max(1, Math.round(len / 1.5));
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5 + r.r(-0.2, 0.2)) / n, px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
+      if (r.f() < 0.25) continue;
+      ctx.dress('stones', px, 0, pz, yaw + r.r(-0.15, 0.15) + (r.f() < 0.5 ? PI : 0), { s: r.r(0.9, 1.2) });
+      if (r.f() < 0.35) ctx.dress('rock', px + r.r(-0.4, 0.4), 0, pz + r.r(-0.4, 0.4), r.r(0, TAU), { s: r.r(0.8, 1.8) });
+    }
+  }
+  // loose rocks and lumps of broken concrete scattered around a point (the concrete is procedural and always there)
+  function rubble(ctx, x, z, rad, n, seed, o = {}) {
+    const r = RNG(seed), ob = ctx.obj;
+    for (let i = 0; i < n; i++) {
+      const a = r.r(0, TAU), d = Math.sqrt(r.f()) * rad, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      const k = r.f();
+      if (k < 0.45) {
+        const sx = r.r(0.06, 0.2), sy = r.r(0.04, 0.11), sz = r.r(0.05, 0.18);
+        ob.mat('concrete', [r.r(0.7, 0.9), r.r(0.7, 0.88), r.r(0.68, 0.84)]);
+        ob.pushT(px, sy * 0.35, pz, r.r(0, TAU), r.r(-0.35, 0.35), r.r(-0.35, 0.35)).box(-sx, -sy, -sz, sx, sy, sz).pop();
+      } else if (k < 0.8) ctx.dress('rock', px, 0, pz, r.r(0, TAU), { s: r.r(0.7, 2.0) });
+      else if (!o.noBoulders) ctx.dress('boulders', px, 0, pz, r.r(0, TAU), { s: r.r(0.6, 1.1) });
+    }
+  }
+  // electrical cable sagging between clips; pts in world space along a wall
+  function cable(ctx, pts, o = {}) {
+    const ob = ctx.obj, path = [];
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const a = pts[k], b = pts[k + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), sag = (o.sag === undefined ? 0.06 : o.sag) * Math.min(1, L / 1.5);
+      for (let i = 0; i < 6; i++) { const t = i / 6; path.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t) - Math.sin(t * PI) * sag, lerp(a[2], b[2], t)]); }
+    }
+    path.push(pts[pts.length - 1]);
+    ob.mat('rubber', o.tint || [0.6, 0.6, 0.62]).tube(path, o.r || 0.012, 4);
+    ob.mat('galv', [0.5, 0.5, 0.5]);
+    for (const p of pts) ob.cbox(p[0], p[1], p[2], 0.025, 0.02, 0.025);
+  }
+  // an irregular patch lying flat on the ground (gravel, dirt), centred on x, z; flat, so the bake treats it as ground
+  function patch(ctx, x, z, rx, rz, mat, seed, o = {}) {
+    const r = RNG(seed), g = ctx.gnd, n = 14, pts = [];
+    for (let i = n - 1; i >= 0; i--) { const a = i / n * TAU, k = 0.72 + r.f() * 0.38; pts.push([x + Math.cos(a) * rx * k, o.y || 0.012, z + Math.sin(a) * rz * k]); }
+    g.mat(mat, o.tint || [1, 1, 1]); g.uv(r.f(), r.f(), 1);
+    qd(g, pts, [0, 1, 0]);
+    g.uv();
+  }
+  // a shallow rain puddle: a flat sheet of water just above the ground
+  function puddle(ctx, x, z, rx, rz, seed) {
+    const r = RNG(seed), w = ctx.wat, n = 12, pts = [];
+    for (let i = n - 1; i >= 0; i--) { const a = i / n * TAU, k = 0.7 + r.f() * 0.35; pts.push([x + Math.cos(a) * rx * k, 0.014, z + Math.sin(a) * rz * k]); }
+    w.mat('water'); qd(w, pts, [0, 1, 0]);
+    ctx.decal(x, 0, z, [0, 1, 0], TG.D.stain, Math.max(rx, rz) * 2.6, [1, 1, 1], 0.55, r.r(0, TAU));
+  }
   return {
     C, qd, axesFor, wall, slab, stairs, railing, catwalk, column, beam, container, crate, pallet, palletStack, bigBag, barrel, jersey, tWall, sandbags, dumpster,
     cabinet, acUnit, tires, cableReel, gasBottles, lockers, bench, desk, chair, console: console_, fluoro, bulkhead, lampPost, bollard, fence, sign, pipe,
     pipeRack, conveyor, hopper, heap, wheel, boxTruck, pickup, forklift, loader, weeds,
+    utilityBox, trashBags, woodCrate, cartons, blockRow, deadTree, log, stump, stonesAlong, rubble, cable, patch, puddle,
   };
 })();
 
@@ -3880,9 +4031,11 @@ const MAP = (() => {
     const ctx = {
       lm: new GEO.Builder(true, 8192), cut: new GEO.Builder(true), gnd: new GEO.Builder(true), wat: new GEO.Builder(true),
       obj: new GEO.Builder(false, 8192), sea: new GEO.Builder(false), sky: new GEO.Builder(true), far: new GEO.Builder(false, 4096),
+      // rep: lightmapped stand-ins for props that the HD pack's scans replace; scan: where the scans go (see scan.js)
+      rep: new GEO.Builder(true, 4096), scan: [],
       W, lamps: [], rooms: [], decals: [], mm: [], cps: [], spawns: { blue: [], red: [] }, tf: null, stack: [],
     };
-    const placed = () => [ctx.lm, ctx.cut, ctx.obj];
+    const placed = () => [ctx.lm, ctx.cut, ctx.obj, ctx.rep];
     ctx.at = (x, y, z, yaw = 0) => {
       const M = M4.trs(new Float32Array(16), x, y, z, yaw);
       for (const b of placed()) b.push(M);
@@ -3901,6 +4054,12 @@ const MAP = (() => {
       const q = Math.abs(Math.sin(2 * t.yaw));
       if (q > 0.05) { const kx = (bx - ax) * 0.07 * q, kz = (bz - az) * 0.07 * q; ax += kx; bx -= kx; az += kz; bz -= kz; }
       return W.add(ax, t.y + y0, az, bx, t.y + y1, bz, mat, flags, tag);
+    };
+    // a scanned prop (cell id from hd/props/pack.json) at a local point, like ctx.col; o: pitch, roll, s (scale), tint
+    ctx.dress = (m, x, y, z, yaw = 0, o = {}) => {
+      const t = ctx.tf, P = { m, p: [x, y, z], yaw, pitch: o.pitch || 0, roll: o.roll || 0, s: o.s || 1, tint: o.tint || null, noContact: !!o.noContact };
+      if (t) { P.p = [t.x + t.c * x + t.s * z, t.y + y, t.z - t.s * x + t.c * z]; P.yaw += t.yaw; }
+      ctx.scan.push(P);
     };
     ctx.lamp = (x, y, z, c, r, room = -1) => ctx.lamps.push({ p: [x, y, z], c, r, room });
     ctx.room = (x0, y0, z0, x1, y1, z1, fill, name) => { ctx.rooms.push({ mn: [x0, y0, z0], mx: [x1, y1, z1], fill, name }); return ctx.rooms.length - 1; };
@@ -4191,6 +4350,59 @@ const MAP = (() => {
     P('sign', -38.2, 2.62, -7.68, PI, 'signExit', 0.6, 0.4);
     P('sign', -38.2, 2.62, 7.68, 0, 'signExit', 0.6, 0.4);
 
+    // ---- wear and dressing: what years of neglect leave around the walls (scans with the HD pack; see PROP and scan.js)
+    const S = (id, x, y, z, yaw, o) => ctx.dress(id, X(x), y, z, Yw(yaw), o);
+    const sd = 101 + (m > 0 ? 0 : 50);
+    // plaza: an electrical cabinet on the garage wall with its feed running up to the roof, bags by the dumpster
+    P('utilityBox', -32.78, 0, 5.4, PI / 2);
+    PROP.cable(ctx, [[X(-32.98), 1.1, 5.4], [X(-32.98), 2.4, 5.45], [X(-32.98), 3.7, 5.45], [X(-32.98), 4.75, 5.2], [X(-32.98), 4.75, 3.6]], { sag: 0.03 });
+    P('trashBags', -24.2, 0, -9.35, 0, 2);
+    S('manhole', -27.6, 0, -4.2, 0.3); S('manhole', -24.0, 0, 17.6, 1.1);
+    for (const [dx, dz, y, r] of [[-0.25, -0.02, 0.54, 0.1], [0.25, 0.05, 0.54, -0.05], [0.0, 0.0, 0.72, 0.25]]) S('cement', -30.2 + dx, y, 5.0 + dz, r);
+    PROP.stonesAlong(ctx, X(-32.88), -7.6, X(-32.88), -3.4, sd);
+    PROP.stonesAlong(ctx, X(-32.88), 6.1, X(-32.88), 7.7, sd + 1);
+    PROP.rubble(ctx, X(-32.4), -7.4, 0.6, 5, sd + 2, { noBoulders: true });
+    PROP.puddle(ctx, X(-22.6), 2.6, 1.3, 0.8, sd + 3);
+    // hall end wall, outside: cabinet, cable, stones, weeds
+    P('utilityBox', -20.22, 0, -7.2, -PI / 2);
+    PROP.cable(ctx, [[X(-20.02), 1.1, -7.2], [X(-20.02), 2.5, -7.2], [X(-20.02), 3.6, -7.4], [X(-20.02), 3.6, -8.8], [X(-20.02), 3.6, -9.6]]);
+    PROP.stonesAlong(ctx, X(-20.12), -9.6, X(-20.12), -3.6, sd + 4);
+    PROP.stonesAlong(ctx, X(-20.12), 3.6, X(-20.12), 5.8, sd + 5);
+    PROP.weeds(ctx, X(-20.4), -8.9, 0.7, 6, sd + 6);
+    // garage and hall interiors: cable runs along the walls
+    PROP.cable(ctx, [-7.4, -5.6, -3.8, -2.0, 0, 2.0, 3.8, 5.6, 7.4].map(zz => [X(-40.98), 3.3, zz]), { sag: 0.07 });
+    PROP.cable(ctx, [-9.5, -8.0, -6.5, -5.0, -3.6].map(zz => [X(-19.68), 3.1, zz]));
+    P('cartons', -35.6, 0, 7.33, PI, 3);
+    // north flank: a dead tree, a fallen trunk along the wall, a stump and twigs on bare dirt
+    PROP.patch(ctx, X(-40.4), -19.8, 2.2, 3.4, 'dirt', sd + 7, { tint: [0.8, 0.74, 0.66] });
+    P('deadTree', -41.0, -18.6, 5.2, 0.4);
+    P('log', -41.35, -21.9, PI / 2);
+    P('stump', -39.3, -16.2, 1.3);
+    S('branches', -40.0, 0, -19.9, 0.7); S('branches', -39.0, 0, -22.6, 2.2); S('branches', -38.2, 0, -16.9, 4.0, { s: 0.8 });
+    PROP.rubble(ctx, X(-38.4), -23.2, 1.2, 8, sd + 8);
+    P('woodCrate', -39.0, 0, -28.4, 0);
+    // along the sea wall: gravel, stones, weeds and two precast blocks
+    for (let k = 0; k < 4; k++) PROP.patch(ctx, X(-35.5 + k * 4.4), -31.25, 2.6, 0.8, 'gravel', sd + 9 + k);
+    PROP.stonesAlong(ctx, X(-37.4), -31.82, X(-20.6), -31.82, sd + 13);
+    PROP.weeds(ctx, X(-29.0), -31.5, 1.3, 9, sd + 14);
+    PROP.weeds(ctx, X(-21.5), -31.6, 0.9, 6, sd + 15);
+    P('blockRow', -35.0, 0, -31.72, 0, 2);
+    PROP.rubble(ctx, X(-31.75), -24.5, 0.6, 5, sd + 16);
+    PROP.rubble(ctx, X(-16.9), -19.4, 0.7, 6, sd + 17);
+    PROP.puddle(ctx, X(-23.0), -16.7, 1.1, 0.7, sd + 18);
+    // south flank and truck yard: another dead tree, bags by the container, gravel and stones at the wall
+    PROP.patch(ctx, X(-40.6), 25.0, 1.8, 2.6, 'dirt', sd + 19, { tint: [0.8, 0.74, 0.66] });
+    P('deadTree', -41.1, 24.6, 4.6, 2.0);
+    S('branches', -39.9, 0, 26.1, 1.2); S('branches', -40.6, 0, 22.6, 3.4, { s: 0.9 });
+    P('trashBags', -30.45, 0, 29.0, PI / 2, 3);
+    for (const [x0, x1] of [[-41.0, -39.4], [-33.0, -30.6], [-23.4, -9.2]]) {
+      PROP.stonesAlong(ctx, X(x0), 31.84, X(x1), 31.84, sd + 20 + Math.round(-x0));
+      PROP.patch(ctx, X((x0 + x1) / 2), 31.35, (x1 - x0) / 2 + 0.4, 0.75, 'gravel', sd + 21 + Math.round(-x0));
+    }
+    PROP.weeds(ctx, X(-32.0), 31.6, 0.9, 6, sd + 22);
+    PROP.puddle(ctx, X(-28.4), 16.3, 1.6, 1.0, sd + 23);
+    PROP.rubble(ctx, X(-41.3), 19.5, 0.8, 6, sd + 24);
+
     // control points for bots
     ctx.cps.push({ p: [X(-24), 0, -22], lane: 'N' }, { p: [X(-14.5), 0, -17], lane: 'N' }, { p: [X(-26), 0, 0], lane: 'M' }, { p: [X(-12), 0, -4.5], lane: 'M' },
       { p: [X(-12), 4, -8], lane: 'U' }, { p: [X(-12), 4, 8], lane: 'U' }, { p: [X(-24), 0, 22], lane: 'S' }, { p: [X(-14), 0, 25], lane: 'S' }, { p: [X(-36), 0, -18], lane: 'N' }, { p: [X(-36), 0, 16], lane: 'S' });
@@ -4425,7 +4637,7 @@ const MAP = (() => {
     return ctx;
   }
   function stats(ctx) {
-    return { lmVerts: ctx.lm.nv, cutVerts: ctx.cut.nv, gndVerts: ctx.gnd.nv, objVerts: ctx.obj.nv, farVerts: ctx.far.nv, boxes: W.count, lamps: ctx.lamps.length, rooms: ctx.rooms.length, decals: ctx.decals.length };
+    return { lmVerts: ctx.lm.nv, repVerts: ctx.rep.nv, scans: ctx.scan.length, cutVerts: ctx.cut.nv, gndVerts: ctx.gnd.nv, objVerts: ctx.obj.nv, farVerts: ctx.far.nv, boxes: W.count, lamps: ctx.lamps.length, rooms: ctx.rooms.length, decals: ctx.decals.length };
   }
   return { build, stats, register, DEFS, get ids() { return IDS.slice(); }, get current() { return cur; }, BOUNDS, PONDS, POND_WATER };
 })();
@@ -5075,6 +5287,16 @@ const YARD = (() => {
     ctx.decal(X(-5.0), 0.01, 13.0, [0, 1, 0], TG.D.oil, 1.6, [1, 1, 1], 0.6, 1.8);
 
     // waypoints for the bots on this side
+    // ---- wear and dressing (scans with the HD pack; see PROP and scan.js)
+    const sd = 301 + (m > 0 ? 0 : 50);
+    P('trashBags', -40.9, 0, -17.55, PI / 2, 2);
+    P('trashBags', -34.95, 0, 12.2, PI / 2, 2);
+    PROP.rubble(ctx, X(-41.3), 24.3, 0.7, 6, sd);
+    PROP.rubble(ctx, X(-39.6), -22.4, 0.8, 6, sd + 1);
+    PROP.weeds(ctx, X(-41.4), 25.4, 0.9, 7, sd + 2);
+    PROP.weeds(ctx, X(-41.3), -21.5, 0.8, 6, sd + 3);
+    PROP.cable(ctx, [-7.0, -5.2, -3.4, -1.6, 0, 1.6, 3.4, 5.2, 7.0].map(zz => [X(-41.13), 3.4, zz]), { sag: 0.07 });
+
     ctx.cps.push({ p: [X(-14), 1.1, -23.5], lane: 'N' }, { p: [X(-37), 0, -22.0], lane: 'N' }, { p: [X(-26), 0, -9.9], lane: 'M' }, { p: [X(-14), 0, -3.3], lane: 'M' },
       { p: [X(-11), 0, -14.8], lane: 'M' }, { p: [X(-24), 0, 19.4], lane: 'S' }, { p: [X(-10), 0, 12.4], lane: 'S' }, { p: [X(-20), 0, 6.6], lane: 'S' }, { p: [X(-12), 3.6, 28.0], lane: 'U' });
   }
@@ -5510,12 +5732,13 @@ void main() {
 // ---------- HD pack (a test on Saltworks): light baked ahead of time on a PC with ray tracing, and scanned PBR materials in
 // GPU-compressed formats, downloaded in the background. The game starts and plays without it. When the pack has arrived,
 // the map's light is swapped for the pre-baked atlas (no bake on the device) and the listed material layers sample the
-// scans instead of the generated textures (HDMAT in gfx.js). Files live in hd/<map>/, described by pack.json; tools/hd
-// makes them.
+// scans instead of the generated textures (HDMAT in gfx.js), on every map: each scan is colour matched to the generated
+// layer it replaces, not to a map. Files live in hd/<map>/, described by pack.json; tools/hd makes them.
+// Scanned props (hd/props: meshes and atlas pages, see scan.js) come last, into extra layers of the same arrays.
 const HD = (() => {
-  const BASE = 'hd/', MAPS = ['saltworks'];
+  const BASE = 'hd/', MAPS = ['saltworks'], PROPS = 'props';
   // phase: off, loading, ready, error
-  const st = { want: false, map: '', phase: 'off', err: '', got: 0, total: 0, mats: 0, matsN: 0, fam: '', light: false, noTex: false };
+  const st = { want: false, map: '', phase: 'off', err: '', got: 0, total: 0, mats: 0, matsN: 0, fam: '', light: false, noTex: false, props: 0 };
   let man = null, light = null, abort = null, A = null, Nm = null, Rg = null, ph = null, onMap = '', job = 0;
   const table = new Float32Array(256), none = new Float32Array(256);
   for (let i = 0; i < 64; i++) table[i * 4] = none[i * 4] = -1;
@@ -5613,18 +5836,22 @@ const HD = (() => {
     if (!ph) ph = GFX.tex.uHDA.t;
     GFX.setTex('uHDA', on ? A : ph, gl.TEXTURE_2D_ARRAY); GFX.setTex('uHDN', on ? Nm : ph, gl.TEXTURE_2D_ARRAY); GFX.setTex('uHDR', on ? Rg : ph, gl.TEXTURE_2D_ARRAY);
   }
-  // the scans replace layers only on the pack's own map
-  function setMap(id) { onMap = id; GFX.setHD(st.want && man && id === man.map ? table : none); }
+  // the scans replace their layers on every map (the light is only for the pack's own map, see lightFor)
+  function setMap(id) { onMap = id; GFX.setHD(st.want && man ? table : none); }
 
   async function load(mapId) {
     const my = ++job; abort = new AbortController(); const sig = abort.signal;
     Object.assign(st, { phase: 'loading', err: '', got: 0, total: 0, mats: 0, matsN: 0, light: false, noTex: false }); tick();
     try {
-      const m = JSON.parse(new TextDecoder().decode(await get(mapId + '/pack.json', sig)));
+      const json = async f => JSON.parse(new TextDecoder().decode(await get(f, sig)));
+      const [m, pp] = await Promise.all([json(mapId + '/pack.json'), json(PROPS + '/pack.json').catch(() => null)]);
       if (my !== job) return;
-      man = m; const L = m.light, T = m.tex, fam = T && family();
-      st.fam = fam ? fam.id : ''; st.noTex = !!T && !fam; st.matsN = fam ? T.mats.length : 0;
-      st.total = (L ? L.bytes + L.probeBytes : 0) + (fam ? T[fam.id].bytes.reduce((a, b) => a + b, 0) : 0); tick();
+      man = m; const L = m.light, T = m.tex, fam = (T || pp) && family();
+      // props need the same texture sizes as the materials, room in the layer table, and gzip in the browser
+      const PT = pp && pp.tex, np = fam && PT && (!T || (PT.size === T.size && PT.rsize === T.rsize)) && typeof DecompressionStream === 'function' ? Math.min(PT.pages, TG.SPARE.length) : 0;
+      const nm = fam && T ? T.mats.length : 0, TS = T || PT;
+      st.fam = fam ? fam.id : ''; st.noTex = !!(T || pp) && !fam; st.matsN = nm + np;
+      st.total = (L ? L.bytes + L.probeBytes : 0) + (nm ? T[fam.id].bytes.reduce((a, b) => a + b, 0) : 0) + (np ? PT[fam.id].bytes.slice(0, np).reduce((a, b) => a + b, 0) + pp.geo.bytes : 0); tick();
       // 1. light (needs DecompressionStream; without it the map keeps the light it bakes itself)
       if (L && typeof DecompressionStream === 'function') {
         const [lb, pb] = await Promise.all([get(mapId + '/' + L.file, sig), get(mapId + '/' + L.probes, sig)]);
@@ -5638,10 +5865,10 @@ const HD = (() => {
         if (ev.light) ev.light(mapId);
       }
       // 2. materials, one file each, shown as they arrive
-      if (fam) {
-        A = arr(fam.alb, T.size, T.mats.length); Nm = arr(fam.nrm, T.size, T.mats.length); Rg = arr(fam.rgh, T.rsize, T.mats.length);
+      if (nm + np) {
+        A = arr(fam.alb, TS.size, nm + np); Nm = arr(fam.nrm, TS.size, nm + np); Rg = arr(fam.rgh, TS.rsize, nm + np);
         bindArrays(true);
-        for (let i = 0; i < T.mats.length; i++) {
+        for (let i = 0; i < nm; i++) {
           const M = T.mats[i], data = await get(mapId + '/tex/' + M.id + '.' + fam.id + '.bin', sig);
           if (my !== job) return;
           if (!upload(fam, T, i, data)) throw new Error('the GPU refused the ' + fam.id + ' textures');
@@ -5650,6 +5877,25 @@ const HD = (() => {
           st.mats = i + 1; setMap(onMap); tick();
           await nextFrame();
         }
+      }
+      // 3. scanned props: meshes, then their atlas pages into the layers after the materials
+      if (np) {
+        const raw = await gunzip(await get(PROPS + '/' + pp.geo.file, sig));
+        if (my !== job) return;
+        if (raw.length !== pp.geo.raw) throw new Error('props geometry size');
+        const layers = [];
+        for (let k = 0; k < np; k++) {
+          const data = await get(PROPS + '/tex/page' + k + '.' + fam.id + '.bin', sig);
+          if (my !== job) return;
+          if (!upload(fam, PT, nm + k, data)) throw new Error('the GPU refused the ' + fam.id + ' textures');
+          const li = TG.SPARE[k]; layers.push(li);
+          table[li * 4] = nm + k; table[li * 4 + 1] = 1; table[li * 4 + 2] = 0; table[li * 4 + 3] = 0;
+          st.mats = nm + k + 1; tick();
+          await nextFrame();
+        }
+        for (let k = layers.length; k < PT.pages; k++) layers.push(-1);
+        setMap(onMap);
+        SCAN.setPack(pp, raw, layers); st.props = SCAN.st.models;
       }
       st.phase = 'ready'; tick();
     } catch (e) {
@@ -5662,6 +5908,8 @@ const HD = (() => {
   function dropTex() {
     const gl = GFX.gl;
     for (let i = 0; i < 64; i++) { table[i * 4] = -1; table[i * 4 + 1] = table[i * 4 + 2] = table[i * 4 + 3] = 0; }
+    if (st.props) SCAN.drop();
+    st.props = 0;
     setMap(onMap); bindArrays(false);
     for (const t of [A, Nm, Rg]) if (t) gl.deleteTexture(t);
     A = Nm = Rg = null; st.mats = 0;
@@ -5681,10 +5929,173 @@ const HD = (() => {
   // pre-baked light for this map, if it has arrived
   const lightFor = id => (st.want && light && light.map === id ? light : null);
   // download size in MB for this device (filled in by the tools in tools/hd)
-  const SIZE = { light: 2.9, bc: 30.3, etc: 30.3 };
-  const MB = () => { const f = GFX.gl && family(), v = SIZE.light + (f ? SIZE[f.id] : 0); return v < 10 ? +v.toFixed(1) : Math.round(v); };
+  const SIZE = { light: 2.9, bc: 36.8, etc: 36.8, pbc: 11.1, petc: 11.1 };
+  const MB = () => { const f = GFX.gl && family(), v = SIZE.light + (f ? SIZE[f.id] + SIZE['p' + f.id] : 0); return v < 10 ? +v.toFixed(1) : Math.round(v); };
   const hasTex = () => SIZE.bc > 0 || SIZE.etc > 0;
   return { st, ev, want, setMap, light: lightFor, family, MB, hasTex, MAPS };
+})();
+
+// ==== scan.js ====
+// ---------- scanned props (HD pack): Poly Haven models placed around the map in place of, or beside, procedural props ----------
+// The map lists placements in ctx.scan ({ m: cell id, p, yaw, pitch, roll, s, tint }). Props that the scans replace are
+// built as procedural stand-ins in ctx.rep (lightmapped, with collision), which is what the low tier and a game without the
+// pack draw. When the HD pack's props have arrived (hd/props, made by tools/hd/props.mjs), the stand-ins are hidden and
+// the scans are drawn instead: probe lit like the other static objects, merged into cells of the map with two levels of
+// detail, and drawn into the static sun shadow map. Dressing that has no stand-in (rocks, debris) only shows with the pack.
+// Scene hooks: SCAN.after(ctx, world) when a map's meshes are built, SCAN.draw(eye) in the main pass.
+const SCAN = (() => {
+  // tunables: cell size (m), distance where the detailed meshes give way to the light ones, how far small dressing is drawn
+  const CFG = { cell: 16, lod: 22, smallFar: 48, smallSize: 0.7 };
+  let pack = null; // { geo: {id: [lod0, lod1]}, cells: {id: {geo, layer, uv}} }
+  let ctx = null, stand = [], depthRef = null, groups = [], active = false, pending = false;
+  const st = { models: 0, groups: 0, tris0: 0, tris1: 0, verts: 0, placed: 0 };
+
+  // ---------- decoding the pack (called by HD once the geometry and the atlas pages are on the GPU)
+  // P: pack.json; raw: geo.bin unzipped; layers: vertex layer index for each atlas page (-1 when there is none)
+  function setPack(P, raw, layers) {
+    const geo = {};
+    for (const g of P.geo.list) {
+      let o = g.o; const lods = [];
+      for (const L of g.lods) {
+        const nv = L.nv, ni = L.ni, pad = n => (n + 3) & ~3;
+        const qp = new Uint16Array(raw.buffer, raw.byteOffset + o, nv * 3); o += pad(nv * 6);
+        const qn = new Int8Array(raw.buffer, raw.byteOffset + o, nv * 2); o += pad(nv * 2);
+        const qu = new Uint16Array(raw.buffer, raw.byteOffset + o, nv * 2); o += nv * 4;
+        const ix = new Uint16Array(raw.buffer, raw.byteOffset + o, ni).slice(); o += pad(ni * 2);
+        const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), tan = new Float32Array(nv * 4);
+        for (let i = 0; i < nv; i++) {
+          for (let c = 0; c < 3; c++) pos[i * 3 + c] = g.mn[c] + qp[i * 3 + c] / 65535 * (g.mx[c] - g.mn[c]);
+          let x = qn[i * 2] / 127, y = qn[i * 2 + 1] / 127, z = 1 - Math.abs(x) - Math.abs(y);
+          if (z < 0) { const ox = x; x = (1 - Math.abs(y)) * Math.sign(ox || 1); y = (1 - Math.abs(ox)) * Math.sign(y || 1); }
+          const l = Math.hypot(x, y, z) || 1; nor[i * 3] = x / l; nor[i * 3 + 1] = y / l; nor[i * 3 + 2] = z / l;
+          uv[i * 2] = qu[i * 2] / 65535; uv[i * 2 + 1] = qu[i * 2 + 1] / 65535;
+        }
+        tangents(pos, nor, uv, ix, tan);
+        lods.push({ pos, nor, uv, tan, ix, nv, ni });
+      }
+      geo[g.id] = { lods, mn: g.mn, mx: g.mx };
+    }
+    const cells = {};
+    for (const c of P.cells) if (layers[c.page] >= 0 && geo[c.geo]) cells[c.id] = { geo: geo[c.geo], layer: layers[c.page], uv: c.uv };
+    pack = { geo, cells };
+    st.models = Object.keys(cells).length;
+    rebuild();
+  }
+  function drop() { pack = null; st.models = 0; rebuild(); }
+  // per-vertex tangents from the uv layout (u along the tangent, v along the bitangent), handedness in w
+  function tangents(pos, nor, uv, ix, out) {
+    const nv = pos.length / 3, t = new Float32Array(nv * 3), b = new Float32Array(nv * 3);
+    for (let k = 0; k < ix.length; k += 3) {
+      const i0 = ix[k], i1 = ix[k + 1], i2 = ix[k + 2];
+      const e1 = [pos[i1 * 3] - pos[i0 * 3], pos[i1 * 3 + 1] - pos[i0 * 3 + 1], pos[i1 * 3 + 2] - pos[i0 * 3 + 2]];
+      const e2 = [pos[i2 * 3] - pos[i0 * 3], pos[i2 * 3 + 1] - pos[i0 * 3 + 1], pos[i2 * 3 + 2] - pos[i0 * 3 + 2]];
+      const du1 = uv[i1 * 2] - uv[i0 * 2], dv1 = uv[i1 * 2 + 1] - uv[i0 * 2 + 1], du2 = uv[i2 * 2] - uv[i0 * 2], dv2 = uv[i2 * 2 + 1] - uv[i0 * 2 + 1];
+      const d = du1 * dv2 - du2 * dv1; if (Math.abs(d) < 1e-14) continue;
+      const r = 1 / d;
+      for (const i of [i0, i1, i2]) for (let c = 0; c < 3; c++) { t[i * 3 + c] += (e1[c] * dv2 - e2[c] * dv1) * r; b[i * 3 + c] += (e2[c] * du1 - e1[c] * du2) * r; }
+    }
+    for (let i = 0; i < nv; i++) {
+      const n = [nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]];
+      let tx = t[i * 3], ty = t[i * 3 + 1], tz = t[i * 3 + 2];
+      const d = tx * n[0] + ty * n[1] + tz * n[2]; tx -= n[0] * d; ty -= n[1] * d; tz -= n[2] * d;
+      let l = Math.hypot(tx, ty, tz);
+      if (l < 1e-8) { const a = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]; tx = a[1] * n[2] - a[2] * n[1]; ty = a[2] * n[0] - a[0] * n[2]; tz = a[0] * n[1] - a[1] * n[0]; l = Math.hypot(tx, ty, tz); }
+      tx /= l; ty /= l; tz /= l;
+      const cx = n[1] * tz - n[2] * ty, cy = n[2] * tx - n[0] * tz, cz = n[0] * ty - n[1] * tx;
+      const w = cx * b[i * 3] + cy * b[i * 3 + 1] + cz * b[i * 3 + 2] < 0 ? -1 : 1;
+      out[i * 4] = tx; out[i * 4 + 1] = ty; out[i * 4 + 2] = tz; out[i * 4 + 3] = w;
+    }
+  }
+
+  // ---------- merged meshes per map cell
+  function free() {
+    for (const g of groups) { GFX.freeMesh(g.m0); GFX.freeMesh(g.m1); }
+    groups = []; st.groups = st.tris0 = st.tris1 = st.verts = st.placed = 0;
+  }
+  const M = new Float32Array(16);
+  function put(b, c, L, P) {
+    M4.trs(M, P.p[0], P.p[1], P.p[2], P.yaw || 0, P.pitch || 0, P.roll || 0, P.s || 1);
+    const s = P.s || 1, u0 = c.uv[0], v0 = c.uv[1], su = c.uv[2], i0 = b.nv;
+    b.lay = c.layer; b.tint(P.tint || [1, 1, 1]);
+    const hgt = Math.max(0.05, (c.geo.mx[1] - c.geo.mn[1]) * s), cao = P.noContact ? 1 : 0;
+    for (let i = 0; i < L.nv; i++) {
+      const x = L.pos[i * 3], y = L.pos[i * 3 + 1], z = L.pos[i * 3 + 2];
+      const wx = M[0] * x + M[4] * y + M[8] * z + M[12], wy = M[1] * x + M[5] * y + M[9] * z + M[13], wz = M[2] * x + M[6] * y + M[10] * z + M[14];
+      const nx = L.nor[i * 3], ny = L.nor[i * 3 + 1], nz = L.nor[i * 3 + 2], tx = L.tan[i * 4], ty = L.tan[i * 4 + 1], tz = L.tan[i * 4 + 2];
+      const Nx = (M[0] * nx + M[4] * ny + M[8] * nz) / s, Ny = (M[1] * nx + M[5] * ny + M[9] * nz) / s, Nz = (M[2] * nx + M[6] * ny + M[10] * nz) / s;
+      const Tx = (M[0] * tx + M[4] * ty + M[8] * tz) / s, Ty = (M[1] * tx + M[5] * ty + M[9] * tz) / s, Tz = (M[2] * tx + M[6] * ty + M[10] * tz) / s;
+      // contact shading: the lower part of a prop standing on the ground sees less of the sky (no lightmap here)
+      const k = cao ? 1 : Math.min(1, Math.max(0, (wy - P.p[1]) / Math.min(0.35, hgt * 0.6)));
+      b.ao = 0.58 + 0.42 * k * k * (3 - 2 * k);
+      b.v(wx, wy, wz, Nx, Ny, Nz, Tx, Ty, Tz, L.tan[i * 4 + 3], u0 + L.uv[i * 2] * su, v0 + L.uv[i * 2 + 1] * su);
+    }
+    for (let k = 0; k < L.ni; k += 3) b.tri(i0 + L.ix[k], i0 + L.ix[k + 1], i0 + L.ix[k + 2]);
+    return L.ni / 3;
+  }
+  function rebuild() {
+    free();
+    active = false;
+    if (pack && ctx && ctx.scan && ctx.scan.length) {
+      const map = new Map();
+      for (const P of ctx.scan) {
+        const c = pack.cells[P.m]; if (!c) continue;
+        const sz = Math.max(c.geo.mx[0] - c.geo.mn[0], c.geo.mx[1] - c.geo.mn[1], c.geo.mx[2] - c.geo.mn[2]) * (P.s || 1);
+        const small = sz < CFG.smallSize;
+        const key = (small ? 1 : 0) + ',' + Math.floor(P.p[0] / CFG.cell) + ',' + Math.floor(P.p[2] / CFG.cell);
+        let g = map.get(key);
+        if (!g) { g = { small, b0: new GEO.Builder(false, 4096), b1: new GEO.Builder(false, 1024) }; map.set(key, g); }
+        st.tris0 += put(g.b0, c, c.geo.lods[0], P); st.tris1 += put(g.b1, c, c.geo.lods[1], P); st.placed++;
+      }
+      for (const g of map.values()) {
+        if (!g.b0.nv) continue;
+        st.verts += g.b0.nv + g.b1.nv;
+        groups.push({ small: g.small, mn: g.b0.mn.slice(), mx: g.b0.mx.slice(), m0: g.b0.toMesh(), m1: g.b1.toMesh() });
+      }
+      st.groups = groups.length;
+      active = groups.length > 0;
+    }
+    shadowSoon();
+  }
+
+  // ---------- scene hooks
+  // after a map's static meshes are built (SC.build, every time its light is baked): the stand-ins' chunks, drawn into the
+  // lightmap and the shadow maps like the rest of the world. The bake always sees the stand-ins, so it is the same with or
+  // without the pack; the static shadow map is redrawn with the scans once the bake is done.
+  function after(c, world) {
+    for (const s of stand) GFX.freeMesh(s.mesh);
+    stand = c.rep && c.rep.nv ? c.rep.chunks(12).map(k => ({ ...k, cut: false })) : [];
+    world.depth.push(...stand); world.acc.push(...stand.map(k => k.mesh));
+    depthRef = world.depth;
+    if (c !== ctx) { ctx = c; rebuild(); } else shadowSoon();
+  }
+  // static sun shadows with the scans in place of the stand-ins, once the scene is ready (never in the middle of a bake)
+  function shadowSoon() {
+    if (pending || typeof requestAnimationFrame !== 'function') return;
+    pending = true;
+    const go = () => {
+      if (!SC.S.ready || !depthRef) { requestAnimationFrame(go); return; }
+      pending = false;
+      GFX.shadowBegin('static');
+      for (const c of depthRef) if (!active || !stand.includes(c)) GFX.shadowMesh(c.mesh, undefined, c.cut);
+      if (active) for (const g of groups) GFX.shadowMesh(g.m1);
+      GFX.shadowEnd();
+    };
+    requestAnimationFrame(go);
+  }
+  const vis = [];
+  function draw(eye) {
+    if (!active) { if (stand.length) GFX.drawWorld(stand, false); return; }
+    const L2 = CFG.lod * CFG.lod, F2 = CFG.smallFar * CFG.smallFar;
+    for (const g of groups) {
+      const dx = Math.max(g.mn[0] - eye[0], 0, eye[0] - g.mx[0]), dz = Math.max(g.mn[2] - eye[2], 0, eye[2] - g.mx[2]), d2 = dx * dx + dz * dz;
+      if (g.small && d2 > F2) continue;
+      if (!GFX.boxVisible(g.mn, g.mx)) continue;
+      vis.push(d2 < L2 ? g.m0 : g.m1);
+    }
+    for (const m of vis) GFX.drawObj(m, SC.IDM);
+    vis.length = 0;
+  }
+  return { CFG, st, setPack, drop, after, draw, get active() { return active; } };
 })();
 
 // ==== models.js ====
@@ -10186,7 +10597,7 @@ const SC = (() => {
     BRINE = def.water || BRINE; SEA = def.sea || SEA;
     GFX.setWeather(def.wet || 0, def.stars || 0);
     const world = {
-      lmB: [ctx.lm, ctx.cut, ctx.gnd, ctx.wat, ctx.sky], depth: [], acc: [], rooms: ctx.rooms, lamps: ctx.lamps, bounds: MAP.BOUNDS, env: ENV,
+      lmB: [ctx.lm, ctx.cut, ctx.gnd, ctx.wat, ctx.sky, ...(ctx.rep ? [ctx.rep] : [])], depth: [], acc: [], rooms: ctx.rooms, lamps: ctx.lamps, bounds: MAP.BOUNDS, env: ENV,
       // runs after the lightmap atlas is packed: the atlas uvs live in the vertex data
       after() {
         const lm = ctx.lm.chunks(12).map(c => ({ ...c, cut: false }));
@@ -10202,6 +10613,8 @@ const SC = (() => {
         const skyM = S.skyM = ctx.sky.toMesh();
         world.depth.push(...lm, ...gnd, ...cut, ...S.obj.map(c => ({ mesh: c.mesh, cut: false })));
         world.acc.push(...lm.map(c => c.mesh), ...gnd.map(c => c.mesh), ...cut.map(c => c.mesh), S.water, skyM);
+        // hook: scanned props (src/scan.js) add their procedural stand-ins (ctx.rep) to the depth and lightmap lists
+        SCAN.after(ctx, world);
       },
     };
     const info = await BK.run(world, q, progress, pre);
@@ -10225,6 +10638,7 @@ const SC = (() => {
     GFX.beginMain();
     GFX.drawWorld(S.chunks, false);
     for (const c of S.obj) if (GFX.boxVisible(c.mn, c.mx)) GFX.drawObj(c.mesh, IDM);
+    SCAN.draw(v.eye); // hook: scanned props (src/scan.js), or their procedural stand-ins without the HD pack
     if (v.draw) v.draw();
     GFX.drawObj(S.far, IDM, FAR);
     GFX.drawWorld(S.chunks, true);
@@ -11587,7 +12001,7 @@ const HUD = (() => {
     player: () => { const P = MT.player; return P ? { pos: P.pos.slice(), yaw: P.yaw, pitch: P.pitch, hp: P.hp, alive: P.alive, ammo: P.w && P.w.ammo, weapon: P.w && P.w.s.id, k: P.st.k, d: P.st.d } : null; },
     pause, resume, home, prefs: PREF, CAM, fs: FS,
     // the modules themselves, for tests and debugging
-    mod: { GFX, TG, BK, HD, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
+    mod: { GFX, TG, BK, HD, SCAN, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
   };
   boot();
 })();

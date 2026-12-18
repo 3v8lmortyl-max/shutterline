@@ -23,8 +23,11 @@ export function packSizes(root) {
   const p = JSON.parse(readFileSync(pf, 'utf8')), MB = 1048576;
   const light = p.light ? (p.light.bytes + p.light.probeBytes) / MB : 0;
   const fam = id => p.tex && p.tex[id] ? p.tex[id].bytes.reduce((a, b) => a + b, 0) / MB : 0;
+  // scanned props (hd/props, tools/hd/props.mjs): atlas pages of one family plus the shared meshes
+  const qf = join(root, 'hd', 'props', 'pack.json'), pp = existsSync(qf) ? JSON.parse(readFileSync(qf, 'utf8')) : null;
+  const pfam = id => pp ? (pp.tex[id].bytes.reduce((a, b) => a + b, 0) + pp.geo.bytes) / MB : 0;
   const f = join(root, 'src', 'hd.js'), s = readFileSync(f, 'utf8');
-  const line = `const SIZE = { light: ${light.toFixed(1)}, bc: ${fam('bc').toFixed(1)}, etc: ${fam('etc').toFixed(1)} };`;
+  const line = `const SIZE = { light: ${light.toFixed(1)}, bc: ${fam('bc').toFixed(1)}, etc: ${fam('etc').toFixed(1)}, pbc: ${pfam('bc').toFixed(1)}, petc: ${pfam('etc').toFixed(1)} };`;
   writeFileSync(f, s.replace(/const SIZE = \{[^}]*\};/, line));
   console.log('src/hd.js: ' + line + ' (run node build.mjs)');
 }
