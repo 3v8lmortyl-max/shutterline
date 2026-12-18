@@ -170,7 +170,13 @@ const PROP = (() => {
       qd(b, [P(a0, y0, -h), P(a0, y0, h), P(a0, y1, h), P(a0, y1, -h)], neg(alo));
       qd(b, [P(a1, y0, -h), P(a1, y0, h), P(a1, y1, h), P(a1, y1, -h)], alo);
     }
-    if (!o.noTop) qd(b, [P(a0, y1, -h), P(a1, y1, -h), P(a1, y1, h), P(a0, y1, h)], [0, 1, 0]);
+    if (!o.noTop) {
+      // the top, only where the wall reaches it: an opening that runs up to the top cuts it (one cap ran across the hall's
+      // big doorways as a floating plank, its shadow on the floor read as a kerb)
+      let spans = [[a0, a1]];
+      for (const q of holes) if (q[3] >= y1 - 1e-3 && q[2] < y1) spans = spans.flatMap(([u, v]) => q[1] <= u || q[0] >= v ? [[u, v]] : [...(q[0] > u ? [[u, q[0]]] : []), ...(q[1] < v ? [[q[1], v]] : [])]);
+      for (const [u, v] of spans) if (v - u > 1e-3) qd(b, [P(u, y1, -h), P(v, y1, -h), P(v, y1, h), P(u, y1, h)], [0, 1, 0]);
+    }
     if (o.dress !== false && b === ctx.lm) dressWall(ctx, axis, c, t, a0, a1, y0, y1, holes, o, P, acr, alo, rects, grounded);
     return rects;
   }
@@ -494,9 +500,14 @@ const PROP = (() => {
       const lo = Math.min(sa, sb) - (dir > 0 ? 0.02 : 0), hi = Math.max(sa, sb) + (dir < 0 ? 0.02 : 0);
       const p0 = P(lo, ty - 0.05, -hw), p1 = P(hi, ty, hw);
       b.box(Math.min(p0[0], p1[0]), ty - 0.05, Math.min(p0[2], p1[2]), Math.max(p0[0], p1[0]), ty, Math.max(p0[2], p1[2]));
-      // collision: solid step down to the floor so nothing slips underneath
+      // collision: a solid step down to the floor for walking (nothing slips underneath), but bullets and sight stop only on
+      // the tread itself: the risers are open, so shots and eyes pass under the flight as they look like they should
       const q0 = P(Math.min(sa, sb), y0, -hw), q1 = P(Math.max(sa, sb), ty, hw);
-      ctx.W.add(Math.min(q0[0], q1[0]), y0 - 0.05, Math.min(q0[2], q1[2]), Math.max(q0[0], q1[0]), ty, Math.max(q0[2], q1[2]), 'metal', W.BLOCK, 'stair');
+      const sx0 = Math.min(q0[0], q1[0]), sx1 = Math.max(q0[0], q1[0]), sz0 = Math.min(q0[2], q1[2]), sz1 = Math.max(q0[2], q1[2]);
+      if (ty - y0 > 0.3) {
+        ctx.W.add(sx0, y0 - 0.05, sz0, sx1, ty - 0.06, sz1, 'metal', W.SOLID, 'stair');
+        ctx.W.add(sx0, ty - 0.06, sz0, sx1, ty, sz1, 'metal', W.BLOCK, 'stair');
+      } else ctx.W.add(sx0, y0 - 0.05, sz0, sx1, ty, sz1, 'metal', W.BLOCK, 'stair');
     }
     // stringers
     const ob = ctx.obj; ob.mat('paint', o.str || C.dark);
@@ -1077,7 +1088,12 @@ const PROP = (() => {
     b.grid(rings, false);
     for (let k = 0; k < 3; k++) {
       const yy = h * (k + 1) / 3.6, rr = r * Math.pow(1 - (yy / h), 1 / 1.6) * 0.85;
-      ctx.W.add(x - rr, h * k / 3.6, z - rr, x + rr, yy, z + rr, o.cmat || 'salt', W.BLOCK, 'heap');
+      // the heap is round: a cross of two boxes and a square between them follow the circle (one square left its corners
+      // standing in the air beside the heap)
+      const yb = h * k / 3.6, m = o.cmat || 'salt';
+      ctx.W.add(x - rr, yb, z - rr * 0.5, x + rr, yy, z + rr * 0.5, m, W.BLOCK, 'heap');
+      ctx.W.add(x - rr * 0.5, yb, z - rr, x + rr * 0.5, yy, z + rr, m, W.BLOCK, 'heap');
+      ctx.W.add(x - rr * 0.78, yb, z - rr * 0.78, x + rr * 0.78, yy, z + rr * 0.78, m, W.BLOCK, 'heap');
     }
   }
 
@@ -1121,7 +1137,9 @@ const PROP = (() => {
     b.mat('rust', [0.7, 0.7, 0.7]).box(-0.85, 1.1, 0.42, 0.85, 1.12, 2.45);
     b.mat('rubber').box(-0.95, 0.45, -2.75, 0.95, 0.7, -2.6).box(-0.95, 0.45, 2.5, 0.95, 0.65, 2.62);
     for (const zz of [-1.65, 1.6]) for (const s of [-1, 1]) wheel(b, s * 0.82, 0.38, zz, 0.38, 0.26);
-    ctx.col(-0.95, 0, -2.7, 0.95, 1.8, 2.6, 'metal', W.BLOCK, 'pickup');
+    // body to the bed's height, then the cab alone (one box to the roof height stopped shots over the bed and bonnet)
+    ctx.col(-0.95, 0, -2.7, 0.95, 1.12, 2.6, 'metal', W.BLOCK, 'pickup');
+    ctx.col(-0.95, 1.12, -1.55, 0.95, 1.8, 0.4, 'metal', W.BLOCK, 'pickup');
     ctx.end();
   }
   function forklift(ctx, x, y, z, yaw, o = {}) {
@@ -1156,7 +1174,13 @@ const PROP = (() => {
     b.mat('rust', [0.85, 0.8, 0.7]);
     b.prism([[-3.6, 0.15], [-2.6, 0.15], [-2.4, 0.5], [-2.65, 1.4], [-3.1, 1.25], [-3.65, 0.35]], -1.35, 1.35);
     for (const zz of [-0.9, 2.1]) for (const s of [-1, 1]) wheel(b, s * 1.12, 0.8, zz, 0.8, 0.55);
-    ctx.col(-1.4, 0, -1.8, 1.4, 3.5, 2.9, 'metal', W.BLOCK, 'loader');
+    // wheels and body; engine hood; the cab: open-sided glass between four posts under a roof (one box to the roof height
+    // stood in the air around the cab and the hood)
+    ctx.col(-1.4, 0, -1.8, 1.4, 1.8, 2.9, 'metal', W.BLOCK, 'loader');
+    ctx.col(-0.9, 1.8, 1.4, 0.9, 2.4, 2.8, 'metal', W.BLOCK, 'loader');
+    ctx.col(-1.0, 1.8, -0.4, 1.0, 3.3, 1.2, 'metal', W.SOLID, 'loader');
+    for (const [xx, zz] of [[-0.95, -0.3], [0.95, -0.3], [-0.95, 1.1], [0.95, 1.1]]) ctx.col(xx - 0.06, 1.8, zz - 0.06, xx + 0.06, 3.4, zz + 0.06, 'metal', W.BLOCK, 'loader');
+    ctx.col(-1.0, 3.3, -0.35, 1.0, 3.5, 1.15, 'metal', W.BLOCK, 'loader');
     ctx.col(-1.35, 0, -3.65, 1.35, 1.4, -1.8, 'metal', W.BLOCK, 'bucket');
     ctx.end();
   }

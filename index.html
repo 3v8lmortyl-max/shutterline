@@ -3435,13 +3435,32 @@ const W = (() => {
     const q = Math.round(yaw / (PI / 2)) & 1;
     const ex = q ? hz : hx, ez = q ? hx : hz;
     if (Math.abs(wrapAng(yaw - Math.round(yaw / (PI / 2)) * PI / 2)) > 0.01) {
-      // arbitrary yaw: use the bounding box of the rotated footprint, shrunk a little so cover still feels tight
-      const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
-      const bx = hx * c + hz * s, bz = hx * s + hz * c;
-      const k = 0.86;
-      return add(cx - bx * k, cy - hy, cz - bz * k, cx + bx * k, cy + hy, cz + bz * k, mat, flags, tag);
+      // arbitrary yaw: slices that follow the turned footprint
+      return addTurned(cx, cz, Math.cos(yaw), Math.sin(yaw), -hx, hx, -hz, hz, cy - hy, cy + hy, mat, flags, tag);
     }
     return add(cx - ex, cy - hy, cz - ez, cx + ex, cy + hy, cz + ez, mat, flags, tag);
+  }
+  // a box turned about y by any angle, given by its footprint in local axes (lx0..lx1, lz0..lz1) and the turn (c, s are the
+  // cosine and sine, as a placed prop's transform keeps them; world = (x + c lx + s lz, z - s lx + c lz)). A right angle is one
+  // box; any other angle is cut into slices along the longer side, each its own axis-aligned box, so the boxes hug the
+  // turned footprint (one bounding box of a turned crate stood well clear of it: shots beside it hit empty air)
+  function addTurned(x, z, c, s, lx0, lx1, lz0, lz1, y0, y1, mat, flags, tag) {
+    const right = Math.abs(c) < 0.002 || Math.abs(s) < 0.002;
+    const lenX = lx1 - lx0, lenZ = lz1 - lz0, alongX = lenX >= lenZ;
+    // slices: enough that no slice's box stands more than about 12 cm clear of the turned footprint
+    const dev = Math.min(Math.abs(c), Math.abs(s)), n = right ? 1 : Math.max(1, Math.min(12, Math.ceil(Math.max(lenX, lenZ) * dev / 0.12)));
+    let first = -1;
+    for (let k = 0; k < n; k++) {
+      const a0 = alongX ? lx0 + lenX * k / n : lx0, a1 = alongX ? lx0 + lenX * (k + 1) / n : lx1;
+      const b0 = alongX ? lz0 : lz0 + lenZ * k / n, b1 = alongX ? lz1 : lz0 + lenZ * (k + 1) / n;
+      let ax = 1e9, az = 1e9, bx = -1e9, bz = -1e9;
+      for (const [px, pz] of [[a0, b0], [a1, b0], [a0, b1], [a1, b1]]) {
+        const wx = x + c * px + s * pz, wz = z - s * px + c * pz;
+        ax = Math.min(ax, wx); az = Math.min(az, wz); bx = Math.max(bx, wx); bz = Math.max(bz, wz);
+      }
+      const i = add(ax, y0, az, bx, y1, bz, mat, flags, tag); if (first < 0) first = i;
+    }
+    return first;
   }
   function addWater(x0, z0, x1, z1, y) { water.push({ x0, z0, x1, z1, y }); }
 
@@ -3681,7 +3700,7 @@ const W = (() => {
   reset();
   return {
     SOLID, SHOT, SIGHT, CLIP, THIN, NOWALK, GLASS, BLOCK, MATS, M, RES, G,
-    reset, add, addOriented, addWater, build, gather, overlaps, ray, rayAll, clear, groundAt, waterAt, move, fits, ledge, bounce, hit, water, tags,
+    reset, add, addOriented, addTurned, addWater, build, gather, overlaps, ray, rayAll, clear, groundAt, waterAt, move, fits, ledge, bounce, hit, water, tags,
     get count() { return n; }, get lastGroundMat() { return lastGroundMat; }, get lastBounceMat() { return lastBounceMat; },
     box(b) { return { mn: [X0[b], Y0[b], Z0[b]], mx: [X1[b], Y1[b], Z1[b]], f: FL[b], m: MATS[MT[b]], tag: tags[b] }; },
     raw: () => ({ X0, Y0, Z0, X1, Y1, Z1, FL, MT, n }),
@@ -3861,7 +3880,13 @@ const PROP = (() => {
       qd(b, [P(a0, y0, -h), P(a0, y0, h), P(a0, y1, h), P(a0, y1, -h)], neg(alo));
       qd(b, [P(a1, y0, -h), P(a1, y0, h), P(a1, y1, h), P(a1, y1, -h)], alo);
     }
-    if (!o.noTop) qd(b, [P(a0, y1, -h), P(a1, y1, -h), P(a1, y1, h), P(a0, y1, h)], [0, 1, 0]);
+    if (!o.noTop) {
+      // the top, only where the wall reaches it: an opening that runs up to the top cuts it (one cap ran across the hall's
+      // big doorways as a floating plank, its shadow on the floor read as a kerb)
+      let spans = [[a0, a1]];
+      for (const q of holes) if (q[3] >= y1 - 1e-3 && q[2] < y1) spans = spans.flatMap(([u, v]) => q[1] <= u || q[0] >= v ? [[u, v]] : [...(q[0] > u ? [[u, q[0]]] : []), ...(q[1] < v ? [[q[1], v]] : [])]);
+      for (const [u, v] of spans) if (v - u > 1e-3) qd(b, [P(u, y1, -h), P(v, y1, -h), P(v, y1, h), P(u, y1, h)], [0, 1, 0]);
+    }
     if (o.dress !== false && b === ctx.lm) dressWall(ctx, axis, c, t, a0, a1, y0, y1, holes, o, P, acr, alo, rects, grounded);
     return rects;
   }
@@ -4185,9 +4210,14 @@ const PROP = (() => {
       const lo = Math.min(sa, sb) - (dir > 0 ? 0.02 : 0), hi = Math.max(sa, sb) + (dir < 0 ? 0.02 : 0);
       const p0 = P(lo, ty - 0.05, -hw), p1 = P(hi, ty, hw);
       b.box(Math.min(p0[0], p1[0]), ty - 0.05, Math.min(p0[2], p1[2]), Math.max(p0[0], p1[0]), ty, Math.max(p0[2], p1[2]));
-      // collision: solid step down to the floor so nothing slips underneath
+      // collision: a solid step down to the floor for walking (nothing slips underneath), but bullets and sight stop only on
+      // the tread itself: the risers are open, so shots and eyes pass under the flight as they look like they should
       const q0 = P(Math.min(sa, sb), y0, -hw), q1 = P(Math.max(sa, sb), ty, hw);
-      ctx.W.add(Math.min(q0[0], q1[0]), y0 - 0.05, Math.min(q0[2], q1[2]), Math.max(q0[0], q1[0]), ty, Math.max(q0[2], q1[2]), 'metal', W.BLOCK, 'stair');
+      const sx0 = Math.min(q0[0], q1[0]), sx1 = Math.max(q0[0], q1[0]), sz0 = Math.min(q0[2], q1[2]), sz1 = Math.max(q0[2], q1[2]);
+      if (ty - y0 > 0.3) {
+        ctx.W.add(sx0, y0 - 0.05, sz0, sx1, ty - 0.06, sz1, 'metal', W.SOLID, 'stair');
+        ctx.W.add(sx0, ty - 0.06, sz0, sx1, ty, sz1, 'metal', W.BLOCK, 'stair');
+      } else ctx.W.add(sx0, y0 - 0.05, sz0, sx1, ty, sz1, 'metal', W.BLOCK, 'stair');
     }
     // stringers
     const ob = ctx.obj; ob.mat('paint', o.str || C.dark);
@@ -4768,7 +4798,12 @@ const PROP = (() => {
     b.grid(rings, false);
     for (let k = 0; k < 3; k++) {
       const yy = h * (k + 1) / 3.6, rr = r * Math.pow(1 - (yy / h), 1 / 1.6) * 0.85;
-      ctx.W.add(x - rr, h * k / 3.6, z - rr, x + rr, yy, z + rr, o.cmat || 'salt', W.BLOCK, 'heap');
+      // the heap is round: a cross of two boxes and a square between them follow the circle (one square left its corners
+      // standing in the air beside the heap)
+      const yb = h * k / 3.6, m = o.cmat || 'salt';
+      ctx.W.add(x - rr, yb, z - rr * 0.5, x + rr, yy, z + rr * 0.5, m, W.BLOCK, 'heap');
+      ctx.W.add(x - rr * 0.5, yb, z - rr, x + rr * 0.5, yy, z + rr, m, W.BLOCK, 'heap');
+      ctx.W.add(x - rr * 0.78, yb, z - rr * 0.78, x + rr * 0.78, yy, z + rr * 0.78, m, W.BLOCK, 'heap');
     }
   }
 
@@ -4812,7 +4847,9 @@ const PROP = (() => {
     b.mat('rust', [0.7, 0.7, 0.7]).box(-0.85, 1.1, 0.42, 0.85, 1.12, 2.45);
     b.mat('rubber').box(-0.95, 0.45, -2.75, 0.95, 0.7, -2.6).box(-0.95, 0.45, 2.5, 0.95, 0.65, 2.62);
     for (const zz of [-1.65, 1.6]) for (const s of [-1, 1]) wheel(b, s * 0.82, 0.38, zz, 0.38, 0.26);
-    ctx.col(-0.95, 0, -2.7, 0.95, 1.8, 2.6, 'metal', W.BLOCK, 'pickup');
+    // body to the bed's height, then the cab alone (one box to the roof height stopped shots over the bed and bonnet)
+    ctx.col(-0.95, 0, -2.7, 0.95, 1.12, 2.6, 'metal', W.BLOCK, 'pickup');
+    ctx.col(-0.95, 1.12, -1.55, 0.95, 1.8, 0.4, 'metal', W.BLOCK, 'pickup');
     ctx.end();
   }
   function forklift(ctx, x, y, z, yaw, o = {}) {
@@ -4847,7 +4884,13 @@ const PROP = (() => {
     b.mat('rust', [0.85, 0.8, 0.7]);
     b.prism([[-3.6, 0.15], [-2.6, 0.15], [-2.4, 0.5], [-2.65, 1.4], [-3.1, 1.25], [-3.65, 0.35]], -1.35, 1.35);
     for (const zz of [-0.9, 2.1]) for (const s of [-1, 1]) wheel(b, s * 1.12, 0.8, zz, 0.8, 0.55);
-    ctx.col(-1.4, 0, -1.8, 1.4, 3.5, 2.9, 'metal', W.BLOCK, 'loader');
+    // wheels and body; engine hood; the cab: open-sided glass between four posts under a roof (one box to the roof height
+    // stood in the air around the cab and the hood)
+    ctx.col(-1.4, 0, -1.8, 1.4, 1.8, 2.9, 'metal', W.BLOCK, 'loader');
+    ctx.col(-0.9, 1.8, 1.4, 0.9, 2.4, 2.8, 'metal', W.BLOCK, 'loader');
+    ctx.col(-1.0, 1.8, -0.4, 1.0, 3.3, 1.2, 'metal', W.SOLID, 'loader');
+    for (const [xx, zz] of [[-0.95, -0.3], [0.95, -0.3], [-0.95, 1.1], [0.95, 1.1]]) ctx.col(xx - 0.06, 1.8, zz - 0.06, xx + 0.06, 3.4, zz + 0.06, 'metal', W.BLOCK, 'loader');
+    ctx.col(-1.0, 3.3, -0.35, 1.0, 3.5, 1.15, 'metal', W.BLOCK, 'loader');
     ctx.col(-1.35, 0, -3.65, 1.35, 1.4, -1.8, 'metal', W.BLOCK, 'bucket');
     ctx.end();
   }
@@ -5036,15 +5079,8 @@ const MAP = (() => {
     ctx.col = (x0, y0, z0, x1, y1, z1, mat, flags, tag) => {
       const t = ctx.tf;
       if (!t) return W.add(x0, y0, z0, x1, y1, z1, mat, flags, tag);
-      let ax = 1e9, az = 1e9, bx = -1e9, bz = -1e9;
-      for (const [lx, lz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
-        const wx = t.x + t.c * lx + t.s * lz, wz = t.z - t.s * lx + t.c * lz;
-        ax = Math.min(ax, wx); az = Math.min(az, wz); bx = Math.max(bx, wx); bz = Math.max(bz, wz);
-      }
-      // rotated by a non-right angle: shrink the bounding box toward the true footprint
-      const q = Math.abs(Math.sin(2 * t.yaw));
-      if (q > 0.05) { const kx = (bx - ax) * 0.07 * q, kz = (bz - az) * 0.07 * q; ax += kx; bx -= kx; az += kz; bz -= kz; }
-      return W.add(ax, t.y + y0, az, bx, t.y + y1, bz, mat, flags, tag);
+      // turned by any angle: boxes that follow the turned footprint (see W.addTurned)
+      return W.addTurned(t.x, t.z, t.c, t.s, Math.min(x0, x1), Math.max(x0, x1), Math.min(z0, z1), Math.max(z0, z1), t.y + Math.min(y0, y1), t.y + Math.max(y0, y1), mat, flags, tag);
     };
     // a scanned prop (cell id from hd/props/pack.json) at a local point, like ctx.col; o: pitch, roll, s (scale), tint
     ctx.dress = (m, x, y, z, yaw = 0, o = {}) => {
@@ -5223,7 +5259,7 @@ const MAP = (() => {
     const hw = { mat: 'corrugated', tint: [0.58, 0.64, 0.66], noTop: true };
     wallZ(-19.85, 0.3, -9.7, 9.7, 1.0, 9, [[-3.2, 3.2, 1.0, 5.2], [6.0, 7.3, 1.0, 2.5]], { ...hw, noEnds: true, floor: 0 });
     wallZ(-19.85, 0.32, -9.7, 9.7, 0, 1.0, [[-3.2, 3.2, 0, 1.0], [6.0, 7.3, 0, 1.0]], { mat: 'concrete', tint: [0.75, 0.74, 0.72], noEnds: true });
-    lm.mat('paint', [0.85, 0.75, 0.15]); { const [a, b] = xr(-20.06, -19.98); lm.box(a, 0, -3.45, b, 5.4, -3.2, 4); lm.box(a, 0, 3.2, b, 5.4, 3.45, 4); }
+    lm.mat('paint', [0.85, 0.75, 0.15]); { const [a, b] = xr(-20.06, -19.98); lm.box(a, 0, -3.45, b, 5.4, -3.212, 4); lm.box(a, 0, 3.212, b, 5.4, 3.45, 4); } // kept 12 mm off the reveal: a shared face flickered as a jagged black edge
     lm.mat('paint', [0.35, 0.36, 0.36]); { const [a, b] = xr(-19.7, -19.1); lm.box(a, 5.2, -3.4, b, 5.9, 3.4); }
     for (const xx of [-16, -11, -6]) for (const zz of [-6.25, 6.25]) PROP.column(ctx, X(xx), zz, 0, 9, { tint: [0.2, 0.32, 0.55] });
     // north mezzanine stairs: up toward the west end, landing onto the deck
@@ -5818,7 +5854,13 @@ const YARD = (() => {
     b.mat('paint', dark);
     for (const s of [-1, 1]) b.box(s * (hl - 2.1) - 0.45, 1.1, -1.0, s * (hl - 2.1) + 0.45, yc - R + 0.25, 1.0);
     for (const s of [-1, 1]) ladder(b, 0, 1.2, yc + R + 0.35, s * (R + 0.05));
-    ctx.col(-hl, 1.12, -R, hl, yc + R + 0.4, R, 'metal', W.BLOCK, 'tank wagon');
+    // the tank is round: a cross of two boxes and a square between them follow its section (one square box left the four
+    // long corners standing in the air); the saddles and the dome walkway on their own
+    ctx.col(-hl + 0.2, yc - R * 0.5, -R, hl - 0.2, yc + R * 0.5, R, 'metal', W.BLOCK, 'tank wagon');
+    ctx.col(-hl + 0.2, yc - R, -R * 0.5, hl - 0.2, yc + R, R * 0.5, 'metal', W.BLOCK, 'tank wagon');
+    ctx.col(-hl + 0.2, yc - R * 0.78, -R * 0.78, hl - 0.2, yc + R * 0.78, R * 0.78, 'metal', W.BLOCK, 'tank wagon');
+    for (const sg of [-1, 1]) ctx.col(sg * (hl - 2.1) - 0.45, 1.12, -1.0, sg * (hl - 2.1) + 0.45, yc - R + 0.25, 1.0, 'metal', W.BLOCK, 'tank wagon');
+    ctx.col(-1.2, yc + R - 0.1, -0.9, 1.2, yc + R + 0.4, 0.9, 'metal', W.SOLID, 'tank wagon');
     ctx.end();
   }
   // flat wagon with two short containers on it
@@ -5890,7 +5932,9 @@ const YARD = (() => {
     for (const s of [-1, 1]) qd(b, [[0, 1.1, s * 1.2 - 0.08], [0, 1.1, s * 1.2 + 0.08], [dir * 1.6, 0.0, s * 1.2 + 0.08], [dir * 1.6, 0.0, s * 1.2 - 0.08]], V3.norm([0, 0, 0], [dir * 0.57, 0.82, 0]), { noLM: true }), b.box(dir * 0.1, 0, s * 1.2 - 0.06, dir * 1.6, 0.12, s * 1.2 + 0.06);
     b.mat('paint', dark).box(-0.03, 1.2, -0.03, 0.03, 1.55, 0.03);
     b.em = 160; b.mat('lamp', [1, 0.08, 0.04]).box(-0.07, 1.55, -0.07, 0.07, 1.68, 0.07); b.em = 0;
-    ctx.col(-0.55, 0, -1.35, 0.55, 1.2, 1.35, 'metal');
+    // walking: one block; bullets and sight: only the beam and its buffers (it stands on open struts)
+    ctx.col(-0.55, 0, -1.35, 0.55, 1.2, 1.35, 'metal', W.SOLID);
+    ctx.col(Math.min(-dir * 0.52, 0.16), 0.7, -1.35, Math.max(-dir * 0.52, -0.16), 1.2, 1.35, 'metal', W.BLOCK);
     ctx.end();
   }
   // track: ballast bed with sleepers (one textured strip lined up with the rails) and two steel rails
@@ -6565,10 +6609,10 @@ void main() {
     const env = world.env;
     release();
     // 1. pack charts and upload the static meshes (pre-baked light brings its own layout; a map that changed since gets baked here)
-    let pk = null;
+    let pk = null; info.preRejected = false;
     if (pre) {
       pk = GEO.packCharts(world.lmB, pre.lmMax, pre.lmMax, pre.density);
-      if (pk.W !== pre.W || pk.H !== pre.H || pk.charts !== pre.charts || chartHash(world.lmB) !== pre.hash) { console.warn('pre-baked light does not fit this map; baking it here'); pre = null; }
+      if (pk.W !== pre.W || pk.H !== pre.H || pk.charts !== pre.charts || chartHash(world.lmB) !== pre.hash) { console.warn('pre-baked light does not fit this map; baking it here'); pre = null; info.preRejected = world.mapId || true; }
     }
     if (!pre) pk = GEO.packCharts(world.lmB, q.lmMax, q.lmMax, q.density);
     lmW = pk.W; lmH = pk.H; info.lmW = lmW; info.lmH = lmH; info.charts = pk.charts; info.density = pk.density; info.hash = chartHash(world.lmB); info.hd = !!pre;
@@ -13918,7 +13962,7 @@ const SC = (() => {
     if (levels) ENV.skyEnv = levels;
     loadSky(def.id);
     const world = {
-      lmB: [ctx.lm, ctx.cut, ctx.gnd, ctx.wat, ctx.sky, ...(ctx.rep ? [ctx.rep] : [])], depth: [], acc: [], rooms: ctx.rooms, lamps: ctx.lamps, bounds: MAP.BOUNDS, env: ENV,
+      mapId: def.id, lmB: [ctx.lm, ctx.cut, ctx.gnd, ctx.wat, ctx.sky, ...(ctx.rep ? [ctx.rep] : [])], depth: [], acc: [], rooms: ctx.rooms, lamps: ctx.lamps, bounds: MAP.BOUNDS, env: ENV,
       // runs after the lightmap atlas is packed: the atlas uvs live in the vertex data
       after() {
         const lm = ctx.lm.chunks(12).map(c => ({ ...c, cut: false }));
@@ -14851,6 +14895,8 @@ const HUD = (() => {
     if (!ready || loading || state !== 'menu') return;
     const pre = HD.light(MAP.current);
     if (!!pre === !!SC.S.hd) return;
+    // light baked ahead of time that this map's layout already turned down: do not bake the whole map again on the phone
+    if (pre && window.__sl.bake && window.__sl.bake.preRejected === MAP.current) return;
     const B = $('boot'), label = l => pre ? 'Applying HD light' : l === 'light' ? 'Baking light' : 'Baking ' + l;
     loading = (async () => {
       B.style.display = ''; B.classList.add('swap');

@@ -261,6 +261,8 @@
     if (!ready || loading || state !== 'menu') return;
     const pre = HD.light(MAP.current);
     if (!!pre === !!SC.S.hd) return;
+    // light baked ahead of time that this map's layout already turned down: do not bake the whole map again on the phone
+    if (pre && window.__sl.bake && window.__sl.bake.preRejected === MAP.current) return;
     const B = $('boot'), label = l => pre ? 'Applying HD light' : l === 'light' ? 'Baking light' : 'Baking ' + l;
     loading = (async () => {
       B.style.display = ''; B.classList.add('swap');

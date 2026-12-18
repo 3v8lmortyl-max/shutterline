@@ -62,7 +62,7 @@ const SC = (() => {
     if (levels) ENV.skyEnv = levels;
     loadSky(def.id);
     const world = {
-      lmB: [ctx.lm, ctx.cut, ctx.gnd, ctx.wat, ctx.sky, ...(ctx.rep ? [ctx.rep] : [])], depth: [], acc: [], rooms: ctx.rooms, lamps: ctx.lamps, bounds: MAP.BOUNDS, env: ENV,
+      mapId: def.id, lmB: [ctx.lm, ctx.cut, ctx.gnd, ctx.wat, ctx.sky, ...(ctx.rep ? [ctx.rep] : [])], depth: [], acc: [], rooms: ctx.rooms, lamps: ctx.lamps, bounds: MAP.BOUNDS, env: ENV,
       // runs after the lightmap atlas is packed: the atlas uvs live in the vertex data
       after() {
         const lm = ctx.lm.chunks(12).map(c => ({ ...c, cut: false }));

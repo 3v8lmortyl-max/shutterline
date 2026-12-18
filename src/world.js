@@ -42,13 +42,32 @@ const W = (() => {
     const q = Math.round(yaw / (PI / 2)) & 1;
     const ex = q ? hz : hx, ez = q ? hx : hz;
     if (Math.abs(wrapAng(yaw - Math.round(yaw / (PI / 2)) * PI / 2)) > 0.01) {
-      // arbitrary yaw: use the bounding box of the rotated footprint, shrunk a little so cover still feels tight
-      const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
-      const bx = hx * c + hz * s, bz = hx * s + hz * c;
-      const k = 0.86;
-      return add(cx - bx * k, cy - hy, cz - bz * k, cx + bx * k, cy + hy, cz + bz * k, mat, flags, tag);
+      // arbitrary yaw: slices that follow the turned footprint
+      return addTurned(cx, cz, Math.cos(yaw), Math.sin(yaw), -hx, hx, -hz, hz, cy - hy, cy + hy, mat, flags, tag);
     }
     return add(cx - ex, cy - hy, cz - ez, cx + ex, cy + hy, cz + ez, mat, flags, tag);
+  }
+  // a box turned about y by any angle, given by its footprint in local axes (lx0..lx1, lz0..lz1) and the turn (c, s are the
+  // cosine and sine, as a placed prop's transform keeps them; world = (x + c lx + s lz, z - s lx + c lz)). A right angle is one
+  // box; any other angle is cut into slices along the longer side, each its own axis-aligned box, so the boxes hug the
+  // turned footprint (one bounding box of a turned crate stood well clear of it: shots beside it hit empty air)
+  function addTurned(x, z, c, s, lx0, lx1, lz0, lz1, y0, y1, mat, flags, tag) {
+    const right = Math.abs(c) < 0.002 || Math.abs(s) < 0.002;
+    const lenX = lx1 - lx0, lenZ = lz1 - lz0, alongX = lenX >= lenZ;
+    // slices: enough that no slice's box stands more than about 12 cm clear of the turned footprint
+    const dev = Math.min(Math.abs(c), Math.abs(s)), n = right ? 1 : Math.max(1, Math.min(12, Math.ceil(Math.max(lenX, lenZ) * dev / 0.12)));
+    let first = -1;
+    for (let k = 0; k < n; k++) {
+      const a0 = alongX ? lx0 + lenX * k / n : lx0, a1 = alongX ? lx0 + lenX * (k + 1) / n : lx1;
+      const b0 = alongX ? lz0 : lz0 + lenZ * k / n, b1 = alongX ? lz1 : lz0 + lenZ * (k + 1) / n;
+      let ax = 1e9, az = 1e9, bx = -1e9, bz = -1e9;
+      for (const [px, pz] of [[a0, b0], [a1, b0], [a0, b1], [a1, b1]]) {
+        const wx = x + c * px + s * pz, wz = z - s * px + c * pz;
+        ax = Math.min(ax, wx); az = Math.min(az, wz); bx = Math.max(bx, wx); bz = Math.max(bz, wz);
+      }
+      const i = add(ax, y0, az, bx, y1, bz, mat, flags, tag); if (first < 0) first = i;
+    }
+    return first;
   }
   function addWater(x0, z0, x1, z1, y) { water.push({ x0, z0, x1, z1, y }); }
 
@@ -288,7 +307,7 @@ const W = (() => {
   reset();
   return {
     SOLID, SHOT, SIGHT, CLIP, THIN, NOWALK, GLASS, BLOCK, MATS, M, RES, G,
-    reset, add, addOriented, addWater, build, gather, overlaps, ray, rayAll, clear, groundAt, waterAt, move, fits, ledge, bounce, hit, water, tags,
+    reset, add, addOriented, addTurned, addWater, build, gather, overlaps, ray, rayAll, clear, groundAt, waterAt, move, fits, ledge, bounce, hit, water, tags,
     get count() { return n; }, get lastGroundMat() { return lastGroundMat; }, get lastBounceMat() { return lastBounceMat; },
     box(b) { return { mn: [X0[b], Y0[b], Z0[b]], mx: [X1[b], Y1[b], Z1[b]], f: FL[b], m: MATS[MT[b]], tag: tags[b] }; },
     raw: () => ({ X0, Y0, Z0, X1, Y1, Z1, FL, MT, n }),
