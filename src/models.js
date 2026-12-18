@@ -76,28 +76,67 @@ const MD = (() => {
 
   // ------------------------------------------------ hands (shared by the body and the first-person arms)
   // hand bone: fingers run along -y, the palm faces +z; the thumb sits on the -x side of the right hand, +x of the left
+  // Gloves: a fine-grained leather palm and finger fronts, a synthetic back, a moulded knuckle guard and padded finger backs.
+  const GLOVE = { palm: [0.2, 0.19, 0.18], back: [0.44, 0.42, 0.37], pad: [0.13, 0.13, 0.14], grain: 3.2 };
+  const leather = b => b.mat('leather', GLOVE.palm).uv(0, 0, GLOVE.grain);
+  // one finger as jointed, tapering segments: lens from the knuckle out, curls (rad, + bends toward the palm), width, thickness
+  function finger(b, x, y, z, yaw, lens, curls, w, th) {
+    b.pushT(x, y, z, yaw, 0, 0);
+    for (let i = 0; i < lens.length; i++) {
+      b.pushT(0, 0, 0, 0, -curls[i], 0);
+      const L = lens[i], ww = w * (1 - i * 0.07), tt = th * (1 - i * 0.07), c = Math.min(ww, tt) * 0.42;
+      leather(b); bbox(b, -ww / 2, -L - tt * 0.2, -tt / 2, ww / 2, tt * 0.3, tt / 2, c);
+      // padded back of each segment (the side away from the palm)
+      if (i < 2) { b.mat('fabric', GLOVE.back); bbox(b, -ww * 0.42, -L * 0.85, -tt / 2 - 0.0022, ww * 0.42, -L * 0.15, -tt * 0.2, 0.002); }
+      b.pushT(0, -L, 0);
+    }
+    for (let i = 0; i < lens.length * 2 + 1; i++) b.pop();
+  }
   function hand(b, side, fine) {
     const t = -side;
-    b.mat('leather', [0.2, 0.19, 0.18]);
+    if (fine === 'vm') {
+      // palm and back of the hand
+      leather(b); bbox(b, -0.041, -0.094, -0.004, 0.041, 0.012, 0.022, 0.012);
+      b.mat('fabric', GLOVE.back); bbox(b, -0.043, -0.09, -0.022, 0.043, 0.01, 0.0, 0.012);
+      // moulded knuckle guard with a ridge over each knuckle
+      b.mat('rubber', GLOVE.pad); bbox(b, -0.039, -0.092, -0.03, 0.039, -0.066, -0.016, 0.006);
+      for (let k = 0; k < 4; k++) ell(b, (k - 1.5) * 0.0195 * t, -0.08, -0.028, 0.0088, 0.009, 0.0055, 8, 5);
+      bbox(b, -0.026, -0.05, -0.027, 0.026, -0.03, -0.018, 0.005); // back-of-hand pad
+      // four fingers closed around a grip; the right index lies straight along the frame, off the trigger
+      const LENS = [[0.03, 0.022, 0.019], [0.036, 0.026, 0.021], [0.039, 0.028, 0.022], [0.036, 0.025, 0.021]];
+      for (let k = 0; k < 4; k++) {
+        const x = (k - 1.5) * 0.0198 * t, trig = side > 0 && k === 3;
+        if (trig) finger(b, x, -0.088, 0.002, 0, [0.04, 0.027, 0.022], [0.12, 0.18, 0.1], 0.0182, 0.0172);
+        else finger(b, x, -0.088, 0.004, (k - 1.5) * 0.03 * t, LENS[k], [0.3, 1.35, 0.85], 0.0185, 0.0175);
+      }
+      // thumb: from the base of the palm, across the far side of the grip
+      b.pushT(t * 0.036, -0.025, 0.012, 0, 0, -t * 0.35);
+      finger(b, 0, 0, 0, 0, [0.04, 0.03, 0.024], [0.55, 0.35, 0.25], 0.021, 0.019);
+      b.pop();
+      // cuff closure strap
+      b.mat('webbing', [0.18, 0.18, 0.18]); bbox(b, -0.045, 0.0, -0.026, 0.045, 0.016, 0.0, 0.004);
+      b.uv(0, 0, 1);
+      return;
+    }
+    leather(b);
     bbox(b, -0.04, -0.092, -0.02, 0.04, 0.012, 0.021, 0.011); // palm and back
     if (fine) {
       // four fingers wrapped around a grip: a straight segment then a curled one
       for (let k = 0; k < 4; k++) {
         const x = (k - 1.5) * 0.0195 * t, w = 0.0088;
         const len = [0.034, 0.041, 0.044, 0.04][k];
-        const trigger = side > 0 && k === 3 && fine === 'vm';
-        if (trigger) { bbox(b, x - w, -0.092 - 0.07, -0.012, x + w, -0.088, 0.008, 0.006); continue; }
         bbox(b, x - w, -0.092 - len * 0.55, -0.014, x + w, -0.086, 0.01, 0.006);
         bbox(b, x - w * 0.95, -0.092 - len * 0.62, 0.006, x + w * 0.95, -0.092 - len * 0.3, 0.045, 0.006);
       }
       b.mat('polymer', [0.12, 0.12, 0.13]);
       bbox(b, -0.036, -0.09, -0.027, 0.036, -0.066, -0.018, 0.005); // knuckle guard
+      leather(b);
     } else {
       bbox(b, -0.039, -0.126, -0.006, 0.038, -0.084, 0.046, 0.01);
     }
-    b.mat('leather', [0.2, 0.19, 0.18]);
     bbox(b, t * 0.034, -0.07, -0.002, t * 0.057, -0.02, 0.03, 0.008); // thumb root
     bbox(b, t * 0.036, -0.1, 0.012, t * 0.052, -0.062, 0.04, 0.007); // thumb tip
+    b.uv(0, 0, 1);
   }
 
   // ------------------------------------------------ soldier body
@@ -251,6 +290,19 @@ const MD = (() => {
     cylX(b, -hw * 0.92 - 0.004, hw * 0.92 + 0.004, -0.014, 0.03, 0.005, 8);
     rail(b, railY, zB - 0.004, railTo === undefined ? g.hg[1] + 0.012 : railTo);
     grip(b, f); trigger(b, f);
+    // small parts that sell it up close: the split line between the receivers, takedown and pivot pins, the bolt catch on the
+    // left (where the support hand slaps it on an empty reload), the hinged dust cover, a case deflector and a sling point
+    b.mat('gunmetal', [0.04, 0.04, 0.045]); bbox(b, -hw - 0.0006, -0.0012, zF + 0.01, hw + 0.0006, 0.0012, zB - 0.012, 0.0004);
+    finish(b, f, 'steel');
+    for (const z of [zB - 0.03, p.mag[2] - 0.05]) cylX(b, -hw * 0.92 - 0.0016, hw * 0.92 + 0.0016, -0.018, z, 0.0042, 8);
+    bbox(b, -hw * 0.92 - 0.0045, -0.014, p.mag[2] + 0.012, -hw * 0.92 + 0.001, 0.004, p.mag[2] + 0.04, 0.0015); // bolt catch
+    bbox(b, -hw * 0.92 - 0.006, -0.012, p.mag[2] + 0.014, -hw * 0.92 - 0.0035, -0.002, p.mag[2] + 0.022, 0.001);
+    finish(b, f, 'rec');
+    bbox(b, hw - 0.0005, bore - 0.016, -0.088, hw + 0.0035, bore - 0.009, -0.006, 0.0015); // dust cover, open below the port
+    cylZ(b, hw + 0.002, bore - 0.017, -0.004, -0.09, 0.0018, 6);
+    bbox(b, hw - 0.002, bore + 0.004, -0.004, hw + 0.007, H - 0.004, 0.016, 0.003); // case deflector
+    if (zB > 0.06) { finish(b, f, 'steel'); lathZ(b, 0, bore - 0.008, zB + 0.008, [[0.019, 0], [0.019, 0.007]], 12, { capTop: true, capBot: true }); } // castle nut
+    finish(b, f, 'steel'); cylX(b, -hw * 0.92 - 0.006, -hw * 0.92 - 0.001, -0.012, zB - 0.012, 0.0055, 10); // sling cup
   }
   function handguard(b, d, f, slots = true) {
     const g = d.geo, p = d.pts, bore = p.muzzle[1], w = g.hg[2], h = w * 1.12;

@@ -553,24 +553,22 @@
 
   // ------------------------------------------------ camera
   const tmpV = [0, 0, 0];
-  EV.on('land', e => { if (e.so === MT.player) CAM.land = Math.min(1, CAM.land + e.v / 9); });
+  // the first-person motion (AN.vmUpdate) drives the camera's footfalls, landings and recoil; the gun on its springs follows it
   function playerCam(P, dt) {
-    const s = P.w.s, ads = easeInOut(clamp(P.ads, 0, 1));
-    const mv = P.ground ? clamp(P.move, 0, 1.3) : 0, spr = P.sprint;
-    const amp = (0.018 + spr * 0.026) * (1 - ads * 0.85) * PREF.bob;
-    const b0 = camBasis(P.yaw, 0);
-    const by = -Math.abs(Math.sin(P.walk)) * amp * mv + Math.sin(t * 1.6) * 0.004 * (1 - ads * 0.7);
-    const bx = Math.sin(P.walk) * amp * 0.55 * mv;
-    CAM.land = Math.max(0, CAM.land - dt * 2.6);
-    const dip = Math.sin(Math.min(1, CAM.land) * PI) * 0.08;
-    V3.set(CAM.eye, P.eye[0] + b0.r[0] * bx, P.eye[1] + by - dip, P.eye[2] + b0.r[2] * bx);
-    // strafing tilts the camera a touch; leaning rolls it
+    const s = P.w.s, ads = easeInOut(clamp(P.ads, 0, 1)), spr = P.sprint;
+    const b0 = camBasis(P.yaw, 0), V = AN.VMS, live = V.alive && V.so === P, C = V.cam, bob = V.bob, k = PREF.bob;
+    // footfalls (the head drops as the weight lands on each leg and sways over two steps), landings and recoil push
+    const bx = live ? bob[3] * k + C[3] : 0, by = live ? bob[4] * k + C[4] * (0.5 + 0.5 * k) : 0, bz = live ? C[5] : 0;
+    const bf = camBasis(P.yaw, P.pitch).f;
+    V3.set(CAM.eye, P.eye[0] + b0.r[0] * bx - bf[0] * bz, P.eye[1] + by - bf[1] * bz, P.eye[2] + b0.r[2] * bx - bf[2] * bz);
+    // strafing tilts the camera a touch; leaning rolls it; footfalls and shots shake it a little
     const vr = P.vel[0] * b0.r[0] + P.vel[2] * b0.r[2];
-    CAM.roll = damp(CAM.roll, -P.lean * 0.15 - vr * 0.004 * PREF.bob + Math.sin(P.walk) * 0.01 * mv * (1 - ads) * PREF.bob, 10, dt);
+    CAM.rollB = damp(CAM.rollB || 0, -P.lean * 0.15 - vr * 0.004 * k, 10, dt);
+    CAM.roll = CAM.rollB + (live ? bob[2] * k + C[2] : 0);
     // shake from blasts and near misses
     const sh = FX.V.shake * 0.02 + FX.V.supp * 0.004;
-    CAM.yaw = P.yaw + (sh ? (vnoise(t * 23, 1.3, 0) - 0.5) * sh : 0);
-    CAM.pitch = clamp(P.pitch + P.kick * 0.006 + (sh ? (vnoise(t * 19, 7.1, 0) - 0.5) * sh : 0), -1.5, 1.5);
+    CAM.yaw = P.yaw + (sh ? (vnoise(t * 23, 1.3, 0) - 0.5) * sh : 0) + (live ? C[1] : 0);
+    CAM.pitch = clamp(P.pitch + (live ? C[0] : P.kick * 0.006) + (sh ? (vnoise(t * 19, 7.1, 0) - 0.5) * sh : 0), -1.5, 1.5);
     // zoom: optics magnify, sprinting widens a little
     const zoom = lerp(1, s.zoom, ads);
     CAM.scoped = !!s.scope && P.ads > 0.94 && P.alive;
@@ -627,7 +625,7 @@
   }
 
   // ------------------------------------------------ frame
-  const vmMz = [0, 0, 0], vmW = new Float32Array(16);
+  const vmMz = [0, 0, 0], vmW = new Float32Array(16), LOOK = [0, 0];
   function frame(dt) {
     const P = MT.player;
     let pcmd = null;
@@ -638,6 +636,7 @@
       pcmd = c;
       // look is applied every frame (smooth at any refresh rate); the rest goes through the simulation
       if (P.alive) { P.yaw = wrapAng(P.yaw + pcmd.dyaw); P.pitch = clamp(P.pitch + pcmd.dpitch, -1.45, 1.45); }
+      LOOK[0] = pcmd.dyaw; LOOK[1] = pcmd.dpitch;
       const go = pcmd.respawn;
       pcmd.dyaw = 0; pcmd.dpitch = 0; pcmd.respawn = !RP.busy;
       if (go && RP.st.on && RP.st.t > 0.35) RP.stop();
@@ -668,6 +667,9 @@
     const playing = (state === 'play' || state === 'ending' || state === 'end') && P;
     const kc = playing && RP.st.on ? RP.st : null, view = kc ? kc.k : P;
     const firstPerson = playing && view.alive;
+    // first-person motion: the player's own look drives the sway; the killcam's ghost is measured from its aim
+    if (firstPerson) AN.vmUpdate(view, dt, t, kc ? null : LOOK); else AN.vmUpdate(null);
+    LOOK[0] = LOOK[1] = 0;
     if (kc) playerCam(view, dt);
     else if (playing) { if (P.alive) { playerCam(P, dt); CAM.deathInit = false; } else deathCam(P, dt); }
     else specCam(dt);
@@ -737,6 +739,7 @@
       for (let i = 0; i < n; i++) {
         if (P && P.alive && cmd.dyaw) P.yaw += cmd.dyaw; if (P && P.alive && cmd.dpitch) P.pitch = clamp(P.pitch + cmd.dpitch, -1.45, 1.45);
         MT.update(dt, Object.assign({}, MT.IDLE, cmd, { dyaw: 0, dpitch: 0, respawn: !RP.busy })); FX.update(dt); t += dt;
+        if (P && P.alive && !RP.st.on) AN.vmUpdate(P, dt, t, [cmd.dyaw || 0, cmd.dpitch || 0]);
         if (state === 'play' && MT.player) { RP.record(MT.time); RP.update(dt); }
       }
       this.paused = true; CAM.lastYaw = CAM.lastPitch = undefined; frame(0.0001); return this.stats();
