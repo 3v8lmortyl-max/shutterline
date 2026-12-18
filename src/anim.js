@@ -819,12 +819,15 @@ const AN = (() => {
     // hip and aimed positions of the weapon origin in camera space
     const sx = v.sight[0], sy = v.sight[1], sz = v.sight[2];
     // the pistol sits further out, toed in and canted so its slide reads from the side
-    const hipP = v.pistol ? [0.12, -0.135, -0.43] : [0.13, -0.15, -0.3];
+    // body cam: the camera rides the chest rig behind the gun, so the rifle reads low and near the middle of the frame,
+    // pointing into it (a pistol held out in both hands, just below the centre)
+    const bk = v.body || 0;
+    const hipP = v.pistol ? [lerp(0.12, 0.035, bk), lerp(-0.135, -0.12, bk), -0.43] : [lerp(0.13, 0.05, bk), lerp(-0.15, -0.178, bk), lerp(-0.3, -0.34, bk)];
     const adsP = [-sx, -sy, -(v.relief || 0.16) - sz];
     // raising to the eye: the gun swings up and across first, the cheek meets the stock last, with a slight cant on the way
     const ex = easeInOut(clamp(a * 1.12, 0, 1)), ez = easeInOut(clamp((a - 0.08) / 0.92, 0, 1)), ads = easeInOut(a);
     let px = lerp(hipP[0], adsP[0], ex), py = lerp(hipP[1], adsP[1], ex), pz = lerp(hipP[2], adsP[2], ez);
-    let yw = lerp(v.pistol ? 0.13 : 0.04, 0, ex), pt = 0, rl2 = lerp(v.pistol ? -0.12 : -0.03, 0, ex);
+    let yw = lerp(v.pistol ? lerp(0.13, 0.03, bk) : lerp(0.04, -0.02, bk), 0, ex), pt = 0, rl2 = lerp(v.pistol ? -0.12 : -0.03, 0, ex);
     const arc = Math.sin(PI * a) * (1 - spr);
     py += arc * 0.012; rl2 += arc * 0.13; yw += arc * 0.03; pt += arc * 0.02;
     G.fill(0);

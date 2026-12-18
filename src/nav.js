@@ -148,6 +148,7 @@ const NAV = (() => {
     return out.reverse();
   }
   // straight walk test between two points over the grid (no holes, no tall steps)
+  const SIDE_X = [1, -1, 0, 0], SIDE_Z = [0, 0, 1, -1]; // the four side columns (fixed: no garbage per step)
   function walkable(a, b) {
     const dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, dz);
     const steps = Math.ceil(L / (CELL * 0.6));
@@ -159,8 +160,8 @@ const NAV = (() => {
       const i = findIn(iz * NX + ix, y, STEP);
       if (i < 0) return false;
       // stay off the edge: the side columns must be walkable too
-      for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const jx = ix + ox, jz = iz + oz;
+      for (let e = 0; e < 4; e++) {
+        const jx = ix + SIDE_X[e], jz = iz + SIDE_Z[e];
         if (jx < 0 || jz < 0 || jx >= NX || jz >= NZ || findIn(jz * NX + jx, py[i], STEP) < 0) return false;
       }
       y = py[i];

@@ -17,7 +17,10 @@ optional [HD test](#hd-test-saltworks) on Saltworks, which downloads light baked
   breath and steady it for a few seconds, after which you are short of breath for a moment.
 - **Steady frame rate:** when frames fall below about 50 a second, the game lowers its resolution in steps and raises
   it again once there is headroom (Settings, **Steady frame rate**). With **Show frame rate** on, the reading includes the
-  current resolution when it is lowered.
+  current resolution when it is lowered. Phones run at up to 60 frames a second by default (it was 30; a saved 30 moves
+  to 60 once, and **Frame rate limit** in Settings still offers 30). Frames are drawn on every n-th screen refresh, so they
+  stay evenly spaced on 90 and 120 Hz screens. Sprites, decals, the world's draw order and the bots' path checks no longer
+  create garbage every frame (about 60 % less in all), so there are fewer collection pauses.
 - **Play online:** https://3v8lmortyl-max.github.io/shutterline/ works on phones and desktops. On a phone, turn it
   sideways and tap **Deploy**. The first tap puts the game in full screen, which hides the browser's tabs and address
   bar (switch it off in Settings). iPhone Safari doesn't offer full screen to web pages: on an iPhone, tap Share, then
@@ -116,12 +119,16 @@ background, and the menu applies it once it arrives.
   sensor noise that follows the signal, and only a trace of lens distortion and colour fringing.
 - **Body cam optics** (the default camera), modelled on real body-worn cameras (120 to 170 degree fisheye lenses,
   wide dynamic range, small sensors, low-bitrate H.264):
-  - a stronger barrel: the scene is rendered about 110 degrees wide and the edges are squeezed back, so straight lines
-    bow toward the frame's edge while the centre stays about as wide as before (enemies are not made smaller);
+  - a fisheye: the scene is rendered about 117 degrees wide and bent by a strong barrel, so straight lines curve hard
+    toward the edges while the centre is magnified back to about the size it had (enemies are not made smaller);
+  - the edge of the image circle: a soft dark rim that starts just inside the sides and goes near black in the corners,
+    and red and blue fringes that grow toward the edges;
+  - a cold, flat picture: low contrast, little colour, a cool white balance, milky blacks and a hazy glow from cheap
+    optics, without sharpening;
+  - heavier motion blur on turns, and the camera rolls into fast turns (the shoulders lead) and with each stride;
+  - the weapon is held low and near the middle of the frame, as a chest camera behind the gun sees it;
   - wide dynamic range (WDR): each region's exposure leans toward its own brightness, so a sunlit doorway seen from a dark
     room keeps its detail (and anyone standing in it) instead of burning to white, with the soft halos WDR cameras show;
-  - sun flare: with the sun in the frame (checked against the depth buffer), veiling glare and a halo around it, and
-    coloured ghosts along the line from the sun through the centre (medium and high);
   - noise that rises with the camera's gain in the dark, and compression blocks that grow on fast turns (high);
   - light shafts indoors are a thin haze of dust (density 0.02 per metre), not a wall of light.
 - **Soldiers:** a fabric sheen at grazing angles (woven cloth scatters light forward), so a uniform shows a soft light rim

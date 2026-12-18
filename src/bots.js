@@ -204,7 +204,9 @@ const BOT = (() => {
       let best = null, bs = -1e9;
       for (const c of pool) {
         const side = c.p[0] * mine; // > 0 is the enemy half
-        const s = this.rnd() * 10 + side * 0.15 - V3.dist(c.p, so.pos) * 0.05;
+        // a point the bot is already standing on is not somewhere to go: without this, a bot deep on the enemy side kept
+        // picking the control point it had just held (it scores highest there) and guarded the same corner for good
+        const s = this.rnd() * 10 + side * 0.15 - V3.dist(c.p, so.pos) * 0.05 - (V3.distXZ(c.p, so.pos) < 6 ? 30 : 0);
         if (s > bs) { bs = s; best = c; }
       }
       return best ? [best.p[0] + (this.rnd() - 0.5) * 3, best.p[1], best.p[2] + (this.rnd() - 0.5) * 3] : null;

@@ -35,7 +35,7 @@
   const DEF = {
     name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: 'auto', cam: 'body', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
     invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
-    assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, fpsCap: touch ? 30 : 0, killcam: true, fullscreen: true,
+    assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, fpsCap: touch ? 60 : 0, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
   };
   const stored = store.get('prefs', {});
@@ -45,6 +45,8 @@
   const PREF = Object.assign({}, DEF, stored);
   // phones used to be saved with "low": move them to "auto" once (a later pick is kept)
   if (!stored.gfxV) { if (touch && PREF.q === 'low') PREF.q = 'auto'; PREF.gfxV = 1; }
+  // the old phone default of 30 frames a second felt choppy: move it to 60 once (a later pick is kept)
+  if ((PREF.gfxV | 0) < 2) { if (touch && PREF.fpsCap === 30) PREF.fpsCap = 60; PREF.gfxV = 2; }
   const MODES3 = ['tap', 'hold', 'mixed'];
   if (!MODES3.includes(PREF.adsMode)) PREF.adsMode = DEF.adsMode; if (!MODES3.includes(PREF.leanMode)) PREF.leanMode = DEF.leanMode;
   if (!['off', 'scope', 'on'].includes(PREF.gyro)) PREF.gyro = 'off';
@@ -116,10 +118,12 @@
   // ------------------------------------------------ steady frame rate: when the graphics chip falls behind (frames slower than
   // about 50 a second), draw fewer pixels, in steps, and go back up after a few seconds of full speed. A step that has to be
   // undone soon after going up blocks going up again for half a minute, so the resolution does not keep bouncing.
+  // the display's refresh interval (ms): snaps down to the shortest gap between refreshes, creeps up slowly
+  const DISP = { dt: 1000 / 60, prev: 0, skip: 0 };
   const DYN = { k: 1, acc: 0, n: 0, slow: 0, good: 0, lastUp: -99, hold: 0 }, DYN_STEPS = [0.6, 0.7, 0.8, 0.9, 1];
   function dynRes(dt, active) {
     if (PREF.dynRes === false || !active) { DYN.acc = DYN.n = DYN.slow = 0; if (PREF.dynRes === false && DYN.k !== 1) { DYN.k = 1; size(); } return; }
-    const T = PREF.fpsCap ? 1 / PREF.fpsCap : 1 / 60;
+    const T = PREF.fpsCap ? Math.max(1 / PREF.fpsCap, (DISP.every || 1) * DISP.dt / 1000) : 1 / 60;
     DYN.acc += dt; DYN.n++; if (dt > T * 1.3) DYN.slow++;
     if (DYN.acc < 1.5) return;
     const avg = DYN.acc / DYN.n, slow = DYN.slow / DYN.n, i = DYN_STEPS.indexOf(DYN.k);
@@ -152,9 +156,11 @@
   // vertical field of view from the horizontal setting (measured on a 16:9 screen)
   // Body cam (round 5, the default; the helmet cam stays as a setting): a small camera clipped to the chest rig, about
   // 25 cm below the eyes, so it rides the torso: a heavier dip on each footfall, a sway and roll of the shoulders, and a
-  // turn that trails the head a little. Aiming brings the rifle to the eye and the rig up with it, so the sights still
-  // line up. Its lens is wider than the field of view setting (the final pass squeezes the edges back in a mild barrel).
-  const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 1.5, yaw: 1.1, lag: 26, lagMax: 0.035, fovAdd: 18, fovMax: 122 };
+  // turn that trails the head a hair, and a roll into fast turns as the shoulders lead. Aiming brings the rifle to the eye
+  // and the rig up with it, so the sights still line up. Its lens is much wider than the field of view setting: the final
+  // pass bends it into a fisheye (the centre stays about as large as before, the edges curve and darken).
+  const BODY = { down: 0.25, fwd: 0.07, adsDown: 0.06, bobY: 1.6, bobX: 1.35, roll: 2.1, yaw: 1.1, lag: 26, lagMax: 0.012, fovAdd: 25, fovMax: 126,
+    turnRoll: 0.024, turnRollMax: 0.1 };
   const bodyCam = () => PREF.cam !== 'helmet';
   const hfovDeg = () => bodyCam() ? Math.min(BODY.fovMax, PREF.fov + BODY.fovAdd) : PREF.fov;
   const vfov = () => 2 * Math.atan(Math.tan(hfovDeg() * DEG / 2) / (16 / 9));
@@ -583,7 +589,11 @@
     // strafing tilts the camera a touch; leaning rolls it; footfalls and shots shake it a little
     const vr = P.vel[0] * b0.r[0] + P.vel[2] * b0.r[2];
     CAM.rollB = damp(CAM.rollB || 0, -P.lean * 0.15 - vr * 0.004 * k * BR, 10, dt);
-    CAM.roll = CAM.rollB + (live ? bob[2] * k * BR + C[2] : 0);
+    // body cam: the shoulders lead a fast turn, so the chest (and the camera on it) rolls into it
+    const yr = CAM.lastYaw === undefined || !bc || !live ? 0 : wrapAng(P.yaw - CAM.lastYaw) / Math.max(dt, 1e-3);
+    CAM.lastYaw = P.yaw;
+    CAM.turnRoll = damp(CAM.turnRoll || 0, clamp(yr * BODY.turnRoll, -BODY.turnRollMax, BODY.turnRollMax) * k * (1 - ads), 6, dt);
+    CAM.roll = CAM.rollB + CAM.turnRoll + (live ? bob[2] * k * BR + C[2] : 0);
     // body cam: the torso turns with each stride and trails a quick turn of the head (none while aiming down the sights)
     let ty = 0;
     if (bc && live) {
@@ -753,7 +763,7 @@
       hurt: playing && P.alive ? clamp((55 - hp) / 55, 0, 1) * 0.85 + FX.V.hurt * 0.25 : 0, flash: FX.V.flash, desat: kc ? 0.22 + FX.V.supp * 0.25 : playing && !P.alive ? 0.75 : FX.V.supp * 0.25,
       scope: CAM.scoped ? 0.435 : 0, scopeX: SCOPE.x, scopeY: SCOPE.y, scopeT: SCOPE.t,
     };
-    const vmFov = lerp(64, 54, ads) * DEG;
+    const vmFov = lerp(bodyK > 0 ? 60 : 64, 54, ads) * DEG;
     SC.frame({
       eye: CAM.eye, yaw: CAM.yaw, pitch: CAM.pitch, roll: CAM.roll, fov: CAM.fov, time: t, dt, post, lights: FX.lightList(CAM.eye),
       dyn: () => { SC.shadows(kc ? kc.ghosts : MT.soldiers, CAM.eye); SC.nades(true, kc ? kc.nades : WP.nades); FX.drawObjects(true); },
@@ -761,7 +771,7 @@
       decals: () => FX.decals(),
       sprites: () => FX.sprites(),
       vm: firstPerson ? () => {
-        const v = SC.viewModel(view, { eye: CAM.eye, b }, dt, t, { fov: vmFov, hide: CAM.scoped, sprites: () => FX.vmSprites() });
+        const v = SC.viewModel(view, { eye: CAM.eye, b }, dt, t, { fov: vmFov, hide: CAM.scoped, body: bodyCam() ? 1 : 0, sprites: () => FX.vmSprites() });
         if (v) { vmW.set(v.w); FX.V.vmW = vmW; M4.tp(vmMz, vmW, view.w.s.pts.muzzle); FX.V.vmMuzzle = vmMz; }
       } : null,
     });
@@ -774,9 +784,14 @@
     }
   }
   function loop(now) {
-    // frame-rate limit: skip display refreshes until the next frame is due (half the GPU work at 30 on a 60 Hz phone)
-    const cap = PREF.fpsCap | 0;
-    if (cap && last && now - last < 1000 / cap - 2.5) { requestAnimationFrame(loop); return; }
+    // frame-rate limit: draw every n-th display refresh, so frames stay evenly spaced (a 60 limit on a 120 Hz phone draws
+    // every second refresh; on a 90 Hz one, every refresh rather than an uneven 45 or 60)
+    if (DISP.prev) { const g = now - DISP.prev; if (g > 3 && g < 50) DISP.dt = Math.min(DISP.dt * 1.002, g); }
+    DISP.prev = now;
+    const cap = PREF.fpsCap | 0, every = cap ? Math.max(1, Math.floor(1000 / DISP.dt / cap + 0.25)) : 1;
+    DISP.every = every;
+    if (++DISP.skip < every) { requestAnimationFrame(loop); return; }
+    DISP.skip = 0;
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016); last = now; t += dt;
     fpsN++; fpsT += dt; if (fpsT >= 0.5) { fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
     if (innerWidth !== SIZE.w || innerHeight !== SIZE.h) size();
