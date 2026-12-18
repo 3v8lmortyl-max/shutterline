@@ -6742,17 +6742,17 @@ const AN = (() => {
   };
   // per shot, by sound class: z (m back into the shoulder), rise, yaw, roll (rad, peaks), camP, camR (camera, rad), push (eye back, m)
   const RECOIL = {
-    ar: { z: 0.026, rise: 0.045, yaw: 0.012, roll: 0.03, camP: 0.0032, camR: 0.0053, push: 0.0035 },
-    burst: { z: 0.024, rise: 0.04, yaw: 0.01, roll: 0.026, camP: 0.003, camR: 0.0045, push: 0.0032 },
-    br: { z: 0.036, rise: 0.065, yaw: 0.016, roll: 0.04, camP: 0.0048, camR: 0.0067, push: 0.005 },
-    smg: { z: 0.016, rise: 0.026, yaw: 0.016, roll: 0.03, camP: 0.0022, camR: 0.006, push: 0.0022 },
-    pdw: { z: 0.014, rise: 0.022, yaw: 0.015, roll: 0.028, camP: 0.002, camR: 0.0057, push: 0.002 },
-    lmg: { z: 0.03, rise: 0.034, yaw: 0.016, roll: 0.03, camP: 0.0035, camR: 0.006, push: 0.004 },
-    dmr: { z: 0.042, rise: 0.08, yaw: 0.014, roll: 0.04, camP: 0.006, camR: 0.0075, push: 0.006 },
-    sg: { z: 0.06, rise: 0.15, yaw: 0.02, roll: 0.05, camP: 0.012, camR: 0.012, push: 0.011 },
-    sniper: { z: 0.07, rise: 0.16, yaw: 0.02, roll: 0.05, camP: 0.012, camR: 0.012, push: 0.012 },
-    pistol: { z: 0.014, rise: 0.12, yaw: 0.02, roll: 0.035, camP: 0.0035, camR: 0.0045, push: 0.0018 },
-    revolver: { z: 0.022, rise: 0.25, yaw: 0.03, roll: 0.05, camP: 0.007, camR: 0.0075, push: 0.0028 },
+    ar: { z: 0.0312, rise: 0.0562, yaw: 0.012, roll: 0.03, camP: 0.0045, camR: 0.0053, push: 0.0035 },
+    burst: { z: 0.0288, rise: 0.05, yaw: 0.01, roll: 0.026, camP: 0.0042, camR: 0.0045, push: 0.0032 },
+    br: { z: 0.0432, rise: 0.0813, yaw: 0.016, roll: 0.04, camP: 0.0067, camR: 0.0067, push: 0.005 },
+    smg: { z: 0.0192, rise: 0.0325, yaw: 0.016, roll: 0.03, camP: 0.0031, camR: 0.006, push: 0.0022 },
+    pdw: { z: 0.0168, rise: 0.0275, yaw: 0.015, roll: 0.028, camP: 0.0028, camR: 0.0057, push: 0.002 },
+    lmg: { z: 0.036, rise: 0.0425, yaw: 0.016, roll: 0.03, camP: 0.0049, camR: 0.006, push: 0.004 },
+    dmr: { z: 0.042, rise: 0.08, yaw: 0.014, roll: 0.04, camP: 0.0084, camR: 0.0075, push: 0.006 },
+    sg: { z: 0.06, rise: 0.15, yaw: 0.02, roll: 0.05, camP: 0.0168, camR: 0.012, push: 0.011 },
+    sniper: { z: 0.07, rise: 0.16, yaw: 0.02, roll: 0.05, camP: 0.0168, camR: 0.012, push: 0.012 },
+    pistol: { z: 0.014, rise: 0.12, yaw: 0.02, roll: 0.035, camP: 0.0049, camR: 0.0045, push: 0.0018 },
+    revolver: { z: 0.022, rise: 0.25, yaw: 0.03, roll: 0.05, camP: 0.0098, camR: 0.0075, push: 0.0028 },
   };
   // gun pose offsets [x, y, z, yaw, pitch, roll] blended on top of the hip pose
   const POSE = {
