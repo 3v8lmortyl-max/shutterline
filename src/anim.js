@@ -362,6 +362,11 @@ const AN = (() => {
     breath: 0.23,                     // breaths per second at rest; winded after sprinting adds up to breathWind
     breathWind: 0.32,
     wallPad: 0.1,                     // start pulling the gun back when the muzzle is this close to a wall
+    // round 5: looking through a magnified scope, breathing moves the aim itself (rad, scaled by the square root of the
+    // weapon's sway mass); holding the breath (sprint key / L3 while scoped, or resting the look thumb on a touch screen)
+    // steadies it for breathHold seconds, then the shooter is short of breath for a while
+    scopeSway: 0.0011, scopeHold: 0.12, breathHold: 4.5, breathOut: 2.2, breathRegen: 1.2,
+    inspect: 3.4,                     // weapon inspection length (s)
   };
   // per shot, by sound class: z (m back into the shoulder), rise, yaw, roll (rad, peaks), camP, camR (camera, rad), push (eye back, m)
   const RECOIL = {
@@ -389,6 +394,7 @@ const AN = (() => {
     revEject: [-0.045, 0.06, 0.08, 0.1, 0.95, 0.3],    // muzzle up to dump the cases
     revLoad: [-0.055, 0.0, 0.07, 0.16, -0.3, 0.38],    // cylinder up toward the eye for the speed loader
     shell: [-0.03, 0.012, 0.035, 0.05, 0.1, -0.55],    // pump gun rolled to show the loading port
+    charge: [-0.04, -0.06, -0.16, 0.25, 0.12, 0.5],     // empty rifle: pushed out and rolled so the left hand can reach over to the charging handle
     equip: [0.05, -0.28, 0.02, -0.1, -0.75, 0.55],
   };
   const NCH = 6, X = 0, Y = 1, Z = 2, YW = 3, PT = 4, RL = 5;
@@ -398,7 +404,7 @@ const AN = (() => {
   const CM = { x: new Float64Array(NCH), v: new Float64Array(NCH), t: new Float64Array(NCH) };
   const VMS = {
     so: null, yaw: 0, pitch: 0, wy: 0, wp: 0, ph: 0, step: 0, m: 0, ground: true, crouch: 0, ads: 0, equip: 1, rl: -1, bolt: 0, wall: 0, fat: 0,
-    bp: 0, time: 0, pos: [0, 0, 0], vel: [0, 0, 0], ev: [], seed: 0x9e3779b9, rp: new Float64Array(NCH), mass: 1, swW: 30, alive: false,
+    bp: 0, time: 0, pos: [0, 0, 0], vel: [0, 0, 0], ev: [], insp: -1, fireT: -9, breath: VMK.breathHold, holding: false, short: 0, aimOff: [0, 0], seed: 0x9e3779b9, rp: new Float64Array(NCH), mass: 1, swW: 30, alive: false,
     // read by the camera (main.js): recoil, footfalls and landings (cam: p, yaw, roll, eye x, y, z) and the gait sway (bob, already scaled by aim)
     cam: CM.x, bob: new Float64Array(NCH),
     springs: { sway: SW.x, recoil: RC.x }, // for tests and tuning
@@ -412,6 +418,7 @@ const AN = (() => {
     VMS.so = so; VMS.yaw = so.yaw; VMS.pitch = so.pitch; VMS.wy = VMS.wp = 0; VMS.ph = 0; VMS.step = 0; VMS.m = 0;
     VMS.ground = so.ground !== false; VMS.crouch = so.crouch || 0; VMS.ads = so.ads || 0; VMS.equip = so.equip; VMS.rl = -1; VMS.bolt = 0; VMS.wall = 0;
     VMS.pos[0] = so.pos[0]; VMS.pos[1] = so.pos[1]; VMS.pos[2] = so.pos[2]; VMS.vel[0] = VMS.vel[1] = VMS.vel[2] = 0; VMS.ev.length = 0; VMS.rp.fill(0); VMS.bob.fill(0);
+    VMS.insp = -1; VMS.fireT = -9; VMS.breath = VMK.breathHold; VMS.holding = false; VMS.short = 0; VMS.aimOff[0] = VMS.aimOff[1] = 0;
   }
   // spring set: frequency w (rad/s) for channels [a, b), damping z
   function springs(S, a, b, w, z, h) {
@@ -435,7 +442,11 @@ const AN = (() => {
     }
     const tilt = s.kind === 'pistol' ? POSE.pistolTilt : POSE.magTilt;
     const inK = sstep(0, 0.12, t);
-    if (empty && s.kind !== 'pistol') {
+    const G = typeof MD !== 'undefined' && MD.ready ? MD.M.gun[s.id] : null;
+    if (empty && s.kind !== 'pistol' && G && G.chP) {
+      const toCh = sstep(0.64, 0.76, t), out = 1 - sstep(0.9, 1, t);
+      set(tilt, inK * (1 - toCh)); set(POSE.charge, toCh * out);
+    } else if (empty && s.kind !== 'pistol') {
       const toBolt = sstep(0.66, 0.8, t), out = 1 - sstep(0.9, 1, t);
       set(tilt, inK * (1 - toBolt)); set(POSE.magBolt, toBolt * out);
     } else set(tilt, inK * (1 - sstep(0.82, 1, t)));
@@ -476,6 +487,7 @@ const AN = (() => {
       const n = ev[i], e = ev[i + 1];
       if (n === 'step') { const r = Math.round(VMS.ph); if (Math.abs(r - VMS.ph) < 0.45) VMS.ph = r + (VMS.ph - r) * 0.2; }
       else if (n === 'fire') {
+        VMS.fireT = time; VMS.insp = -1;
         const P = RECOIL[s.snd] || RECOIL.ar, k = (s.att && s.att.comp ? 0.88 : 1) * (crouch > 0.5 ? 0.9 : 1), rot = lerp(1, 0.55, ads);
         const wander = Math.min(1.6, 0.8 + (e.n || 1) * 0.06);
         imp(RC, Z, P.z * k * lerp(1, 0.85, ads), W_REC); imp(RC, Y, P.z * 0.2 * k * aimK, W_REC);
@@ -570,7 +582,34 @@ const AN = (() => {
     VMS.bob[3] = lerp(ca.x, cb.x, spr) * sw2 * cg;
     VMS.bob[4] = -lerp(ca.y, cb.y, spr) * dip * cg;
     VMS.bob[2] = lerp(ca.roll, cb.roll, spr) * sw2 * cg;
-    VMS.bp += dt * TAU * (VMK.breath + VMS.fat * VMK.breathWind);
+    VMS.bp += dt * TAU * (VMK.breath + VMS.fat * VMK.breathWind) * (VMS.holding ? 0.15 : 1 + VMS.short * 0.6);
+    // ---- weapon inspection (key I, or a double tap on the touch reload button): visual only, ends on any action
+    const ui = typeof IN !== 'undefined' ? IN.ui : null;
+    if (ui && ui.inspect) { ui.inspect = false; if (!so.ghost && rl < 0 && so.ads < 0.1 && so.equip >= 1 && spr < 0.2 && so.throwT < 0 && (sl.pumpT || 0) <= 0) VMS.insp = 0; }
+    if (VMS.insp >= 0) { VMS.insp += dt; if (VMS.insp > VMK.inspect || rl >= 0 || so.ads > 0.1 || spr > 0.3 || so.throwT >= 0 || so.cook >= 0 || so.equip < 1) VMS.insp = -1; }
+    // ---- breathing through a scope moves the aim; holding the breath steadies it for a few seconds
+    const scoped = !!s.scope && so.ads > 0.94 && !so.ghost;
+    const want = scoped && !!(ui && ui.breath) && VMS.breath > 0 && VMS.short <= 0;
+    if (VMS.holding && !want) VMS.short = clamp((1 - VMS.breath / VMK.breathHold) * VMK.breathOut + (VMS.breath <= 0 ? 0.6 : 0), 0, VMK.breathOut + 0.6);
+    VMS.holding = want;
+    if (want) VMS.breath = Math.max(0, VMS.breath - dt); else { VMS.short = Math.max(0, VMS.short - dt); VMS.breath = Math.min(VMK.breathHold, VMS.breath + dt * VMK.breathRegen); }
+    const amp = VMK.scopeSway * mk * (1 + VMS.fat * 1.5 + VMS.short * 0.6) * (crouch > 0.5 ? 0.65 : 1) * (VMS.holding ? VMK.scopeHold : 1), bp = VMS.bp;
+    const tx = scoped ? (Math.sin(bp * 0.5 + 0.7) * 0.8 + wob(time * 0.35, 5.3) * 0.5) * amp : 0;
+    const ty = scoped ? (Math.sin(bp) * 0.9 + wob(time * 0.3, 9.1) * 0.4) * amp : 0;
+    const o = VMS.aimOff, nx = damp(o[0], tx, 6, dt), ny = damp(o[1], ty, 6, dt);
+    if (!so.ghost && so.alive) { so.yaw += nx - o[0]; so.pitch = clamp(so.pitch + ny - o[1], -1.45, 1.45); }
+    o[0] = nx; o[1] = ny;
+  }
+  // ---- moving parts drawn with the weapon (round 5): the charging handle and the bolt carrier showing in the
+  // ejection port. draw(mesh, z): the mesh at the weapon, moved z metres back along the bore. Visual only.
+  const chargePull = t => t < 0.785 ? 0 : t < 0.86 ? easeInOut((t - 0.785) / 0.075) : t < 0.88 ? 1 : Math.max(0, 1 - (t - 0.88) / 0.015);
+  function gunParts(sl, G, draw) {
+    const s = sl.s, rl = sl.reload, empty = rl >= 0 ? !!sl.empty : sl.ammo === 0;
+    if (G.ch) draw(G.ch, rl >= 0 && empty && !s.shell ? (G.chMax || 0.06) * chargePull(rl) : 0);
+    if (G.portF) {
+      const open = (empty && (rl < 0 || rl < 0.88)) || (sl.cool > 0 && sl.cool > s.interval * 0.5);
+      draw(open ? G.portB : G.portF, 0);
+    }
   }
 
   // ------------------------------------------------ first-person view model
@@ -638,6 +677,13 @@ const AN = (() => {
     if (v.bolt > 0) { const k = v.bolt * (1 - ads * 0.8); px += k * -0.035; py += k * 0.02; rl2 += k * 0.42; pt += k * 0.06; yw += k * 0.1; }
     // equip: swung up from low on the right, with a settle at the end (vmUpdate)
     add(POSE.equip, 1 - easeOut(clamp(v.equip, 0, 1)));
+    // inspection: turned to show the left side, then over to the right and the top, then back
+    if (so && VMS.insp >= 0) {
+      const u = VMS.insp / VMK.inspect, a1 = sstep(0.0, 0.16, u) * (1 - sstep(0.4, 0.55, u)), a2 = sstep(0.42, 0.58, u) * (1 - sstep(0.84, 1.0, u));
+      const near = sstep(0, 0.14, u) * (1 - sstep(0.86, 1, u)), dr = wob(VMS.time * 0.6, 2.2) * near;
+      px += -0.07 * near - 0.02 * a2; py += 0.045 * near + 0.02 * a1; pz += 0.07 * near;
+      yw += 0.55 * a1 - 0.5 * a2 + dr * 0.03; pt += 0.06 * a1 + 0.28 * a2 + dr * 0.02; rl2 += 0.95 * a1 - 0.75 * a2 + dr * 0.04;
+    }
     // grenade throw: weapon drops away
     if (v.throwT >= 0) { const k = bump(v.throwT, 0, 1); py -= k * 0.35; pt -= k * 0.6; }
     // lean rolls the gun a little against the camera roll (more of it lives in the sway spring)
@@ -657,6 +703,7 @@ const AN = (() => {
     vmArm(8, sh, tg, pole, 1);
     // left arm to the hand guard, the magazine or the bolt
     S(-0.15 + G[X] * 0.5, -0.3 + G[Y] * 0.5, 0.02 + ride, sh);
+    HOV.k = 0;
     if (rl >= 0) reloadHandVM(tg, vmW, pts, rl, CAM, s, sl && sl.empty, v.pistol);
     else if (v.pistol) mp(tg, vmW, 0, g[0] - 0.035, g[1] - 0.015, g[2]);
     else { const f = pts.fore; mp(tg, vmW, 0, f[0] - 0.015, f[1] - 0.03, f[2]); }
@@ -665,8 +712,81 @@ const AN = (() => {
     sub(vT, tg, sh); const L = Math.hypot(vT[0], vT[1], vT[2]), mx = VM_UPPER + VM_FORE - 0.02;
     if (L > mx) { const k = (L - mx) / L; sh[0] += vT[0] * k; sh[1] += vT[1] * k; sh[2] += vT[2] * k; }
     vmArm(5, sh, tg, pole, -1);
+    if (typeof MD !== 'undefined' && MD.ready && MD.FING[1]) handShapes(v, so, sl, s, rl, a, spr);
     return { bones: vmBones, w: vmW };
   }
+  // ---- fingers (round 5): each grip and each step of a reload has its own hand shape. Values (rad, + curls toward the
+  // palm): thumb [knuckle, middle], index and the three other fingers [knuckle, middle, tip].
+  const FP = {
+    grip: [[0.55, 0.35], [0.12, 0.18, 0.1], [0.3, 1.35, 0.85]],     // firing hand on a pistol grip, index straight along the frame
+    trig: [[0.55, 0.35], [0.5, 0.95, 0.35], [0.3, 1.35, 0.85]],     // index on the trigger
+    guard: [[0.25, 0.15], [0.35, 0.8, 0.45], [0.45, 1.05, 0.65]],    // support hand under a hand guard
+    vgrip: [[0.6, 0.45], [0.3, 1.4, 0.85], [0.3, 1.45, 0.9]],       // wrapped round a vertical grip
+    pump: [[0.4, 0.3], [0.3, 1.15, 0.7], [0.35, 1.2, 0.75]],        // round a pump fore-end
+    support: [[0.2, 0.1], [0.35, 1.2, 0.7], [0.35, 1.25, 0.75]],    // pistol: wrapped over the firing hand
+    open: [[0.1, 0.05], [0.05, 0.2, 0.1], [0.1, 0.3, 0.15]],
+    mag: [[0.55, 0.45], [0.45, 1.15, 0.7], [0.5, 1.25, 0.8]],       // holding a magazine
+    press: [[0.2, 0.1], [0.15, 0.35, 0.2], [0.2, 0.45, 0.25]],      // heel of the hand seating the magazine
+    hook: [[0.35, 0.4], [0.8, 1.5, 0.9], [0.9, 1.55, 0.95]],        // fingers hooked over a charging handle
+    slap: [[0.05, 0.0], [0.0, 0.1, 0.05], [0.05, 0.15, 0.1]],
+    pinch: [[0.7, 0.55], [0.5, 0.8, 0.4], [0.9, 1.4, 0.9]],         // a shell between thumb and fingers
+    knob: [[0.4, 0.3], [0.7, 1.1, 0.6], [0.95, 1.4, 0.9]],          // working a bolt knob
+    relMag: [[0.55, 0.35], [0.6, 0.35, 0.15], [0.3, 1.35, 0.85]],   // firing hand: index on the magazine release
+    relTh: [[0.9, 0.7], [0.12, 0.18, 0.1], [0.3, 1.35, 0.85]],      // firing hand: thumb on a release
+  };
+  // support-hand key frames through a reload ('G' is the hand's usual grip on this weapon)
+  const HK = {
+    tac: [0, 'G', 0.07, 'open', 0.12, 'open', 0.15, 'mag', 0.36, 'mag', 0.4, 'open', 0.44, 'mag', 0.62, 'mag', 0.65, 'press', 0.7, 'mag', 0.84, 'mag', 0.92, 'open', 1, 'G'],
+    drop: [0, 'G', 0.07, 'open', 0.12, 'open', 0.15, 'mag', 0.19, 'open', 0.4, 'open', 0.44, 'mag', 0.62, 'mag', 0.65, 'press', 0.72, 'open', 0.8, 'slap', 0.9, 'slap', 1, 'G'],
+    charge: [0, 'G', 0.07, 'open', 0.12, 'open', 0.15, 'mag', 0.19, 'open', 0.4, 'open', 0.44, 'mag', 0.62, 'mag', 0.65, 'press', 0.7, 'open', 0.765, 'open', 0.79, 'hook', 0.88, 'hook', 0.9, 'open', 1, 'G'],
+    shell: [0, 'G', 0.08, 'pinch', 0.86, 'pinch', 1, 'G'],
+    rev: [0, 'G', 0.08, 'open', 0.14, 'mag', 0.86, 'mag', 0.94, 'open', 1, 'G'],
+  };
+  const HS = [[[0, 0], [0, 0, 0], [0, 0, 0]], [[0, 0], [0, 0, 0], [0, 0, 0]]];
+  function mixPose(o, A, B, k) { for (let g = 0; g < 3; g++) for (let i = 0; i < A[g].length; i++) o[g][i] = lerp(A[g][i], B[g][i], k); return o; }
+  function keyPose(o, keys, t, G) {
+    const P = n => n === 'G' ? G : FP[n];
+    if (t <= keys[0]) return mixPose(o, P(keys[1]), P(keys[1]), 0);
+    for (let i = 0; i + 2 < keys.length; i += 2) if (t <= keys[i + 2]) return mixPose(o, P(keys[i + 1]), P(keys[i + 3]), easeInOut(clamp((t - keys[i]) / Math.max(1e-4, keys[i + 2] - keys[i]), 0, 1)));
+    return mixPose(o, P(keys[keys.length - 1]), P(keys[keys.length - 1]), 0);
+  }
+  function handShapes(v, so, sl, s, rl, ads, spr) {
+    const G = s ? MD.M.gun[s.id] : null, pistol = v.pistol, L = HS[0], R = HS[1];
+    // support hand
+    const grip = pistol ? FP.support : s && (s.att.grip || (WP.DEFS[s.id].geo || {}).vgrip) ? FP.vgrip : s && s.pump && s.cycle !== 'bolt' ? FP.pump : FP.guard;
+    if (rl >= 0 && s) {
+      const empty = !!(sl && sl.empty);
+      keyPose(L, s.shell ? HK.shell : s.revolver ? HK.rev : empty && !pistol ? (G && G.chP ? HK.charge : HK.drop) : HK.tac, rl, grip);
+    } else if (v.throwT >= 0) mixPose(L, FP.open, FP.open, 0);
+    else mixPose(L, grip, grip, 0);
+    if (VMS.insp >= 0) { const u = VMS.insp / VMK.inspect; mixPose(L, L, FP.open, bump(u, 0.45, 0.62) * 0.7); }
+    // firing hand: index on the trigger when aiming or shooting, off it when moving fast, reloading or inspecting
+    const on = so && rl < 0 && VMS.insp < 0 && spr < 0.3 && (so.equip || 0) >= 1 ? clamp(Math.max(ads * 1.6, 1 - (VMS.time - VMS.fireT) / 1.2), 0, 1) : 0;
+    mixPose(R, FP.grip, FP.trig, on);
+    if (sl && s && sl.cool > 0 && on > 0.5) { const k = clamp(sl.cool / s.interval, 0, 1); R[1][0] += 0.12 * k; R[1][1] += 0.25 * k; }
+    if (rl >= 0 && s && !s.shell && !s.revolver) mixPose(R, R, pistol ? FP.relTh : FP.relMag, bump(rl, 0.08, 0.2));
+    if (rl >= 0 && s && pistol && sl && sl.empty) mixPose(R, R, FP.relTh, bump(rl, 0.82, 0.94));
+    if (v.bolt > 0) mixPose(R, R, FP.knob, v.bolt);
+    if (v.throwT >= 0 || (so && so.cook >= 0)) mixPose(R, R, FP.mag, 1);
+    fingerBones(-1, 7, L); fingerBones(1, 10, R);
+  }
+  const FM = new Float32Array(16), FM2 = new Float32Array(16), FR = new Float32Array(16);
+  function fingerBones(side, hb, P) {
+    const F = MD.FING[side]; if (!F) return;
+    const H = vmBones.subarray(hb * 16, hb * 16 + 16);
+    for (let gi = 0; gi < 3; gi++) {
+      const g = F[gi === 0 ? 'th' : gi === 1 ? 'ix' : 'fg'], vals = P[gi];
+      let parent = H;
+      for (let i = 0; i < g.J.length; i++) {
+        const J = g.J[i], o = vmBones.subarray(g.bones[i] * 16, g.bones[i] * 16 + 16);
+        M4.trs(FR, 0, 0, 0, 0, -(vals[i] - g.ref[i]), 0);
+        M4.mul(FM, J.m, FR); M4.mul(FM2, FM, J.inv); M4.mul(o, parent, FM2);
+        parent = o;
+      }
+    }
+  }
+  // optional hand orientation for the support hand (round 5): k blends toward fingers along dir with the palm facing away from z
+  const HOV = { k: 0, dir: [0, 0, 0], z: [0, 0, 0] };
   function vmArm(bi, s, t, pl, side) {
     sub(vT, t, s); const L = Math.hypot(vT[0], vT[1], vT[2]), mx = VM_UPPER + VM_FORE - 0.02;
     if (L > mx) { const k = (L - mx) / L; s[0] += vT[0] * k; s[1] += vT[1] * k; s[2] += vT[2] * k; }
@@ -676,11 +796,12 @@ const AN = (() => {
     mv(wf, vmW, 0, 0, 0, -1); mv(wu, vmW, 0, 0, 1, 0); mv(wr, vmW, 0, 1, 0, 0);
     tB[0] = -wu[0] * 0.55 + wf[0] * 0.85; tB[1] = -wu[1] * 0.55 + wf[1] * 0.85; tB[2] = -wu[2] * 0.55 + wf[2] * 0.85;
     tC[0] = -wr[0] * side; tC[1] = -wr[1] * side; tC[2] = -wr[2] * side;
+    if (side < 0 && HOV.k > 0) for (let i = 0; i < 3; i++) { tB[i] = lerp(tB[i], HOV.dir[i], HOV.k); tC[i] = lerp(tC[i], HOV.z[i], HOV.k); }
     limb(vmBones, (bi + 2) * 16, hd, tB, tC);
   }
   // support hand during a reload, as a path of key points (weapon space unless noted) timed to the reload sounds:
   // magazine out at 0.15, in at 0.62, bolt released at 0.88 on an empty gun
-  const kA = [0, 0, 0], kB = [0, 0, 0], kB2 = [0, 0, 0], kP = [0, 0, 0], kF = [0, 0, 0], kR = [0, 0, 0];
+  const kA = [0, 0, 0], kB = [0, 0, 0], kB2 = [0, 0, 0], kP = [0, 0, 0], kF = [0, 0, 0], kR = [0, 0, 0], kC = [0, 0, 0];
   function path(o, keys, t) {
     // keys: [t0, point, t1, point, ...]; eased between neighbours, held outside
     if (t <= keys[0]) { const p = keys[1]; o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; return o; }
@@ -703,6 +824,19 @@ const AN = (() => {
     mp(kF, Wm, 0, g[0] - 0.01, g[1] - 0.17, g[2] + 0.03);    // fresh magazine lined up under the well
     mp(kP, C, 0, -0.12, -0.42, -0.2);                        // vest pouch
     if (s && s.revolver) return path(o, [0, kA, 0.08, kB, 0.2, kB, 0.34, kP, 0.44, kP, 0.56, kF, 0.62, kB, 0.86, kB, 1, kA], t);
+    const G = s && typeof MD !== 'undefined' && MD.ready ? MD.M.gun[s.id] : null;
+    if (empty && !pistol && G && G.chP) {
+      // charging handle: reach over, hook it, pull it to the rear and let it fly (with the bolt sound at 0.88)
+      const c = G.chP, k = chargePull(t) * (G.chMax || 0.06), o2 = G.chHand || [-0.1, 0.03, 0.004];
+      mp(kR, Wm, 0, c[0] + o2[0], c[1] + o2[1], c[2] + o2[2] + k);
+      // a handle at the top: the hand comes over from the left, fingers across toward it, palm down
+      if (!G.chHand) {
+        HOV.k = sstep(0.68, 0.76, t) * (1 - sstep(0.88, 0.96, t));
+        mv(HOV.dir, Wm, 0, 0.9, -0.25, 0.2); mv(HOV.z, Wm, 0, 0, -1, 0);
+      }
+      mp(kC, Wm, 0, c[0] + o2[0] - 0.02, c[1] + o2[1] + 0.03, c[2] + o2[2] - 0.04);
+      return path(o, [0, kA, 0.12, kB, 0.15, kB, 0.23, kB2, 0.38, kP, 0.44, kP, 0.55, kF, 0.62, kB, 0.67, kB, 0.74, kC, 0.785, kR, 0.88, kR, 0.91, kC, 1, kA], t);
+    }
     if (empty && !pistol) {
       mp(kR, Wm, 0, -0.045, -0.005, g[2] + 0.035);          // bolt release on the left of the receiver
       return path(o, [0, kA, 0.12, kB, 0.15, kB, 0.23, kB2, 0.38, kP, 0.44, kP, 0.55, kF, 0.62, kB, 0.68, kB, 0.8, kR, 0.88, kR, 0.9, kR, 1, kA], t);
@@ -718,5 +852,5 @@ const AN = (() => {
     return { out: false };
   }
 
-  return { BONES, B, NB, HIT, EYE, UPPER, FORE, THIGH, SHIN, VM_UPPER, VM_FORE, Pose, pose, rayHit, boneCentre, ragStart, ragStep, viewModel, vmUpdate, VMS, VMK, RECOIL, magOffset, ik2, limb, mp };
+  return { BONES, B, NB, HIT, EYE, UPPER, FORE, THIGH, SHIN, VM_UPPER, VM_FORE, Pose, pose, rayHit, boneCentre, ragStart, ragStep, viewModel, vmUpdate, VMS, VMK, RECOIL, POSE, FP, magOffset, gunParts, ik2, limb, mp };
 })();

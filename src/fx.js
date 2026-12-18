@@ -253,7 +253,8 @@ const FX = (() => {
   });
   // a revolver drops its empty cases when it is opened for a reload
   onShow('magOut', e => { if (!e.s.revolver || !e.so.w) return; const local = e.so === V.viewer && !V.thirdPerson; for (let i = Math.min(6, e.s.mag - e.so.w.ammo); i > 0; i--) eject(e.so, e.s, local); });
-  onShow('pump', e => { if (e.delay !== undefined) setTimeoutSim(() => eject(e.so, e.so.w.s, e.so === V.viewer && !V.thirdPerson), e.delay); });
+  // guns-agent hook (round 5): the case leaves when the action is fully back (WP.DEFS ejectT), not when its sound starts
+  onShow('pump', e => { if (e.delay !== undefined) { const s = e.so.w.s, d = WP.DEFS[s.id]; setTimeoutSim(() => eject(e.so, e.so.w.s, e.so === V.viewer && !V.thirdPerson), d && d.ejectT !== undefined ? d.ejectT : e.delay); } });
   // delayed callbacks in simulation time
   const later = [];
   function setTimeoutSim(f, t) { later.push({ f, t, rp: V.replay }); }
@@ -262,8 +263,9 @@ const FX = (() => {
     if (!local && V.viewer && V3.dist(so.pos, V.viewer.pos) > 22) return;
     const d = WP.DEFS[s.id], ep = MD.ejectPoint(d), M = local && V.vmW ? V.vmW : so.pose.w;
     const p = M4.tp([0, 0, 0], M, ep), r = M4.tv([0, 0, 0], M, [1, 0, 0]), u = M4.tv([0, 0, 0], M, [0, 1, 0]), f = M4.tv([0, 0, 0], M, [0, 0, -1]);
-    const sp = rr(2.2, 3.2);
-    const v = [r[0] * sp + u[0] * 1.6 - f[0] * 0.6 + so.vel[0], r[1] * sp + u[1] * 1.6 - f[1] * 0.6 + so.vel[1], r[2] * sp + u[2] * 1.6 - f[2] * 0.6 + so.vel[2]];
+    // guns-agent hook (round 5): each action throws its cases its own way (WP.DEFS ejectV: right, up, back in m/s)
+    const ev = d.ejectV || [2.7, 1.6, 0.6], sp = rr(0.85, 1.15), su = rr(0.8, 1.2);
+    const v = [r[0] * ev[0] * sp + u[0] * ev[1] * su - f[0] * ev[2] + so.vel[0], r[1] * ev[0] * sp + u[1] * ev[1] * su - f[1] * ev[2] + so.vel[1], r[2] * ev[0] * sp + u[2] * ev[1] * su - f[2] * ev[2] + so.vel[2]];
     const kind = s.pellets ? 'shell' : s.kind === 'pistol' || s.calib === '9mm' || s.calib === '5.7' ? 'pistol' : 'rifle';
     object([{ mesh: MD.M.casing[kind], off: null }], p, v, Q.ypr([0, 0, 0, 1], so.yaw + PI / 2, 0, 0), [rr(-20, 20), rr(-30, 30), rr(-20, 20)], { r: kind === 'shell' ? 0.012 : 0.006, life: 14, kind: 'casing', restK: 0.35, snd: kind === 'shell' ? 'shellCase' : 'brass' });
   }
@@ -319,6 +321,7 @@ const FX = (() => {
     const mag = (sl.s.att.xmag ? MD.M.magX : MD.M.mag)[id]; if (mag) parts.push({ mesh: mag, off: M4.trs(new Float32Array(16), d.pts.mag[0], d.pts.mag[1], d.pts.mag[2]) });
     if (gm.slide) parts.push({ mesh: gm.slide, off: null });
     if (gm.pump) parts.push({ mesh: gm.pump, off: null });
+    if (gm.ch) parts.push({ mesh: gm.ch, off: null }); if (gm.portF) parts.push({ mesh: gm.portF, off: null }); // guns-agent hook (round 5)
     if (sl.s.optic !== 'iron' && MD.M.optic[sl.s.optic]) parts.push({ mesh: MD.M.optic[sl.s.optic], off: M4.trs(new Float32Array(16), d.pts.rail[0], d.pts.rail[1], d.pts.rail[2]) });
     else if (gm.rear) parts.push({ mesh: gm.rear, off: null });
     const M = so.pose.w, p = M4.tp([0, 0, 0], M, [0, 0.03, -0.15]);

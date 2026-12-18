@@ -183,6 +183,7 @@ uniform mat4 uM;
 uniform mat4 uBones[24];
 #endif
 out vec3 vP; out vec3 vN; out vec4 vT; out vec2 vU; flat out vec3 vB; out vec4 vC; out vec3 vO; flat out float vPaint;
+out vec4 vWear; // guns-agent hook (round 5): weapon / glove wear channel, see MD.wearOn in models.js
 void main() {
 #ifdef SKIN
   mat4 M = uBones[int(aB.y)];
@@ -193,13 +194,16 @@ void main() {
   mat3 m3 = mat3(M);
   vN = m3 * aN.xyz; vT = vec4(m3 * aT.xyz, aT.w); vU = aU; vB = vec3(aB.x, aB.w, mod(aB.z, 2.0)); vC = aC;
   vO = aP; vPaint = mod(floor(aB.z * 0.5), 2.0);
+  // flag bit 2: the otherwise unused lightmap uv holds x edge wear, y handling (grease); z: channel valid;
+  // w (flag bit 3): a painted coating over metal (cerakote), which wears through to metal like anodizing
+  vWear = vec4(aL, mod(floor(aB.z * 0.25), 2.0), mod(floor(aB.z * 0.125), 2.0));
   gl_Position = uVP * wp;
 }`;
   const FS_OBJ = `
 uniform sampler2DArray uAlb; uniform sampler2DArray uNrm;
 uniform vec4 uTint; uniform vec4 uTeam; uniform vec4 uParam; // param: x ambient scale, y emissive add, z sun scale, w alpha
 uniform vec4 uCamo0; uniform vec4 uCamo1; uniform vec4 uCamo2; // finish: colours a, b, c; w: pattern, scale, metalness
-in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; flat in vec3 vB; in vec4 vC; in vec3 vO; flat in float vPaint;
+in vec3 vP; in vec3 vN; in vec4 vT; in vec2 vU; flat in vec3 vB; in vec4 vC; in vec3 vO; flat in float vPaint; in vec4 vWear;
 out vec4 oC;
 ` + HDMAT + NMAP + `
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -229,6 +233,23 @@ void main() {
   if (vB.z > 0.5) alb = mix(alb, uTeam.rgb, uTeam.a);
   float rough = Bn.z, metal = Bn.w, ao = vC.a;
   if (vPaint > 0.5 && uCamo0.w > 0.5) { alb = camo(vO) * mix(vec3(1.0), A.rgb * 1.6, 0.3); metal = uCamo2.w; rough = mix(max(rough, 0.5), 0.2, metal); }
+  // ---- guns-agent hook (round 5): used surfaces on weapons and gloves (only meshes that set flag bit 2, see models.js).
+  // Coatings (anodizing, phosphate, paint) wear through to bright metal on edges and corners, broken up by small-scale
+  // noise in object space; polymer, rubber and leather scuff lighter instead. Hands polish and grease what they hold,
+  // and dust settles in the recesses (low baked occlusion) and on upward faces.
+  if (vWear.z > 0.5) {
+    float nz = vn3(vO * 260.0) * 0.6 + vn3(vO * 900.0) * 0.4, nl = vn3(vO * 38.0 + 1.7);
+    float e = smoothstep(0.5, 0.82, vWear.x * (0.2 + nz * 1.1));
+    // a coating is a thin dielectric layer: dark, with a soft satin sheen, until it wears through (x = 1 means bare metal)
+    bool coat = metal > 0.3 || vWear.w > 0.5;
+    if (coat) { e = max(e, step(0.99, vWear.x)); metal *= 0.3; rough = max(rough, 0.5 + nl * 0.14); }
+    vec3 bare = coat ? vec3(0.42, 0.42, 0.41) : min(alb * 2.0 + 0.01, alb + 0.07);
+    alb = mix(alb, bare, e); metal = mix(metal, coat ? 1.0 : metal, e); rough = mix(rough, coat ? 0.36 : rough * 0.85, e);
+    float g = vWear.y * (0.45 + 0.55 * vn3(vO * 140.0 + 3.1));
+    rough = mix(rough, rough * 0.72, g); alb *= 1.0 - 0.15 * g;
+    float d = sat((1.0 - ao) * 1.7 + max(n.y, 0.0) * 0.3 - 0.12) * (0.35 + 0.65 * vn3(vO * 75.0 + 7.7)) * (1.0 - g);
+    alb = mix(alb, vec3(0.2, 0.185, 0.16), d * 0.45); rough = mix(rough, 0.92, d * 0.8); metal *= 1.0 - d * 0.6;
+  }
   vec3 V = normalize(uEye.xyz - vP);
   rough = specAA(N, rough);
   vec3 dc = alb * (1.0 - metal), f0 = mix(vec3(0.04), alb, metal);

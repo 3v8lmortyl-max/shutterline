@@ -133,10 +133,13 @@ const SC = (() => {
   // o: { shadow, vm, hand (left hand bone matrix, for the magazine during a reload) }
   function gun(sl, Wm, o = {}) {
     if (!MD.ready || !sl) return;
-    const s = sl.s, id = s.id, G = MD.M.gun[id], pts = s.pts, d = WP.DEFS[id];
+    // guns-agent (round 5): third-person soldiers and shadows use the lighter copy (MD.M.gunLo)
+    const s = sl.s, id = s.id, G = (o.vm || !MD.M.gunLo[id] ? MD.M.gun : MD.M.gunLo)[id], pts = s.pts, d = WP.DEFS[id];
     FIN.camo = sl.camo || null;
     const draw = (mesh, M, nc) => { if (!mesh) return; if (o.shadow) GFX.shadowMesh(mesh, M); else GFX.drawObj(mesh, M, nc ? OPT : FIN); };
     draw(G.base, Wm);
+    // guns-agent hook (round 5): charging handle and the bolt carrier in the ejection port (meshes MD, motion AN.gunParts)
+    if (o.vm && (G.ch || G.portF)) AN.gunParts(sl, G, (m, z) => draw(m, z ? M4.translate(PM, Wm, 0, 0, z) : Wm));
     // pistol slide: kicks back with each shot and locks open on an empty magazine
     if (G.slide) {
       const k = sl.ammo === 0 && sl.reload < 0.6 ? 1 : (sl.cool > 0 ? clamp(sl.cool / s.interval, 0, 1) : 0);
