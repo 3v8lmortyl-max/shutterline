@@ -3,9 +3,44 @@ const SC = (() => {
   // sun, sky and fog come from the map definition (MAP.DEFS[id].env) when a map is built
   const ENV = {};
   const S = { chunks: [], obj: [], water: null, sea: null, far: null, skyM: null, ready: false, decals: [] };
-  const IDM = M4.id();
+  const IDM = M4.id(), FOG_INDOOR = 24;
   const FAR = { tint: new Float32Array([1, 1, 1, 1]), param: new Float32Array([1, 0, 1, 1]) };
-  let BRINE = [0.16, 0.2, 0.18], SEA = [0.035, 0.085, 0.1];
+  let BRINE = [0.16, 0.2, 0.18], SEA = [0.035, 0.085, 0.1], LOOK = null;
+
+  // ------------------------------------------------ the map's sky picture (tools/sky): a small copy built into the game lights
+  // the map on every device; the sharp one (hd/sky) is downloaded in the background and only changes what the sky looks like
+  async function skyLevels(id) {
+    const D = typeof SKYDATA !== 'undefined' && SKYDATA[id];
+    if (!D || typeof DecompressionStream === 'undefined') return null;
+    try {
+      const bin = Uint8Array.from(atob(D.z), c => c.charCodeAt(0));
+      const raw = new Uint8Array(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      let w = D.w, h = D.h, f = new Float32Array(w * h * 3);
+      for (let i = 0; i < w * h; i++) { const e = raw[i * 4 + 3], k = e ? Math.pow(2, e - 136) : 0; for (let c = 0; c < 3; c++) f[i * 3 + c] = raw[i * 4 + c] * k; }
+      const levels = [{ w, h, d: f }];
+      while (w > 1 || h > 1) {
+        const nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1), g = new Float32Array(nw * nh * 3), sx = w / nw, sy = h / nh;
+        for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) for (let c = 0; c < 3; c++) {
+          let a = 0;
+          for (let j = 0; j < sy; j++) for (let i = 0; i < sx; i++) a += f[((y * sy + j) * w + x * sx + i) * 3 + c];
+          g[(y * nw + x) * 3 + c] = a / (sx * sy);
+        }
+        levels.push({ w: nw, h: nh, d: g }); w = nw; h = nh; f = g;
+      }
+      return levels;
+    } catch (e) { console.warn('sky picture', e); return null; }
+  }
+  let skyJob = 0;
+  function loadSky(id) {
+    const job = ++skyJob;
+    GFX.setSkyBig(null);
+    if (typeof SKYDATA === 'undefined' || !SKYDATA[id] || typeof fetch === 'undefined' || typeof createImageBitmap === 'undefined') return;
+    fetch(`hd/sky/${id}-${GFX.tier() ? '4k' : '2k'}.png`)
+      .then(r => r.ok ? r.blob() : null)
+      .then(b => b && createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+      .then(img => { if (!img) return; if (job === skyJob) GFX.setSkyBig(img); if (img.close) img.close(); })
+      .catch(() => { });
+  }
 
   // drop the previous map's GPU meshes
   function clear() {
@@ -20,8 +55,12 @@ const SC = (() => {
     const def = ctx.def;
     for (const k in ENV) delete ENV[k];
     Object.assign(ENV, def.env);
-    BRINE = def.water || BRINE; SEA = def.sea || SEA;
+    BRINE = def.water || BRINE; SEA = def.sea || SEA; LOOK = def.look || null;
     GFX.setWeather(def.wet || 0, def.stars || 0);
+    const levels = await skyLevels(def.id);
+    GFX.setSkyEnv(levels);
+    if (levels) ENV.skyEnv = levels;
+    loadSky(def.id);
     const world = {
       lmB: [ctx.lm, ctx.cut, ctx.gnd, ctx.wat, ctx.sky], depth: [], acc: [], rooms: ctx.rooms, lamps: ctx.lamps, bounds: MAP.BOUNDS, env: ENV,
       // runs after the lightmap atlas is packed: the atlas uvs live in the vertex data
@@ -41,6 +80,7 @@ const SC = (() => {
         world.acc.push(...lm.map(c => c.mesh), ...gnd.map(c => c.mesh), ...cut.map(c => c.mesh), S.water, skyM);
       },
     };
+    S.rooms = ctx.rooms; S.fog0 = 0;
     const info = await BK.run(world, q, progress, pre);
     S.hd = !!info.hd;
     S.decals = ctx.decals;
@@ -55,6 +95,10 @@ const SC = (() => {
     GFX.setTime(v.time);
     GFX.setCamera(v.eye, b, v.fov, 0.04, 460);
     GFX.setLights(v.lights || []);
+    // inside a building the first stretch of air is unlit by the sky: push the fog out (eased, so doors do not pop)
+    const e = v.eye, inside = (S.rooms || []).some(r => e[0] > r.mn[0] && e[0] < r.mx[0] && e[1] > r.mn[1] && e[1] < r.mx[1] + 1 && e[2] > r.mn[2] && e[2] < r.mx[2]);
+    S.fog0 = damp(S.fog0 || 0, inside ? FOG_INDOOR : 0, 3, v.dt || 0.016); GFX.setFogStart(S.fog0);
+    if (v.post && LOOK && !v.post.look) v.post.look = LOOK;
     // dynamic shadows around the camera (soldiers, dropped objects)
     GFX.shadowBegin('dyn', v.eye[0] + b.f[0] * 8, v.eye[1], v.eye[2] + b.f[2] * 8);
     if (v.dyn) v.dyn();

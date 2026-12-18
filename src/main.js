@@ -687,9 +687,9 @@
     const turnX = CAM.dYaw, turnY = CAM.dPitch;
     const asp = GFX.st.w / GFX.st.h, hfov = 2 * Math.atan(Math.tan(CAM.fov / 2) * asp);
     const post = {
-      lens: CAM.scoped ? 0 : lerp(0.11, 0.03, ads) * fxK, chroma: (CAM.scoped ? 0.001 : 0.0028) * fxK, vignette: 0.32 + FX.V.supp * 0.25 + (kc ? 0.12 : playing && !P.alive ? 0.3 : 0),
+      lens: CAM.scoped ? 0 : lerp(0.025, 0.01, ads) * fxK, chroma: (CAM.scoped ? 0.0004 : 0.0009) * fxK, vignette: 0.2 + FX.V.supp * 0.25 + (kc ? 0.12 : playing && !P.alive ? 0.3 : 0),
       // night maps let auto exposure open further and show more sensor noise
-      grain: ((0.03 + FX.V.supp * 0.03) * fxK + 0.01 + (kc ? 0.025 : 0)) * (ctx.def.grain || 1), expComp: 1.0, expMax: expMax(), time: t, bloom: 0.06, dt,
+      grain: ((0.022 + FX.V.supp * 0.03) * fxK + 0.008 + (kc ? 0.025 : 0)) * (ctx.def.grain || 1), expComp: 1.0, expMax: expMax(), time: t, bloom: 0.04, dt,
       mbx: clamp(turnX / hfov * 0.45, -0.03, 0.03) * fxK, mby: clamp(turnY / CAM.fov * 0.45, -0.03, 0.03) * fxK,
       hurt: playing && P.alive ? clamp((55 - hp) / 55, 0, 1) * 0.85 + FX.V.hurt * 0.25 : 0, flash: FX.V.flash, desat: kc ? 0.22 + FX.V.supp * 0.25 : playing && !P.alive ? 0.75 : FX.V.supp * 0.25,
       scope: CAM.scoped ? 0.435 : 0,
@@ -744,7 +744,7 @@
     cam(x, y, z, yaw, pitch, fovDeg) {
       this.paused = true; state = state === 'menu' ? 'menu' : state;
       const b = camBasis(yaw || 0, pitch || 0);
-      SC.frame({ eye: [x, y, z], yaw: yaw || 0, pitch: pitch || 0, roll: 0, fov: (fovDeg || 70) * DEG, time: t, dt: 0.016, lights: FX.lightList([x, y, z]), post: { lens: 0.08, chroma: 0.0025, vignette: 0.32, grain: 0.03 * (ctx.def.grain || 1), expComp: 1, expMax: expMax(), time: t, bloom: 0.06, dt: 0.016 }, draw: () => { SC.soldiers(MT.soldiers, null); SC.nades(false); FX.drawObjects(false); }, dyn: () => SC.shadows(MT.soldiers, [x, y, z]), sprites: () => FX.sprites(), decals: () => FX.decals() });
+      SC.frame({ eye: [x, y, z], yaw: yaw || 0, pitch: pitch || 0, roll: 0, fov: (fovDeg || 70) * DEG, time: t, dt: 0.016, lights: FX.lightList([x, y, z]), post: { lens: 0.02, chroma: 0.0009, vignette: 0.2, grain: 0.03 * (ctx.def.grain || 1), expComp: 1, expMax: expMax(), time: t, bloom: 0.04, dt: 0.016 }, draw: () => { SC.soldiers(MT.soldiers, null); SC.nades(false); FX.drawObjects(false); }, dyn: () => SC.shadows(MT.soldiers, [x, y, z]), sprites: () => FX.sprites(), decals: () => FX.decals() });
       return this.stats();
     },
     stats: () => ({ state, ready, draws: GFX.stats.draws, tris: GFX.stats.tris, w: GFX.st.w, h: GFX.st.h, fps, score: Object.assign({}, MT.st.score), phase: MT.phase, time: MT.time, fx: FX.counts, audio: AU.ready }),

@@ -526,11 +526,15 @@ const MAP = (() => {
   function register(def) { DEFS[def.id] = def; if (!IDS.includes(def.id)) IDS.push(def.id); }
   register({
     id: 'saltworks', name: 'Saltworks', time: 'Late afternoon', blurb: 'An abandoned coastal salt plant. Brine ponds to the north, the wash hall in the middle, a truck yard and salt barn to the south.',
-    // late afternoon over a hazy coast; the sun comes from the south, across the team axis
+    // late afternoon over a hazy coast; the sun comes from the south, across the team axis. The sky is a photographed one
+    // (Poly Haven "Kloofendal 38d Partly Cloudy (Pure Sky)", CC0; tools/sky): sun, sky and fog values below are measured
+    // from it, so the baked light, the live sun and the picture agree.
     env: {
-      sun: V3.norm([0, 0, 0], [0.12, 0.56, 0.83]), sunC: [3.35, 2.85, 2.2], zen: [0.3, 0.42, 0.6], hor: [0.78, 0.74, 0.66], gnd: [0.26, 0.23, 0.2],
-      fog: [0.66, 0.64, 0.6], fogD: 0.0065, fogP: [0, 0.045, 0.9, 0.9], cloud: 0.42, gAlb: 0.3, ldrExp: 1.1,
+      sun: V3.norm([0, 0, 0], [0.1132, 0.6154, 0.78]), sunC: [3.05, 2.89, 2.59], zen: [0.38, 0.51, 0.75], hor: [1.38, 1.48, 1.56], gnd: [0.42, 0.39, 0.35],
+      fog: [1.2, 1.26, 1.32], fogD: 0.0042, fogP: [0, 0.045, 0.35, 0.9], atm: [0.9, 0.95], cloud: 0.42, gAlb: 0.3, ldrExp: 1.0,
     },
+    // camera: exposure key (mid grey), AgX contrast and saturation, white balance (a touch warm, late in the day), bloom share
+    look: { key: 0.17, con: 0.6, sat: 1.12, wb: [1.04, 1.0, 0.94], bloom: 0.04 },
     water: [0.16, 0.2, 0.18], sea: [0.035, 0.085, 0.1], wet: 0, stars: 0, rain: 0, outLight: [1.25, 1.18, 1.08], ambience: 'coast',
     mm: { bg: '#3b3a36', water: '#4d6a6c', bands: [['#1e3036', -42.4, -32.6, 42.4, -31.5]] },
     labels: [[0, -22, 'BRINE PONDS'], [0, 0, 'WASH HALL'], [0, 25, 'SALT BARN'], [-37, -10, 'BLUE GARAGE'], [37, -10, 'RED GARAGE'], [-20, 23, 'TRUCK YARD'], [20, 23, 'TRUCK YARD']],

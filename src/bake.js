@@ -111,7 +111,17 @@ void main() {
 }`;
 
   // ------------------------------------------------ environment helpers (JS copy of skyRad)
+  // the sky picture's small copy (levels from SC), read like skyL(d, 2.5) in the shaders: nearest texel of level 2
+  function skyEnvJS(d, e) {
+    const L = e.skyEnv[Math.min(2, e.skyEnv.length - 1)], y = Math.max(d[1], 0);
+    const u = Math.atan2(d[0], -d[2]) / (2 * PI) + 0.5, v = 1 - Math.asin(Math.min(1, y)) * 2 / PI;
+    const x = ((Math.floor(u * L.w) % L.w) + L.w) % L.w, r = Math.min(L.h - 1, Math.floor(v * L.h)), o = (r * L.w + x) * 3;
+    const c = [L.d[o], L.d[o + 1], L.d[o + 2]];
+    if (d[1] < 0) { const t = clamp(-d[1] * 3.5, 0, 1); for (let i = 0; i < 3; i++) c[i] = lerp(c[i] * 0.9, e.gnd[i], t); }
+    return c;
+  }
   function skyRadJS(d, e) {
+    if (e.skyEnv) return skyEnvJS(d, e);
     const y = d[1], hz = Math.pow(1 - clamp(y, 0, 1), 5);
     const c = [lerp(e.zen[0], e.hor[0], hz), lerp(e.zen[1], e.hor[1], hz), lerp(e.zen[2], e.hor[2], hz)];
     const mu = Math.max(V3.dot(d, e.sun), 0), g = (0.05 * Math.pow(mu, 5) + 0.35 * Math.pow(mu, 48)) * 0.4;
