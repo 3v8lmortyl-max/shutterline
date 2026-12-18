@@ -39,7 +39,7 @@
     set(k, v) { try { localStorage.setItem('shutterline.' + k, JSON.stringify(v)); } catch (e) { } },
   };
   const DEF = {
-    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: 'auto', cam: 'body', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
+    name: 'Operator', map: 'saltworks', mode: 'tdm', team: 'blue', diff: 'regular', killLimit: 40, time: 600, q: 'auto', cam: 'helmet', fov: 92, sens: 1, touchSens: 1, padSens: 1, adsSens: 0.85,
     invertY: false, adsMode: touch ? 'tap' : 'hold', leanMode: touch ? 'tap' : 'hold', gyro: 'off', gyroSens: 1, gyroAds: 1, dmgNums: true, touchLayout: {}, touchAlpha: 0.85,
     assist: true, vol: 0.85, sfx: 1, music: 0.45, fx: 1, bob: 1, showFps: false, scale: 1, dynRes: true, fpsCap: touch ? 60 : 0, killcam: true, fullscreen: true,
     loadout: { primary: 'kestrel', optic: 'reflex', comp: false, grip: false, xmag: false, secondary: 'picket', camo: {} },
@@ -53,10 +53,12 @@
   if (!stored.gfxV) { if (touch && PREF.q === 'low') PREF.q = 'auto'; PREF.gfxV = 1; }
   // the old phone default of 30 frames a second felt choppy: move it to 60 once (a later pick is kept)
   if ((PREF.gfxV | 0) < 2) { if (touch && PREF.fpsCap === 30) PREF.fpsCap = 60; PREF.gfxV = 2; }
+  // the clean, sharp helmet cam is the default again (the body cam's washed-out fisheye is an option): move everyone once
+  if ((PREF.gfxV | 0) < 3) { PREF.cam = 'helmet'; PREF.gfxV = 3; }
   const MODES3 = ['tap', 'hold', 'mixed'];
   if (!MODES3.includes(PREF.adsMode)) PREF.adsMode = DEF.adsMode; if (!MODES3.includes(PREF.leanMode)) PREF.leanMode = DEF.leanMode;
   if (!['off', 'scope', 'on'].includes(PREF.gyro)) PREF.gyro = 'off';
-  if (!['body', 'helmet'].includes(PREF.cam)) PREF.cam = 'body';
+  if (!['body', 'helmet'].includes(PREF.cam)) PREF.cam = 'helmet';
   if (!PREF.touchLayout || typeof PREF.touchLayout !== 'object') PREF.touchLayout = {};
   // stored or passed-in loadouts may name weapons that no longer exist: fall back to the defaults
   function cleanLoadout(L) {

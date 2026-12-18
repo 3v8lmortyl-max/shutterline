@@ -824,8 +824,8 @@ const AN = (() => {
     // on a touch screen the health bar and ammo count sit at the bottom middle, so the gun is held lower and to the right
     // of them (as phone shooters do); aiming still brings the sights to the centre
     const bk = v.body || 0, sd = v.side || 0;
-    const hipP = v.pistol ? [lerp(lerp(0.12, 0.035, bk), 0.13, sd), lerp(lerp(-0.135, -0.12, bk), -0.155, sd), -0.43]
-      : [lerp(lerp(0.13, 0.05, bk), 0.16, sd), lerp(lerp(-0.15, -0.178, bk), -0.195, sd), lerp(lerp(-0.3, -0.34, bk), -0.33, sd)];
+    const hipP = v.pistol ? [lerp(lerp(0.12, 0.035, bk), lerp(0.18, 0.13, bk), sd), lerp(lerp(-0.135, -0.12, bk), lerp(-0.17, -0.155, bk), sd), -0.43]
+      : [lerp(lerp(0.13, 0.05, bk), lerp(0.21, 0.16, bk), sd), lerp(lerp(-0.15, -0.178, bk), lerp(-0.2, -0.195, bk), sd), lerp(lerp(-0.3, -0.34, bk), -0.33, sd)];
     const adsP = [-sx, -sy, -(v.relief || 0.16) - sz];
     // raising to the eye: the gun swings up and across first, the cheek meets the stock last, with a slight cant on the way
     const ex = easeInOut(clamp(a * 1.12, 0, 1)), ez = easeInOut(clamp((a - 0.08) / 0.92, 0, 1)), ads = easeInOut(a);

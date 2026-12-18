@@ -421,7 +421,7 @@ const FX = (() => {
         const bc = V.motes === false, fk = near * near * (bc ? 0.8 : 1);
         SP.x = d.x; SP.y = d.y; SP.z = d.z; SP.r = L[0] * 0.3 + lr; SP.g = L[1] * 0.3 + lg; SP.b = L[2] * 0.32 + lb; SP.a = ((bc ? 0.025 : 0.1) + Math.min(bc ? 0.06 : 0.25, (lr + lg + lb) * 0.1)) * fk;
         // and a lamp-lit drop stays a faint glint, never a white dot (its light is capped below the lamp's own)
-        if (bc) { const m = Math.max(SP.r, SP.g, SP.b); if (m > 1.5) { const s = 1.5 / m; SP.r *= s; SP.g *= s; SP.b *= s; } }
+        { const m = Math.max(SP.r, SP.g, SP.b); if (m > 1.5) { const s = 1.5 / m; SP.r *= s; SP.g *= s; SP.b *= s; } }
         GFX.sprite(SP);
       }
     }

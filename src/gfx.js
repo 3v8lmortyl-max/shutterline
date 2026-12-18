@@ -17,7 +17,7 @@ const GFX = (() => {
     // Body cam (round 5): the picture of a small chest-mounted police camera. Every effect is scaled by post.body (0: the
     // helmet cam as before, 1: full body cam, times the "camera look" setting). Arrays are per tier [low, medium, high].
     cam: {
-      barrel: 0.7,                    // the barrel of a small fisheye: rendered at ~127 degrees, centre magnified ~70 % (the field
+      barrel: 0.5,                    // the barrel of a small fisheye: rendered at ~127 degrees, centre magnified ~70 % (the field
                                       // of view is widened to match, main.js), straight lines bow hard toward the edges (real body
                                       // cams see 120 to 170 degrees through a fisheye)
       wdr: [0.14, 0.16, 0.18],        // wide dynamic range by tier: each region is partly exposed for its own brightness (as body
@@ -30,8 +30,8 @@ const GFX = (() => {
                                       // bottom, the corners black for ~9 % of the width along the top, ~13 % of the height down the
                                       // sides); a wide phone screen shows the same picture, stretched
       key: 0.95,                      // exposure key over the map's look (body cams meter for the scene, skies blow out)
-      con: -0.06, sat: -0.78,         // a washed-out picture profile: near grey colour, contrast close to the map's (added to its look)
-      wb: [0.86, 0.97, 1.2],          // cold, blue-grey white balance (times the map's)
+      con: -0.04, sat: -0.45,         // a washed-out picture profile: near grey colour, contrast close to the map's (added to its look)
+      wb: [0.93, 0.99, 1.1],          // cold, blue-grey white balance (times the map's)
       meter: [4.2, 2.4],              // auto exposure speed (per second) closing in bright light / opening in the dark
       clip: 0.1,                      // the sensor's hard shoulder: highlights reach white sooner than film (display gain)
       lift: 0.0012,                   // barely lifted blacks (linear display light): shadows stay dark, the picture does not go milky

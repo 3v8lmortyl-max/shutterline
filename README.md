@@ -119,15 +119,16 @@ background, and the menu applies it once it arrives.
 - **Camera:** AgX tone curve with an S-curve like a camera's picture profile, per-map exposure key and white balance,
   auto exposure that closes fast and opens slowly, bloom as a small share of lens-spread light (so the sun glares),
   sensor noise that follows the signal, and only a trace of lens distortion and colour fringing.
-- **Body cam optics** (the default camera), modelled on real body-worn cameras (120 to 170 degree fisheye lenses,
+- **Body cam optics** (an option in Settings, **Camera**; the clean helmet cam is the default and everyone was moved
+  back to it once), a milder version of real body-worn cameras, modelled on real body-worn cameras (120 to 170 degree fisheye lenses,
   wide dynamic range, small sensors, low-bitrate H.264):
-  - a fisheye: the scene is rendered about 127 degrees wide and bent by a strong barrel, so straight lines curve hard
+  - a fisheye: the scene is rendered about 120 degrees wide and bent by a barrel, so straight lines curve hard
     toward the edges while the centre is magnified back to about the field of view setting (enemies are not made
     smaller); the render widens with the barrel, so the **Camera look** slider keeps the centre the same size;
   - the image circle: the picture is an oval cut off top and bottom, so the corners go black with a short, crisp edge
     (fitted to body-cam footage: black for about 9 % of the width along the top and 13 % of the height down the sides),
     with red and blue fringes that grow toward the edges; a wide phone screen shows the same picture, stretched;
-  - a cold, flat picture: low contrast, near-grey colour and a blue-grey white balance, but real blacks (no milky lift
+  - a cool, muted picture: slightly lower contrast, softened colour and a cool white balance, but real blacks (no milky lift
     or haze) and only faint, grey sensor noise (no coloured speckle), without sharpening;
   - no floating dust motes, and rain shows only where a lamp lights it, faintly, with no drops sharp against the lens;
   - heavier motion blur on turns, and the camera rolls into fast turns (the shoulders lead) and with each stride;
