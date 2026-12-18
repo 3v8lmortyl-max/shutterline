@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="description" content="Shutterline: a bot shooter seen through a helmet camera, with 4v4 team deathmatch, zone control and free-for-all. Runs in the browser on phones and desktops.">
 <title>Shutterline</title>
-<meta name="claude:search" content="A first-person shooter played in the browser against bots, seen through a soldier's helmet camera with a wide lens, film grain and a REC overlay. Pick a loadout and play 4v4 team deathmatch, zone control or free-for-all on a coastal salt plant or a rainy goods yard at night. Plays with touch controls, mouse and keyboard, or a gamepad. Also called an FPS, a bodycam-style shooter or an arena shooter.">
+<meta name="claude:search" content="A first-person shooter played in the browser against bots, seen through a soldier's helmet camera with a wide lens and film grain. Pick a loadout and play 4v4 team deathmatch, zone control or free-for-all on a coastal salt plant or a rainy goods yard at night. Plays with touch controls, mouse and keyboard, or a gamepad. Also called an FPS, a bodycam-style shooter or an arena shooter.">
 <style>
   :root { --blue: #4f93ff; --red: #ff5a3c; --amber: #f2b448; --ink: #e8e6e1; --dim: #9a9893; --bg: #0b0d0e; --panel: rgba(14, 16, 17, 0.88); --line: rgba(232, 230, 225, 0.14);
     --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -32,9 +32,8 @@
   /* ---------- HUD ---------- */
   #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; font-family: var(--sans); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
   #cam { position: absolute; inset: 0; font-family: var(--mono); font-size: 12px; color: rgba(240, 238, 232, 0.82); letter-spacing: 0.06em; }
-  #cam::before, #cam::after { content: ''; position: absolute; width: 34px; height: 34px; border: 2px solid rgba(240, 238, 232, 0.5); }
-  #cam::before { left: calc(16px + var(--sl)); top: calc(16px + var(--st)); border-right: 0; border-bottom: 0; }
-  #cam::after { right: calc(16px + var(--sr)); bottom: calc(16px + var(--sb)); border-left: 0; border-top: 0; }
+  /* no camera viewfinder overlay: no corner brackets, no REC light, timecode, camera id, date or battery (removed on request) */
+  #rec, #camId, #camTime, #batt { display: none !important; }
   #rec { position: absolute; left: calc(200px + var(--sl)); top: calc(18px + var(--st)); display: flex; align-items: center; gap: 7px; }
   #rec i { width: 10px; height: 10px; border-radius: 50%; background: #ff3324; box-shadow: 0 0 6px #ff3324; }
   #rec.blink i { opacity: 0.25; }
