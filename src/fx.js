@@ -173,6 +173,11 @@ const FX = (() => {
     const T = TG.S, D = TG.D;
     if (m === 'flesh') {
       puff(p, Math.ceil(3 * lod), { v: [e.dir[0] * 1.2, e.dir[1] * 1.2 + 0.2, e.dir[2] * 1.2], spread: 0.5, life: 0.45, s: 0.12, gs: 0.6, cell: T.mist, c: [0.34, 0.04, 0.03], a: 0.75, drag: 4, lit: true });
+      // round 5: a faint spray out of the far side and a little fabric dust from the hit (kept small: realistic, not gory)
+      if (lod > 0.5) {
+        puff(V3.madd([0, 0, 0], p, e.dir, 0.2), 1, { v: [e.dir[0] * 2.2, e.dir[1] * 2.2, e.dir[2] * 2.2], spread: 0.25, life: 0.3, s: 0.07, gs: 0.9, cell: T.mist, c: [0.3, 0.04, 0.03], a: 0.45, drag: 6, lit: true });
+        puff(p, 1, { v: [-e.dir[0] * 0.6, 0.2, -e.dir[2] * 0.6], spread: 0.2, life: 0.5, s: 0.05, gs: 0.35, cell: T.dust, c: [0.5, 0.47, 0.42], a: 0.3, drag: 5, lit: true });
+      }
       for (let i = 0; i < 4 * lod; i++) part({ p: p.slice(), v: [e.dir[0] * 2 + rr(-1, 1), rr(0, 1.5), e.dir[2] * 2 + rr(-1, 1)], life: 0.5, s: 0.02, cell: T.drops, c: [0.25, 0.02, 0.02], a: 0.9, g: 1, drag: 1, lit: true });
       // a stain on the wall or floor just behind
       const t = W.ray(p[0], p[1], p[2], e.dir[0], e.dir[1] - 0.3, e.dir[2], 1.8, W.SOLID);

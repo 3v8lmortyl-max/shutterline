@@ -660,7 +660,9 @@ const MD = (() => {
   let ready = false;
   function build() {
     if (ready) return M;
-    for (const t of ['blue', 'red']) { M.soldier[t] = soldier(t).toMesh(); M.arms[t] = fpArms(t); }
+    // round 5: third-person bodies come from troops.js (variants and LODs); this older body is only the fallback
+    for (const t of ['blue', 'red']) { M.soldier[t] = typeof TP !== 'undefined' ? null : soldier(t).toMesh(); M.arms[t] = fpArms(t); }
+    if (typeof TP !== 'undefined') TP.buildAll();
     for (const id in WP.DEFS) {
       const d = WP.DEFS[id];
       M.gun[id] = d.kind === 'pistol' ? pistol(d) : rifle(id, d);

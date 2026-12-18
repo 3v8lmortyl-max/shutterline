@@ -11,6 +11,11 @@ const AN = (() => {
   ];
   const NB = BONES.length, B = {};
   BONES.forEach((b, i) => { B[b[0]] = i; });
+  // in-between joint bones (17..23, after the 17 real ones) for the third-person skin in troops.js: each sits at its
+  // child's joint with the rotation halfway between parent and child, so the ring of skin there bends like a sleeve.
+  // They carry no hit boxes and no gameplay; [joint, parent, child]
+  const JOINTS = [[17, 5, 6], [18, 8, 9], [19, 11, 12], [20, 14, 15], [21, 0, 11], [22, 0, 14], [23, 0, 1]];
+  const JB = { elbowL: 17, elbowR: 18, kneeL: 19, kneeR: 20, hipL: 21, hipR: 22, waist: 23 };
   const UPPER = 0.3, FORE = 0.27, THIGH = 0.43, SHIN = 0.42;
   const VM_UPPER = 0.33, VM_FORE = 0.32; // first-person arms are a little longer so the hands reach the hand guard
   const EYE = [0, 0.07, -0.1]; // eye in head-bone space
@@ -82,6 +87,18 @@ const AN = (() => {
     end[0] = a[0] + dx * L; end[1] = a[1] + dy * L; end[2] = a[2] + dz * L;
   }
   const sub = (o, a, b) => { o[0] = a[0] - b[0]; o[1] = a[1] - b[1]; o[2] = a[2] - b[2]; return o; };
+  // joint bones: x and y axes of parent and child averaged and made orthonormal again, origin at the child's joint
+  const jx = [0, 0, 0], jy = [0, 0, 0], jz = [0, 0, 0], jp = [0, 0, 0];
+  function joints(m) {
+    for (let k = 0; k < JOINTS.length; k++) {
+      const j = JOINTS[k][0] * 16, a = JOINTS[k][1] * 16, c = JOINTS[k][2] * 16;
+      jx[0] = m[a] + m[c]; jx[1] = m[a + 1] + m[c + 1]; jx[2] = m[a + 2] + m[c + 2]; nrm(jx);
+      jy[0] = m[a + 4] + m[c + 4]; jy[1] = m[a + 5] + m[c + 5]; jy[2] = m[a + 6] + m[c + 6];
+      const d = jx[0] * jy[0] + jx[1] * jy[1] + jx[2] * jy[2]; jy[0] -= jx[0] * d; jy[1] -= jx[1] * d; jy[2] -= jx[2] * d; nrm(jy);
+      crs(jz, jx, jy); jp[0] = m[c + 12]; jp[1] = m[c + 13]; jp[2] = m[c + 14];
+      setCols(m, j, jx, jy, jz, jp);
+    }
+  }
 
   // ------------------------------------------------ pose state
   class Pose {
@@ -98,49 +115,177 @@ const AN = (() => {
   const wf = [0, 0, 0], wr = [0, 0, 0], wu = [0, 0, 0], tmp = [0, 0, 0], tmp2 = [0, 0, 0], fwd = [0, 0, 0], rgt = [0, 0, 0];
   const WM = new Float32Array(16), ROOT = new Float32Array(16);
 
-  // s: { pos, yaw, pitch, vel, ground, crouch, lean, sprint, ads, wk ('rifle' | 'pistol'), pts (weapon points), reload (-1 | 0..1), throwT (-1 | 0..1), equip (0..1), flinch, fire }
+  // ------------------------------------------------ third-person pose (round 5)
+  // Locomotion plants the feet: a foot in stance stays where it landed (its heel peels up late in the stance), a foot in
+  // swing travels on an arc to where it will land, predicted from the velocity, so nothing slides at any speed or in any
+  // direction. Standing still, a foot that ends up too far from where it should stand (after a turn in place or a drift)
+  // takes a short step there. The pelvis drops as far as the planted feet need. Upper body: rifle at low ready until the
+  // soldier aims or shoots, shouldered with a cheek weld when aiming, recoil into the shoulder, breathing and weight
+  // shifts at rest, a head that looks at a reload, a wound-up throw, and flinches that follow where a hit came from.
+  // All tunables are in TP3. Bones keep their meaning and hit boxes (HIT) are unchanged.
+  const TP3 = {
+    cadence: [1.0, 0.16, 1.1, 2.1], // cycles per second = a + b * speed, clamped to [c, d]
+    stance: [0.5, 0.22, 2, 3.5], // share of the cycle a foot is planted: from [0] at speed [2] to [1] at speed [2] + [3]
+    ahead: 0.42, // share of the contact travel the foot lands ahead of the hip
+    lift: [0.08, 0.06], // swing height, extra at sprint
+    heel: 0.07, // heel rise at toe-off
+    leg: 0.84, // usable leg reach (thigh + shin, knee never quite straight)
+    maxDrop: 0.09, // the most the pelvis sinks to keep the feet in reach (beyond it the heel peel covers the rest)
+    side: [0.6, 0.5], // sideways steps: shorter (share) and quicker (share)
+    minSide: 0.06, // how close to the centre line a foot may come (m)
+    step: [0.17, 0.55, 0.26], // idle: step when a foot is this far (m) or turned this much (rad) from its spot; step time (s)
+    lowReady: [0.42, 0.12], // muzzle down, inboard when not aiming
+    aimHold: 1.6, // seconds the rifle stays up after aiming or shooting
+    kick: [0.035, 0.07, 0.05], // recoil: back (m), muzzle up, shoulders back
+    breathe: [1.7, 0.012], sway: [0.55, 0.014],
+    flinch: { head: 0.45, chest: 0.22, stomach: 0.3, arm: 0.25, leg: 0.12 },
+  };
+  const rs = [0, 0, 0], tgt = [0, 0, 0], hp2 = [0, 0, 0];
+  const smooth = u => u * u * (3 - 2 * u);
+  function footRest(o, s, cy, sy, lx, lz) { o[0] = s.pos[0] + cy * lx + sy * lz; o[1] = s.pos[1]; o[2] = s.pos[2] - sy * lx + cy * lz; return o; }
+  // a foot never crosses under the body to the other side (sideways steps open and close instead of crossing over)
+  function keepSide(o, s, cy, sy, side) {
+    const dx = o[0] - s.pos[0], dz = o[2] - s.pos[2], lx = dx * cy - dz * sy, lz = dx * sy + dz * cy;
+    const nx = side > 0 ? Math.max(lx, TP3.minSide) : Math.min(lx, -TP3.minSide);
+    if (nx === lx) return;
+    o[0] = s.pos[0] + cy * nx + sy * lz; o[2] = s.pos[2] - sy * nx + cy * lz;
+  }
+  function groundY(x, z, y0, onGround) {
+    if (!onGround || typeof W === 'undefined') return y0;
+    const g = W.groundAt(x, z, y0 + 0.45, 0.05);
+    return g > y0 - 0.5 ? g : y0;
+  }
+  // s: { pos, yaw, pitch, vel, ground, crouch, lean, sprint, ads, wk ('rifle' | 'pistol'), pts (weapon points), reload (-1 | 0..1),
+  //      throwT (-1 | 0..1), equip (0..1), flinch, kick, hitDir, hitZone }
   function pose(P, s, dt) {
     if (P.rag) return ragPose(P);
     const m = P.m, yaw = s.yaw, cy = Math.cos(yaw), sy = Math.sin(yaw);
     fwd[0] = -sy; fwd[1] = 0; fwd[2] = -cy; rgt[0] = cy; rgt[1] = 0; rgt[2] = -sy;
+    if (!P.ft || P.first) {
+      P.ft = [0, 1].map(() => ({ p: [s.pos[0], s.pos[1], s.pos[2]], a: [0, 0, 0], b: [0, 0, 0], sw: -1, yaw, ay: yaw, u: 0, heel: 0 }));
+      P.t = 0; P.aim = s.ads > 0.3 ? 1 : 0; P.aimHold = 0; P.drop = 0; P.stepCool = 0; P.fl = 0; P.flD = [0, 0, 0]; P.flZ = 'chest';
+    }
+    P.t += dt;
     // local velocity and gait
     const vx = s.vel[0] * cy - s.vel[2] * sy, vz = s.vel[0] * sy + s.vel[2] * cy; // right / back components
     P.vx = damp(P.vx, vx, 10, dt); P.vz = damp(P.vz, vz, 10, dt);
     const sp = s.ground ? Math.hypot(s.vel[0], s.vel[2]) : 0;
     P.moveAmt = damp(P.moveAmt, clamp(sp / 1.2, 0, 1), 8, dt);
-    const stride = clamp(0.55 + sp * 0.13, 0.6, 1.45) * (1 - s.crouch * 0.25);
-    P.phase = (P.phase + (sp > 0.05 ? PI * sp / stride : 0) * dt) % TAU;
+    const C = TP3.cadence, ST = TP3.stance;
+    const lat = sp > 0.05 ? Math.abs(vx) / sp : 0;
+    const freq = clamp(C[0] + C[1] * sp, C[2], C[3]) * (1 + TP3.side[1] * lat), beta = lerp(ST[0], ST[1], clamp((sp - ST[2]) / ST[3], 0, 1));
+    if (sp > 0.05) P.phase = (P.phase + freq * dt) % 1;
     P.crouch = damp(P.crouch, s.crouch, 12, dt); P.lean = damp(P.lean, s.lean, 12, dt);
     P.land = Math.max(0, P.land - dt * 3);
+    P.stepCool = Math.max(0, P.stepCool - dt);
     const cr = P.crouch, lean = P.lean, spr = s.sprint || 0, ph = P.phase, ma = P.moveAmt;
+    // ---- feet (world space)
+    const moving = s.ground && sp > 0.25;
+    const D = moving ? sp * beta / freq * (1 - TP3.side[0] * lat) : 0, Ts = (1 - beta) / freq;
+    for (let k = 0; k < 2; k++) {
+      const F = P.ft[k], side = k === 0 ? -1 : 1;
+      footRest(rs, s, cy, sy, side * (0.11 + cr * 0.05), cr * (k ? 0.18 : -0.12));
+      rs[1] = s.pos[1];
+      const far = Math.hypot(F.p[0] - rs[0], F.p[2] - rs[2]);
+      if (!s.ground || far > 1.2) { // in the air, or knocked far off (mantle, respawn): feet follow the body
+        F.p[0] = rs[0]; F.p[1] = s.pos[1] + (s.ground ? 0 : 0.15); F.p[2] = rs[2]; F.sw = -1; F.yaw = yaw; F.u = 0; F.heel = 0;
+        continue;
+      }
+      if (moving) {
+        const fph = (ph + k * 0.5) % 1;
+        if (fph >= beta) { // swing
+          const u = (fph - beta) / (1 - beta);
+          if (F.sw < 0) { F.a[0] = F.p[0]; F.a[1] = F.p[1]; F.a[2] = F.p[2]; F.ay = F.yaw; }
+          const tRem = (1 - u) * Ts, vl = Math.max(sp, 0.01);
+          tgt[0] = rs[0] + s.vel[0] * tRem + s.vel[0] / vl * D * TP3.ahead;
+          tgt[2] = rs[2] + s.vel[2] * tRem + s.vel[2] / vl * D * TP3.ahead;
+          keepSide(tgt, s, cy, sy, side);
+          tgt[1] = groundY(tgt[0], tgt[2], s.pos[1], true);
+          F.b[0] = tgt[0]; F.b[1] = tgt[1]; F.b[2] = tgt[2]; F.sw = u; F.u = u;
+          const e = smooth(u);
+          F.p[0] = lerp(F.a[0], tgt[0], e); F.p[2] = lerp(F.a[2], tgt[2], e); keepSide(F.p, s, cy, sy, side);
+          F.p[1] = lerp(F.a[1], tgt[1], e) + Math.sin(PI * u) * (TP3.lift[0] + TP3.lift[1] * spr) * ma * (1 - cr * 0.4);
+          F.yaw = F.ay + angDiff(F.ay, yaw - side * 0.1) * e;
+          F.heel = (1 - e) * F.heel;
+        } else { // stance: planted; the heel peels up in the last part
+          if (F.sw >= 0) { F.p[0] = F.b[0]; F.p[1] = F.b[1]; F.p[2] = F.b[2]; F.sw = -1; }
+          F.u = -fph / beta;
+          F.heel = smooth(clamp((fph / beta - 0.55) / 0.45, 0, 1));
+        }
+      } else {
+        F.heel = damp(F.heel, 0, 10, dt);
+        if (F.sw >= 0) { // finish a step (from a stride, or an idle shuffle)
+          F.sw = Math.min(1, F.sw + dt / TP3.step[2]);
+          rs[1] = groundY(rs[0], rs[2], s.pos[1], true);
+          const e = smooth(F.sw);
+          F.p[0] = lerp(F.a[0], rs[0], e); F.p[2] = lerp(F.a[2], rs[2], e);
+          F.p[1] = lerp(F.a[1], rs[1], e) + Math.sin(PI * F.sw) * 0.05;
+          F.yaw = F.ay + angDiff(F.ay, yaw - side * 0.1) * e; F.u = F.sw;
+          if (F.sw >= 1) { F.sw = -1; F.p[1] = rs[1]; F.u = 0; }
+        } else {
+          const turn = Math.abs(angDiff(F.yaw, yaw - side * 0.1)), other = P.ft[1 - k];
+          if ((far > TP3.step[0] || turn > TP3.step[1]) && other.sw < 0 && P.stepCool <= 0) {
+            F.a[0] = F.p[0]; F.a[1] = F.p[1]; F.a[2] = F.p[2]; F.ay = F.yaw; F.sw = 0; P.stepCool = TP3.step[2] * 0.6;
+          }
+        }
+      }
+    }
+    // pelvis drop: low enough that both planted feet are within reach
+    let need = 0;
+    for (let k = 0; k < 2; k++) {
+      const F = P.ft[k], side = k === 0 ? -1 : 1;
+      footRest(hp2, s, cy, sy, side * 0.1 + lean * 0.08, cr * 0.06);
+      const h = Math.hypot(F.p[0] - hp2[0], F.p[2] - hp2[2]), ankY = F.p[1] + 0.075 + F.heel * TP3.heel;
+      const top = ankY + Math.sqrt(Math.max(0, TP3.leg * TP3.leg - h * h)) + 0.05; // highest pelvis that reaches
+      need = Math.max(need, (s.pos[1] + 0.96 - cr * 0.4) - top);
+    }
+    P.drop = damp(P.drop, clamp(need, 0, TP3.maxDrop), need > P.drop ? 25 : 8, dt);
+    // ---- aim state: low ready unless aiming or shooting
+    const kick = s.kick || 0;
+    if (s.ads > 0.3 || kick > 0.02) P.aimHold = TP3.aimHold; else P.aimHold = Math.max(0, P.aimHold - dt);
+    P.aim = damp(P.aim, P.aimHold > 0 ? 1 : 0, P.aimHold > 0 ? 16 : 2.5, dt);
+    // flinch direction and zone (s.hitDir is the bullet's direction in the world)
+    if ((s.flinch || 0) > P.fl + 0.05 && s.hitDir) { P.flD[0] = s.hitDir[0]; P.flD[1] = s.hitDir[1]; P.flD[2] = s.hitDir[2]; P.flZ = s.hitZone || 'chest'; }
+    P.fl = s.flinch || 0;
+    const fl = P.fl, fz = P.flZ, FK = TP3.flinch[fz] || 0.2;
+    const fF = P.flD[0] * fwd[0] + P.flD[2] * fwd[2], fR = P.flD[0] * rgt[0] + P.flD[2] * rgt[2]; // + : travelling forward / right
+    const idle = 1 - ma, br = Math.sin(P.t * TAU / TP3.breathe[0] * 0.5) * TP3.breathe[1], sw = Math.sin(P.t * TP3.sway[0]) * TP3.sway[1] * idle;
     // root
     M4.trs(ROOT, s.pos[0], s.pos[1], s.pos[2], yaw, 0, 0);
-    // pelvis: height, bob, forward tilt, sideways shift for lean
-    const bob = -Math.abs(Math.sin(ph)) * 0.035 * ma - P.land * 0.12;
-    const tilt = -cr * 0.32 - spr * 0.18 - ma * 0.05;
+    // pelvis: height, bob, forward tilt, sideways shift for lean and weight shift
+    const bob = -Math.abs(Math.sin(ph * TAU)) * 0.025 * ma - P.land * 0.12 - P.drop - (fz === 'leg' ? fl * 0.08 : 0);
+    const tilt = -cr * 0.32 - spr * 0.26 - ma * 0.06;
     const pelY = 0.96 - cr * 0.4 + bob;
-    child(m, 0, ROOT, 0, lean * 0.08, pelY, cr * 0.06, Math.sin(ph) * 0.12 * ma, tilt, -lean * 0.05);
+    child(m, 0, ROOT, 0, lean * 0.08 + sw, pelY, cr * 0.06, Math.sin(ph * TAU) * 0.1 * ma, tilt, -lean * 0.05 - sw * 1.5 + (fz === 'leg' ? fl * 0.1 * Math.sign(fR || 1) : 0));
     // spine and chest: pitch follows the aim, the chest twists right when holding a rifle (left shoulder forward)
     const pitch = s.pitch, rifle = s.wk !== 'pistol';
-    const twist = rifle ? -0.32 : -0.08;
+    let twist = rifle ? -0.32 : -0.08;
+    // throw: wind the right shoulder back, then whip through
+    const tt = s.throwT;
+    if (tt >= 0) twist += tt < 0.3 ? 0.5 * smooth(tt / 0.3) : tt < 0.5 ? lerp(0.5, -0.45, smooth((tt - 0.3) / 0.2)) : lerp(-0.45, 0, smooth((tt - 0.5) / 0.5));
     const comp = -tilt; // straighten the back over a tilted pelvis
-    child(m, 16, m, 0, 0, 0.11, 0, twist * 0.4 - Math.sin(ph) * 0.1 * ma, comp * 0.6 + pitch * 0.2, -lean * 0.2);
-    child(m, 32, m, 16, 0, 0.21, 0, twist * 0.6, comp * 0.4 + pitch * 0.3 - (s.flinch || 0) * 0.25, -lean * 0.22);
-    child(m, 48, m, 32, 0, 0.22, 0, -twist * 0.55, pitch * 0.2, lean * 0.12);
-    child(m, 64, m, 48, 0, 0.08, 0, -twist * 0.45, pitch * 0.3 - (s.flinch || 0) * 0.15, lean * 0.1);
+    const push = fl * FK * (-fF); // a hit from the front rocks the body back
+    const chestP = comp * 0.4 + pitch * 0.3 + br + (fz === 'stomach' ? -fl * FK : fz === 'head' ? 0 : push) - kick * TP3.kick[2];
+    const chestY = twist * 0.6 - (fz === 'arm' || fz === 'chest' ? fR * fl * FK * 0.8 : 0);
+    child(m, 16, m, 0, 0, 0.11, 0, twist * 0.4 - Math.sin(ph * TAU) * 0.08 * ma, comp * 0.6 + pitch * 0.2, -lean * 0.2 + sw);
+    child(m, 32, m, 16, 0, 0.21, 0, chestY, chestP, -lean * 0.22);
+    const rl = s.reload >= 0 ? bump(s.reload, 0.02, 0.98) : 0, ads = s.ads || 0;
+    const headP = pitch * 0.3 - rl * 0.28 - ads * 0.08 + (fz === 'head' ? fl * FK * -fF * 1.2 : 0);
+    child(m, 48, m, 32, 0, 0.22, 0, -twist * 0.55, pitch * 0.2 - rl * 0.1, lean * 0.12);
+    child(m, 64, m, 48, 0, 0.08, 0, -twist * 0.45 + rl * 0.15 - (fz === 'head' ? fR * fl * FK : 0), headP, lean * 0.1 - ads * 0.12 * (rifle ? 1 : 0));
     // eye in world space
     mp(P.eye, m, 64, EYE[0], EYE[1], EYE[2]);
-    // ---- weapon in world space: stock in the right shoulder pocket, pointing along the aim
+    // ---- weapon in world space: stock in the right shoulder pocket, pointing along the aim (low ready when not aiming)
     const pts = s.pts;
     let wyaw = yaw, wp = pitch;
-    const low = Math.max(spr, s.throwT >= 0 ? 1 : 0, 1 - (s.equip === undefined ? 1 : s.equip));
-    wp -= low * 0.85; wyaw += low * 0.55;
-    const rl = s.reload >= 0 ? bump(s.reload, 0.02, 0.98) : 0;
-    wp += rl * 0.25;
-    M4.trs(WM, 0, 0, 0, wyaw, wp, -rl * 0.45 - lean * 0.15);
-    if (rifle) mp(tmp, m, 32, 0.11, 0.15 + rl * -0.05, -0.08 - rl * 0.05);
-    else mp(tmp, m, 32, 0.05, 0.06 - low * 0.1, -0.12);
-    const reach = rifle ? pts.stock : 0.4 - low * 0.18;
+    const low = Math.max(spr, tt >= 0 ? 1 : 0, 1 - (s.equip === undefined ? 1 : s.equip));
+    const ready = (1 - P.aim) * (1 - low) * (1 - rl);
+    wp -= low * 0.85 + ready * TP3.lowReady[0]; wyaw += low * 0.55 + ready * TP3.lowReady[1];
+    wp += rl * 0.25 + kick * TP3.kick[1];
+    M4.trs(WM, 0, 0, 0, wyaw, wp, -rl * 0.45 - lean * 0.15 - ready * 0.1);
+    if (rifle) mp(tmp, m, 32, 0.11 - ads * 0.025, 0.15 + rl * -0.05 + ads * 0.035 - ready * 0.03, -0.08 - rl * 0.05 + kick * TP3.kick[0]);
+    else mp(tmp, m, 32, 0.05, 0.06 - low * 0.1 + ads * 0.12 - ready * 0.06, -0.12);
+    const reach = rifle ? pts.stock : 0.4 - low * 0.18 + ads * 0.06;
     mv(wf, WM, 0, 0, 0, -1);
     WM[12] = tmp[0] + wf[0] * reach; WM[13] = tmp[1] + wf[1] * reach; WM[14] = tmp[2] + wf[2] * reach;
     P.w.set(WM);
@@ -149,9 +294,12 @@ const AN = (() => {
     mp(sh, m, 32, 0.18, 0.17, 0);
     mp(tg, WM, 0, g[0] + 0.01, g[1] - 0.02, g[2] + 0.02);
     mv(tmp2, m, 32, 0.5, -1.0, 0.45); pole[0] = tmp2[0]; pole[1] = tmp2[1]; pole[2] = tmp2[2];
-    if (s.throwT >= 0) { // right arm swings back, then forward to release
-      const t = s.throwT, k = t < 0.5 ? t / 0.5 : 1;
-      mp(tg, m, 32, 0.28 - t * 0.2, 0.35 - t * 0.1, lerp(0.25, -0.55, k * k));
+    if (tt >= 0) { // right hand: back and up behind the head, over the top to release, then follow through
+      const K = [[0, 0.2, 0.2, 0.0], [0.28, 0.26, 0.44, 0.26], [0.38, 0.14, 0.46, -0.3], [0.62, 0.02, 0.12, -0.42], [1, 0.12, 0.1, -0.25]];
+      let i = 0; while (i < K.length - 2 && tt > K[i + 1][0]) i++;
+      const u = smooth(clamp((tt - K[i][0]) / (K[i + 1][0] - K[i][0]), 0, 1));
+      mp(tg, m, 32, lerp(K[i][1], K[i + 1][1], u), lerp(K[i][2], K[i + 1][2], u), lerp(K[i][3], K[i + 1][3], u));
+      mv(tmp2, m, 32, 0.8, -0.2, 0.5); pole[0] = tmp2[0]; pole[1] = tmp2[1]; pole[2] = tmp2[2];
     }
     arm(m, 8, sh, tg, UPPER, FORE, pole, WM, 1);
     mp(sh, m, 32, -0.18, 0.17, -0.02);
@@ -160,29 +308,25 @@ const AN = (() => {
     else mp(tg, WM, 0, g[0] - 0.035, g[1] - 0.01, g[2] + 0.0);
     mv(tmp2, m, 32, -0.6, -1.0, 0.25); pole[0] = tmp2[0]; pole[1] = tmp2[1]; pole[2] = tmp2[2];
     arm(m, 5, sh, tg, UPPER, FORE, pole, WM, -1);
-    // ---- legs: feet follow a gait cycle in world space and keep to the ground
+    // ---- legs: two-bone IK from the hips to the planted or swinging ankles
     for (let k = 0; k < 2; k++) {
-      const bi = k === 0 ? 11 : 14, side = k === 0 ? -1 : 1;
+      const F = P.ft[k], bi = k === 0 ? 11 : 14, side = k === 0 ? -1 : 1;
       mp(hip, m, 0, side * 0.1, -0.05, 0);
-      const fph = ph + (k ? PI : 0);
-      const stance = Math.cos(fph), lift = Math.max(0, -Math.sin(fph)) * (0.11 + spr * 0.05) * ma;
-      // stride along the local velocity, spread for crouch
-      const lx = side * (0.11 + cr * 0.05), mvx = P.vx, mvz = P.vz, ml = Math.hypot(mvx, mvz) || 1;
-      const half = stride * 0.5 * ma;
-      const ox = lx + (mvx / ml) * stance * half, oz = (mvz / ml) * stance * half + cr * (k ? 0.18 : -0.12);
-      const wx = s.pos[0] + cy * ox + sy * oz, wz = s.pos[2] - sy * ox + cy * oz;
-      let gy = s.pos[1];
-      if (s.ground && typeof W !== 'undefined') { const g2 = W.groundAt(wx, wz, s.pos[1] + 0.45, 0.05); if (g2 > s.pos[1] - 0.5) gy = g2; }
-      an[0] = wx; an[1] = gy + 0.075 + lift + (s.ground ? 0 : 0.15); an[2] = wz;
-      pole[0] = fwd[0] + rgt[0] * side * 0.15; pole[1] = 0; pole[2] = fwd[2] + rgt[2] * side * 0.15;
+      // heel peel: the ankle rises and swings forward a little around the toes
+      const hl = F.heel * TP3.heel;
+      an[0] = F.p[0] - Math.sin(F.yaw) * hl * 0.5; an[1] = F.p[1] + 0.075 + hl; an[2] = F.p[2] - Math.cos(F.yaw) * hl * 0.5;
+      // knees point the way the foot points, a little outward
+      const fy = F.yaw; pole[0] = -Math.sin(fy) + rgt[0] * side * 0.15; pole[1] = 0; pole[2] = -Math.cos(fy) + rgt[2] * side * 0.15;
       ik2(hip, an, THIGH, SHIN, pole, kn, an);
       tmp[0] = -fwd[0]; tmp[1] = 0; tmp[2] = -fwd[2];
       limb(m, bi * 16, hip, sub(tmp2, kn, hip), tmp);
       limb(m, (bi + 1) * 16, kn, sub(tmp2, an, kn), tmp);
-      // foot flat, toes along the body yaw (slightly out)
-      M4.trs(TM, an[0], an[1], an[2], yaw - side * 0.12, -lift * 1.5, 0);
+      // foot: toes along its own yaw; heel up at toe-off, toes down early in the swing and up for the heel strike
+      const u = F.u > 0 ? F.u : 0, fp = (F.sw >= 0 ? 0.55 * Math.sin(PI * u) * (u - 0.4) * ma : 0) - F.heel * 0.55;
+      M4.trs(TM, an[0], an[1], an[2], fy, fp, 0);
       m.set(TM, (bi + 2) * 16);
     }
+    joints(m);
     P.first = false;
   }
   // arm from shoulder to target; hand aligned with the weapon
@@ -250,7 +394,18 @@ const AN = (() => {
   const LINKS = [[0, 1], [1, 2], [1, 3], [1, 6], [3, 6], [3, 4], [4, 5], [6, 7], [7, 8], [0, 9], [0, 12], [9, 12], [9, 10], [10, 11], [12, 13], [13, 14],
     [3, 9], [6, 12], [3, 12], [6, 9], [3, 0], [6, 0], [2, 3], [2, 6]];
   const MINL = [[9, 11, 0.3], [12, 14, 0.3], [3, 5, 0.2], [6, 8, 0.2], [2, 0, 0.45], [11, 14, 0.12], [5, 0, 0.12], [8, 0, 0.12]];
-  function ragStart(P, vel, impulse, at) {
+  // round 5: a body keeps some muscle tone for a moment after the hit (posture links that fade out), so it staggers and
+  // folds instead of dropping like a puppet with cut strings; how long depends on where it was hit. A head or heart hit
+  // buckles the knees at once; a leg hit drops that side. Knees only bend forward and elbows never fold forward.
+  const RAG = {
+    tone: { head: 0.08, neck: 0.12, chest: 0.26, stomach: 0.34, arm: 0.42, leg: 0.36, blast: 0 },
+    toneK: 0.45, // stiffness of the posture links at the start
+    buckle: { head: [1.6, 1.3], neck: [1.3, 1.0], chest: [0.9, 0.5], stomach: [1.1, 0.7], arm: [0.5, 0.3], leg: [0.6, 0.5], blast: [0, 0] }, // knees forward, pelvis down (m/s)
+  };
+  // posture pairs held during the tone phase: pelvis-head, pelvis-ankles, hips-ankles, shoulders-wrists, neck-ankles, shoulders-hips
+  const POST = [[0, 2], [0, 11], [0, 14], [9, 11], [12, 14], [3, 5], [6, 8], [1, 11], [1, 14], [3, 9], [6, 12]];
+  const ZONE_OF = b => b === 4 ? 'head' : b === 3 ? 'neck' : b === 2 || b === 1 ? 'chest' : b === 0 ? 'stomach' : b >= 11 ? 'leg' : 'arm';
+  function ragStart(P, vel, impulse, at, info) {
     const m = P.m, p = new Float32Array(RP * 3), q = new Float32Array(RP * 3);
     const put = (i, b, x, y, z) => { mp(tA, m, b * 16, x, y, z); p[i * 3] = tA[0]; p[i * 3 + 1] = tA[1]; p[i * 3 + 2] = tA[2]; };
     put(0, 0, 0, 0, 0); put(1, 3, 0, 0, 0); put(2, 4, 0, 0.1, 0);
@@ -265,7 +420,28 @@ const AN = (() => {
       for (let a = 0; a < 3; a++) q[a] -= impulse[a] * dt * 0.3;
     }
     const L = LINKS.map(([a, b]) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]));
-    P.rag = { p, q, L, t: 0, rest: 0 };
+    const zone = info && info.blast ? 'blast' : ZONE_OF(at || 0);
+    // knees buckle forward and the pelvis sinks; a leg hit drops the hit side first
+    mv(tB, m, 0, 0, 0, -1);
+    const bk = RAG.buckle[zone] || RAG.buckle.chest, legHit = zone === 'leg' ? (at <= 13 ? 10 : 13) : -1;
+    for (const kn of [10, 13]) { const s = legHit < 0 ? 1 : kn === legHit ? 1.6 : 0.4; for (let a = 0; a < 3; a++) q[kn * 3 + a] -= tB[a] * bk[0] * s * dt; }
+    q[1] += bk[1] * dt; q[9 * 3 + 1] += bk[1] * dt * 0.8; q[12 * 3 + 1] += bk[1] * dt * 0.8;
+    const PL = POST.map(([a, b]) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]));
+    P.rag = { p, q, L, PL, t: 0, rest: 0, tone: RAG.tone[zone] === undefined ? 0.25 : RAG.tone[zone], legHit, zone };
+  }
+  // knees bend forward only, elbows do not fold forward (body axes from the hips and the neck)
+  const hf = [0, 0, 0], hr = [0, 0, 0], hu = [0, 0, 0];
+  function hinge(p, a, k, c, dir, minD) {
+    const ao = a * 3, ko = k * 3, co = c * 3;
+    const ex = p[co] - p[ao], ey = p[co + 1] - p[ao + 1], ez = p[co + 2] - p[ao + 2], el = ex * ex + ey * ey + ez * ez || 1e-6;
+    const t = ((p[ko] - p[ao]) * ex + (p[ko + 1] - p[ao + 1]) * ey + (p[ko + 2] - p[ao + 2]) * ez) / el;
+    const bx = p[ko] - (p[ao] + ex * t), by = p[ko + 1] - (p[ao + 1] + ey * t), bz = p[ko + 2] - (p[ao + 2] + ez * t);
+    const d = (bx * hf[0] + by * hf[1] + bz * hf[2]) * dir;
+    if (d >= minD) return;
+    const s = (minD - d) * dir * 0.5;
+    p[ko] += hf[0] * s; p[ko + 1] += hf[1] * s; p[ko + 2] += hf[2] * s;
+    p[ao] -= hf[0] * s * 0.25; p[ao + 1] -= hf[1] * s * 0.25; p[ao + 2] -= hf[2] * s * 0.25;
+    p[co] -= hf[0] * s * 0.25; p[co + 1] -= hf[1] * s * 0.25; p[co + 2] -= hf[2] * s * 0.25;
   }
   function ragStep(P, dt) {
     const R = P.rag; if (!R) return;
@@ -280,7 +456,16 @@ const AN = (() => {
         motion += Math.abs(v);
       }
     }
+    const tone = R.tone > 0 ? Math.max(0, 1 - R.t / R.tone) * RAG.toneK : 0;
     for (let it = 0; it < 6; it++) {
+      if (tone > 0) for (let k = 0; k < POST.length; k++) {
+        const [a, b] = POST[k];
+        if (R.legHit >= 0 && (b === R.legHit + 1 || (a === R.legHit - 1 && b === R.legHit + 1))) continue; // the hit leg goes limp at once
+        const ao = a * 3, bo = b * 3;
+        const dx = p[bo] - p[ao], dy = p[bo + 1] - p[ao + 1], dz = p[bo + 2] - p[ao + 2], d = Math.hypot(dx, dy, dz) || 1e-4;
+        const s = (d - R.PL[k]) / d * 0.5 * tone;
+        p[ao] += dx * s; p[ao + 1] += dy * s; p[ao + 2] += dz * s; p[bo] -= dx * s; p[bo + 1] -= dy * s; p[bo + 2] -= dz * s;
+      }
       for (let k = 0; k < LINKS.length; k++) {
         const [a, b] = LINKS[k], ao = a * 3, bo = b * 3;
         const dx = p[bo] - p[ao], dy = p[bo + 1] - p[ao + 1], dz = p[bo + 2] - p[ao + 2], d = Math.hypot(dx, dy, dz) || 1e-4;
@@ -293,6 +478,12 @@ const AN = (() => {
         const s = (d - mn) / d * 0.5;
         p[ao] += dx * s; p[ao + 1] += dy * s; p[ao + 2] += dz * s; p[bo] -= dx * s; p[bo + 1] -= dy * s; p[bo + 2] -= dz * s;
       }
+      // hinges: forward from the hips and the neck (right x up)
+      hr[0] = p[36] - p[27]; hr[1] = p[37] - p[28]; hr[2] = p[38] - p[29];
+      hu[0] = p[3] - p[0]; hu[1] = p[4] - p[1]; hu[2] = p[5] - p[2];
+      crs(hf, hu, hr); nrm(hf);
+      hinge(p, 9, 10, 11, 1, 0); hinge(p, 12, 13, 14, 1, 0);
+      hinge(p, 3, 4, 5, -1, -0.03); hinge(p, 6, 7, 8, -1, -0.03);
       if (typeof W !== 'undefined') for (let i = 0; i < RP; i++) collide(p, q, i * 3, i === 2 ? 0.13 : 0.07);
     }
     R.rest = motion < 0.004 ? R.rest + dt : 0;
@@ -339,6 +530,7 @@ const AN = (() => {
       else { mv(tB, m, (bi + 1) * 16, 0, 0, -1); M4.trs(TM, tC[0], tC[1], tC[2], Math.atan2(-tB[0], -tB[2]), 0, 0); m.set(TM, (bi + 2) * 16); }
     }
     mp(P.eye, m, 64, EYE[0], EYE[1], EYE[2]);
+    joints(m);
   }
 
   // ------------------------------------------------ first-person motion
@@ -718,5 +910,5 @@ const AN = (() => {
     return { out: false };
   }
 
-  return { BONES, B, NB, HIT, EYE, UPPER, FORE, THIGH, SHIN, VM_UPPER, VM_FORE, Pose, pose, rayHit, boneCentre, ragStart, ragStep, viewModel, vmUpdate, VMS, VMK, RECOIL, magOffset, ik2, limb, mp };
+  return { BONES, B, NB, JOINTS, JB, joints, TP3, HIT, EYE, UPPER, FORE, THIGH, SHIN, VM_UPPER, VM_FORE, Pose, pose, rayHit, boneCentre, ragStart, ragStep, viewModel, vmUpdate, VMS, VMK, RECOIL, magOffset, ik2, limb, mp };
 })();

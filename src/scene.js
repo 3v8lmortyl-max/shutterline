@@ -187,20 +187,24 @@ const SC = (() => {
     for (const so of list) {
       if (so === skip || (!so.alive && !so.pose.rag)) continue;
       if (!GFX.sphereVisible(so.pos[0], so.pos[1] + 0.9, so.pos[2], 1.3)) continue;
-      GFX.drawSkin(MD.M.soldier[so.team], so.pose.m, { team: MD.TEAM[so.team] });
+      // round 5 hook: per-soldier kit variant and distance LOD from troops.js
+      if (TP.ready) GFX.drawSkin(TP.mesh(so, GFX.cam.eye, GFX.cam.fov), so.pose.m, { team: MD.TEAM[so.team], tint: TP.tintOf(so) });
+      else GFX.drawSkin(MD.M.soldier[so.team], so.pose.m, { team: MD.TEAM[so.team] });
       if (!so.alive) continue;
       gun(so.w, so.pose.w, { hand: so.pose.m.subarray(7 * 16, 8 * 16) });
       if (holding(so)) handNade(so.pose.m.subarray(10 * 16, 11 * 16));
     }
+    if (TP.ready && !RP.st.on) TP.drawBodies(false); // round 5 hook: bodies left by respawned soldiers
   }
   function shadows(list, eye) {
     if (!MD.ready) return;
     for (const so of list) {
       if (!so.alive && !so.pose.rag) continue;
       if (Math.abs(so.pos[0] - eye[0]) > 30 || Math.abs(so.pos[2] - eye[2]) > 30) continue;
-      GFX.shadowSkin(MD.M.soldier[so.team], so.pose.m);
+      GFX.shadowSkin(TP.ready ? TP.shadowMesh(so, eye) : MD.M.soldier[so.team], so.pose.m); // round 5 hook: shadow LOD
       if (so.alive) gun(so.w, so.pose.w, { shadow: true });
     }
+    if (TP.ready && !RP.st.on) TP.drawBodies(true, eye); // round 5 hook
   }
   const NM = new Float32Array(16), NQ = [0, 0, 0, 1];
   function nades(shadow, list = WP.nades) {
