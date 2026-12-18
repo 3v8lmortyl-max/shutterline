@@ -75,6 +75,7 @@
   else if (PREF.hd === undefined) PREF.hd = qname !== 'low';
 
   let ctx = null, t = 0, last = 0, ready = false, state = 'boot', paused = false, endT = 0, fpsN = 0, fpsT = 0, fps = 0;
+  const SCOPE = { on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0 };
   const CAM = { eye: [0, 2, 0], yaw: 0, pitch: 0, roll: 0, fov: 70 * DEG, b: null, land: 0, shake: 0, dYaw: 0, dPitch: 0, specT: 0, spec: null, deathYaw: 0, deathPitch: 0, deathInit: false, first: true };
   const SIZE = { w: 0, h: 0 };
   // ------------------------------------------------ full screen on phones and tablets: hides the browser's tabs and address bar.
@@ -560,6 +561,8 @@
   let pauseAt = 0;
   IN.on('pause', () => { if (TUI.editing) return; const n = performance.now(); if (n - pauseAt < 400) return; pauseAt = n; if (state === 'play') (paused ? resume() : pause()); });
   EV.on('end', () => { if (state === 'play') { state = 'ending'; endT = 2.8; } });
+  // your own shot kicks the scope's eye box (the shadow jumps and settles)
+  EV.on('fire', e => { if (e.so === MT.player && CAM.scoped) { SCOPE.vy -= 1.6 * (e.s.kick || 1); SCOPE.vx += (Math.random() - 0.5) * 0.8; SCOPE.t = Math.min(1, SCOPE.t + 0.25); } });
   IN.on('skip', () => RP.stop());
   $('kc').addEventListener('click', () => RP.stop());
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pause(); });
@@ -729,13 +732,26 @@
     CAM.lastYaw = CAM.yaw; CAM.lastPitch = CAM.pitch;
     if (Math.abs(CAM.dYaw) > 0.35 || Math.abs(CAM.dPitch) > 0.35) CAM.dYaw = CAM.dPitch = 0;
     const turnX = CAM.dYaw, turnY = CAM.dPitch;
+    // scope eye box (PUBG-like): the shadow follows turning, walking, breathing and recoil on a spring; it starts closed
+    // when the scope comes up and opens as the eye settles behind it
+    if (CAM.scoped) {
+      const S = SCOPE, sp = P ? Math.hypot(P.vel[0], P.vel[2]) : 0;
+      if (!S.on) { S.on = true; S.t = 1; S.x = 0; S.y = -0.06; S.vx = S.vy = 0; }
+      S.t = Math.max(Math.min(1, sp / 4) * 0.55, S.t - dt * 3.2);
+      const ix = clamp(-turnX / Math.max(dt, 1e-3) * 0.02, -0.14, 0.14), iy = clamp(turnY / Math.max(dt, 1e-3) * 0.02, -0.14, 0.14);
+      const bob = sp > 0.3 ? Math.sin(t * 7.5) * 0.012 * Math.min(1, sp / 4) : 0;
+      const tx = ix + Math.sin(t * 0.9) * 0.006 + bob, ty = iy + Math.sin(t * 0.63 + 1) * 0.006 + Math.abs(bob) * 0.6;
+      S.vx += ((tx - S.x) * 90 - S.vx * 12) * dt; S.vy += ((ty - S.y) * 90 - S.vy * 12) * dt;
+      S.x += S.vx * dt; S.y += S.vy * dt;
+      S.x = clamp(S.x, -0.2, 0.2); S.y = clamp(S.y, -0.2, 0.2);
+    } else SCOPE.on = false;
     const post = {
       body: bodyK, blur: fxK, prevB: camBasis(CAM.yaw - turnX, CAM.pitch - turnY, CAM.roll),
       lens: CAM.scoped ? 0 : lerp(0.025, 0.01, ads) * fxK, chroma: (CAM.scoped ? 0.0004 : 0.0009) * fxK, vignette: 0.2 + FX.V.supp * 0.25 + (kc ? 0.12 : playing && !P.alive ? 0.3 : 0),
       // night maps let auto exposure open further and show more sensor noise
       grain: ((0.022 + FX.V.supp * 0.03) * fxK + 0.008 + (kc ? 0.025 : 0)) * (ctx.def.grain || 1), expComp: 1.0, expMax: expMax(), time: t, bloom: 0.04, dt,
       hurt: playing && P.alive ? clamp((55 - hp) / 55, 0, 1) * 0.85 + FX.V.hurt * 0.25 : 0, flash: FX.V.flash, desat: kc ? 0.22 + FX.V.supp * 0.25 : playing && !P.alive ? 0.75 : FX.V.supp * 0.25,
-      scope: CAM.scoped ? 0.435 : 0,
+      scope: CAM.scoped ? 0.435 : 0, scopeX: SCOPE.x, scopeY: SCOPE.y, scopeT: SCOPE.t,
     };
     const vmFov = lerp(64, 54, ads) * DEG;
     SC.frame({
@@ -772,7 +788,7 @@
 
   // ------------------------------------------------ debug hook for tests and screenshots
   window.__sl = {
-    paused: false, q: qname,
+    paused: false, q: qname, scope: SCOPE,
     get state() { return state; }, get ready() { return ready; }, get ctx() { return ctx; },
     // start a match now; o overrides the preferences for this match
     start(o = {}) { Object.assign(PREF, o); startMatch(); return this.stats(); },

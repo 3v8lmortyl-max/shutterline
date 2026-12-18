@@ -20,7 +20,7 @@ const AU = (() => {
     wet: { out: 0.42, small: 0.5, mid: 0.72, hall: 0.9 },   // each space's reverb level while you are in it
     // [gain, low-pass Hz] for a space's reverb heard from another space: a room heard from outside, the yard heard from inside, room to room
     leak: { inOut: [0.32, 1100], outIn: [0.42, 2600], inIn: [0.16, 700] },
-    irLen: { out: 2.4, small: 0.6, mid: 1.6, hall: 2.6 }, irLite: 0.7, // reverb lengths (s); phones use irLite of them
+    irLen: { out: 2.4, small: 0.6, mid: 1.6, hall: 2.6 }, irLite: 0.5, // reverb lengths (s); phones use irLite of them
     echo: { rays: 8, raysLite: 6, max: 160, near: 7, g0: 0.3, d0: 4, every: 0.2 }, // geometric echoes off the walls around you
     occl: { maxDb: 42, diffDb: 4, floor: 0.05 },  // walls: most loss, least loss of a path bent round a corner or over cover, quietest gain
     agc: { thr: -20, knee: 12, ratio: 2.5, att: 0.003, rel: 0.38, make: 1.3 }, // body cam mic AGC; make = make-up gain
@@ -268,11 +268,16 @@ const AU = (() => {
   async function recordedFoley() {
     if (typeof SFXD === 'undefined' || !SFXD.foley) return false;
     const D = await decodeStrip(SFXD.foley.mp3, SFXD.foley.lead); if (!D) return false;
-    const MAP = { ak_magout: 'magOut_ak', ak_magin: 'magIn_ak', ak_bolt: 'bolt_ak', rifle_magout: 'magOut', rifle_magin: 'magIn', rifle_bolt: 'bolt', dry: 'dry', brass_hard: 'brass_hard', flesh: 'imp_flesh', hit: 'hit' };
+    const MAP = { ak_magout: 'magOut_ak', ak_magin: 'magIn_ak', ak_bolt: 'bolt_ak', rifle_magout: 'magOut', rifle_magin: 'magIn', rifle_bolt: 'bolt', dry: 'dry', brass_hard: 'brass_hard', flesh: 'imp_flesh', hit: 'hit', step_hard: 'step_hard', step_dirt: 'step_dirt', step_metal: 'step_metal', step_dirt_run: 'step_dirt_run', step_grate_run: 'step_grate_run' };
     for (const k in MAP) {
       const c = SFXD.foley.clips[k]; if (!c) continue;
       BUF[MAP[k]] = c.map(cl => { const s = D.cut(cl), x = new Float32Array(s.length + len(0.01)); x.set(s); fade(x, 0.012); peak([x], 0.85); return mk([x]); });
     }
+    // footsteps (boots): concrete for every hard floor, gravel for dirt and salt, steel plate for metal and grates; running takes
+    // where recorded (gravel, grating)
+    const alias = { step_wood: 'step_hard', step_soft: 'step_hard', step_salt: 'step_dirt', step_grate: 'step_metal', step_salt_run: 'step_dirt_run', step_metal_run: 'step_grate_run' };
+    for (const k in alias) if (BUF[alias[k]]) BUF[k] = BUF[alias[k]];
+    st.recSteps = !!BUF.step_hard;
     // bullets into bodies, heard in the world: the same takes for every weight of round
     for (const w of ['l', 'm', 'h']) if (BUF.imp_flesh) BUF['imp_flesh_' + w] = BUF.imp_flesh;
     if (BUF.brass_hard) for (const k of ['metal', 'grate', 'wood']) BUF['brass_' + k] = BUF.brass_hard;
@@ -382,10 +387,10 @@ const AU = (() => {
     crouch: [0.35, x => { rustle(x, 0, 0.28, 0.8); rattle(x, len(0.06), 0.15, 0.12); thud(x, len(0.18), 70, 0.03, 0.25); }],
     // footsteps from the chest cam: the thump through the body, the kit bouncing on the vest, a scuff when running
     bodyStep: [0.18, x => { thud(x, 0, rr(55, 70), 0.04, 1, 30); }],
-    gearStep: [0.3, x => { rattle(x, 0, 0.08, 0.25); rustle(x, 0, 0.14, 0.45); modes(x, [[rr(1800, 2400), 0.02, 0.06]], len(rr(0.01, 0.05))); }],
+    gearStep: [0.3, x => { rattle(x, 0, 0.08, 0.25); rustle(x, 0, 0.14, 0.45); }], // kit on the vest: no tone (it rang with every step)
     scuff_hard: [0.25, x => { scrape(x, 0, rr(2200, 3000), 0.12, 0.35); for (let j = 0; j < 10; j++) grain(x, len(rr(0, 0.12)), rr(3000, 6500), 0.002, 0.04); }],
     scuff_dirt: [0.3, x => { for (let j = 0; j < 45; j++) grain(x, len(rr(0, 0.2)), rr(1200, 5000), 0.003, rr(0.02, 0.07)); burst(x, 0, 1500, 0.6, 0.004, 0.05, 0.25); }],
-    scuff_metal: [0.3, x => { scrape(x, 0, 1600, 0.1, 0.3); modes(x, [[rr(450, 520), 0.08, 0.08], [rr(1000, 1150), 0.05, 0.05]], len(0.02)); }],
+    scuff_metal: [0.3, x => { scrape(x, 0, 1600, 0.1, 0.3); }],
   };
   function brass() { return mono(0.15, x => { const k = rr(0.85, 1.2); modes(x, [[3200 * k, 0.006, 0.2], [5600 * k, 0.004, 0.1]]); burst(x, 0, 6000, 0.7, 0.0001, 0.001, 0.3); }, 0.5); }
   function horn() {
@@ -654,7 +659,9 @@ const AU = (() => {
     if (ready || ac) return;
     const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
     if (!AC) return;
-    try { ac = new AC({ latencyHint: 'interactive' }); } catch (e) { return; }
+    const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+    // phones: a bigger output buffer, so a busy frame cannot starve the sound card (heard as the sound breaking up)
+    try { ac = new AC({ latencyHint: coarse ? 'playback' : 'interactive' }); } catch (e) { return; }
     SR = ac.sampleRate; setMap({ rooms: rooms || [] });
     // phones and small CPUs: shorter reverbs and fewer echo taps
     LITE = (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches) || ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 8) <= 4;
@@ -760,7 +767,7 @@ const AU = (() => {
       env = envAt(o.p);
       if (o.speed) delay += d / 343;
     }
-    if (vol < 0.003 || (st.voices > 56 && vol < 0.2)) return null;
+    if (vol < 0.003 || (st.voices > (LITE ? 28 : 56) && vol < 0.2) || st.voices > (LITE ? 48 : 96)) return null;
     const src = ac.createBufferSource(); src.buffer = buf;
     src.playbackRate.value = (o.rate || 1) * (1 + (rnd() - 0.5) * (o.jit === undefined ? 0.06 : o.jit));
     let node = src;
@@ -862,11 +869,12 @@ const AU = (() => {
     if (me(e.so)) {
       // the cam sits on your chest: your own steps come with the thump through the body and the kit bouncing on the vest
       st.foot = -st.foot;
-      play('step_' + kind, { vol: 0.11 + loud * 0.11, pan: 0.1 * st.foot, rate: loud > 0.9 ? 0.95 : loud < 0.3 ? 1.06 : 1, rev: 0.08 });
+      const run = loud > 0.9 && BUF['step_' + kind + '_run'] ? '_run' : '';
+      play('step_' + kind + run, { vol: (0.11 + loud * 0.11) * (st.recSteps ? 1.6 : 1), pan: 0.1 * st.foot, rate: st.recSteps ? 1 : loud > 0.9 ? 0.95 : loud < 0.3 ? 1.06 : 1, jit: 0.08, rev: 0.08 });
       play('bodyStep', { vol: 0.04 + loud * 0.08, jit: 0.1 });
       if (loud > 0.3) play('gearStep', { vol: 0.02 + loud * loud * 0.1, delay: rr(0.02, 0.05), jit: 0.12 });
-      if (loud > 0.9 && rnd() < 0.5 && kind !== 'water') play(kind === 'dirt' || kind === 'salt' ? 'scuff_dirt' : kind === 'metal' || kind === 'grate' ? 'scuff_metal' : 'scuff_hard', { vol: 0.07, delay: 0.03 });
-    } else play('step_' + kind, { p: e.so.pos, vol: 0.25 + loud * 0.75, ref: 2.5, max: 32, rev: 0.15, rate: loud > 0.9 ? 0.95 : 1 });
+      if (!st.recSteps && loud > 0.9 && rnd() < 0.5 && kind !== 'water') play(kind === 'dirt' || kind === 'salt' ? 'scuff_dirt' : kind === 'metal' || kind === 'grate' ? 'scuff_metal' : 'scuff_hard', { vol: 0.07, delay: 0.03 });
+    } else play('step_' + kind + (loud > 0.9 && BUF['step_' + kind + '_run'] ? '_run' : ''), { p: e.so.pos, vol: 0.25 + loud * 0.75, ref: 2.5, max: 32, rev: 0.15, jit: 0.08 });
   });
   onShow('land', e => soPlay(e.so, 'land', clamp(e.v / 8, 0.3, 1), { rev: 0.1 }));
   onShow('jump', e => soPlay(e.so, 'jump', 0.6));
@@ -984,7 +992,7 @@ const AU = (() => {
     } else { clothG.gain.setTargetAtTime(0, t, 0.1); st.exert = 0; st.wasAds = st.wasCr = undefined; }
     if (inMatch) {
       st.gullT -= dt;
-      if (st.gullT < 0 && coast) { st.gullT = rr(9, 22); play('gull', { p: [rr(-40, 40), rr(14, 24), rr(-60, -44)], vol: 0.5, ref: 30, max: 140, occl: false, jit: 0.15 }); }
+      // (sea gull calls removed: their synthesized cries read as a bird noise inside the hall)
       if (st.gullT < 0 && !coast) {
         st.gullT = rr(10, 26);
         if (rnd() < 0.3) play('freight', { p: [rr(-120, 120), 6, rr(60, 140) * (rnd() < 0.5 ? -1 : 1)], vol: 0.6, ref: 60, max: 400, occl: false, jit: 0.03 });

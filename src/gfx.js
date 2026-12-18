@@ -612,6 +612,7 @@ uniform vec4 uC1; // xy rolling shutter shift per frame height, z image circle d
 uniform vec4 uC2; // x highlight shoulder gain, y black lift, z halation, w cover-glass dirt
 uniform vec4 uC3; // x sharpening, y compression blocks, z colour share of the noise, w light shafts on
 uniform vec4 uC4; // x screen reflections on, y weapon depth slice, zw texel
+uniform vec4 uS0; // scope: xy eye-box shadow offset, z how tight the eye box is (0 settled, 1 just raised or moving), w unused
 uniform vec4 uPj; // projection x m[0], y m[5]
 in vec2 vUV; out vec4 oC;
 vec3 tap(vec2 uv) { return texture(uTex, uv).rgb; }
@@ -696,8 +697,16 @@ void main() {
   col *= 1.0 - uP0.z * vr * vr * (0.6 + 0.4 * vr * vr);
   float cf = smoothstep(uC1.w, 1.06, vr); col *= 1.0 - uC1.z * cf * cf;
   if (uP2.w > 0.0) {
-    float d = length(c);
-    col *= smoothstep(uP2.w + 0.004, uP2.w - 0.012, d);
+    // a rifle scope as the eye sees it: the tube's black ring, the lens darkening toward its rim, and the eye-box shadow, a
+    // crescent of black that slides in from the side the eye drifts to (sway, turning, walking, recoil) and closes in while
+    // the scope is still coming up to the eye
+    float R = uP2.w, d = length(c);
+    col *= 1.0 - 0.38 * smoothstep(R * 0.62, R, d);
+    // a thin bright rim of the eyepiece glass (under the shadow), then the shadow and the tube
+    col += vec3(0.05, 0.06, 0.07) * (1.0 - smoothstep(0.0, 0.006, abs(d - R + 0.004))) * (1.0 - uS0.z);
+    float Rs = R * (1.0 - 0.3 * uS0.z), ds = length(c - uS0.xy);
+    col *= 1.0 - smoothstep(Rs - 0.05 - 0.04 * uS0.z, Rs + 0.012, ds);
+    col *= smoothstep(R + 0.004, R - 0.012, d);
   }
   // lifted blacks: a small sensor never reaches true black
   col = col * (1.0 - uC2.y) + uC2.y;
@@ -1433,6 +1442,7 @@ void main() {
     gl.uniform4f(pr.u.uP0, lens, lerp(post.chroma, post.scope ? post.chroma : C.chroma, body), post.vignette, post.grain * lerp(1, C.noise[bt], body));
     gl.uniform4f(pr.u.uP1, 0, 0, caps.ldr ? 1 : post.expComp, post.time || 0);
     gl.uniform4f(pr.u.uP2, post.hurt || 0, post.flash || 0, post.desat || 0, post.scope || 0);
+    if (pr.u.uS0) gl.uniform4f(pr.u.uS0, post.scopeX || 0, post.scopeY || 0, post.scopeT || 0, 0);
     gl.uniform4f(pr.u.uP3, st.w / st.h, (lk.bloom !== undefined ? lk.bloom : post.bloom) + C.bloom * body, caps.ldr ? -1 : (post.expMin || 0.35), caps.ldr ? -1 : (post.expMax || 4.5));
     // camera turn since the last frame (post.prevB: the last frame's basis) -> blur and rolling shutter
     const fdt = Math.max(post.dt || 0.016, 1 / 240), pb = post.prevB, blurK = post.blur === undefined ? 1 : post.blur;

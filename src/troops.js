@@ -10,7 +10,7 @@ const TP = (() => {
   // ------------------------------------------------ tunables (one place)
   const TUNE = {
     // effective distance (metres at the default 62 degree view) where LOD 1 and LOD 2 take over, per tier: low, medium, high
-    lod1: [7, 13, 20], lod2: [22, 36, 55],
+    lod1: [9, 18, 26], lod2: [28, 48, 70], // the detailed body is kept further out (enemies read better at fighting range)
     shadowLod: 1, shadowFar: 12, // shadows never need the close mesh
     variants: 4,
     tintVar: 0.07, // per-soldier brightness spread of the whole kit
@@ -24,7 +24,7 @@ const TP = (() => {
   // team palettes: blue wears grey-blue and black, red wears sand and coyote; the camo layer carries the pattern
   const PAL = {
     blue: {
-      camo: 'camoBlue', cloth: [[0.74, 0.77, 0.82], [0.64, 0.68, 0.74], [0.8, 0.82, 0.86], [0.7, 0.73, 0.78]],
+      camo: 'camoBlue', cloth: [[0.577, 0.601, 0.64], [0.499, 0.53, 0.577], [0.624, 0.64, 0.671], [0.546, 0.569, 0.608]],
       gear: [[0.34, 0.38, 0.43], [0.16, 0.17, 0.18], [0.42, 0.45, 0.48], [0.28, 0.32, 0.36]],
       helm: [[0.3, 0.33, 0.37], [0.17, 0.18, 0.19], [0.36, 0.38, 0.41], [0.24, 0.26, 0.28]],
       face: [[0.12, 0.12, 0.13], [0.16, 0.17, 0.18], [0.1, 0.1, 0.11], [0.2, 0.21, 0.23]],
@@ -32,7 +32,7 @@ const TP = (() => {
       boot: [[0.16, 0.15, 0.14], [0.12, 0.12, 0.12], [0.2, 0.19, 0.18], [0.14, 0.14, 0.14]],
     },
     red: {
-      camo: 'camoTan', cloth: [[1.0, 0.97, 0.92], [0.96, 0.92, 0.84], [1.0, 1.0, 0.95], [0.92, 0.9, 0.82]],
+      camo: 'camoTan', cloth: [[0.7, 0.679, 0.644], [0.672, 0.644, 0.588], [0.7, 0.7, 0.665], [0.644, 0.63, 0.574]],
       gear: [[0.62, 0.52, 0.37], [0.42, 0.42, 0.3], [0.68, 0.58, 0.42], [0.52, 0.45, 0.33]],
       helm: [[0.56, 0.48, 0.35], [0.38, 0.38, 0.28], [0.6, 0.52, 0.39], [0.48, 0.42, 0.31]],
       face: [[0.12, 0.12, 0.12], [0.36, 0.33, 0.26], [0.5, 0.44, 0.33], [0.13, 0.13, 0.12]],

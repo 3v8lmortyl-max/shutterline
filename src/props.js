@@ -1018,7 +1018,11 @@ const PROP = (() => {
     for (let x = x0 + 0.3; x < x1; x += 1.2) ob.pushT(x, h - 0.12, z, 0, 0, 0).pushT(0, 0, 0, 0, PI / 2, 0).cyl(0.05, -hw, hw, 8).pop().pop();
     // motor box
     ob.mat('paint', C.blue).box(x1 - 0.6, 0.2, z + hw + 0.08, x1 - 0.1, 0.65, z + hw + 0.5);
-    ctx.W.add(x0, 0, z - hw - 0.08, x1, h + 0.05, z + hw + 0.08, 'metal', W.BLOCK, 'conveyor');
+    // the belt and its side rails stop bullets; the open frame below only stops you walking through (bullets and sight pass
+    // between the legs, which used to be one solid box: shots stopped on nothing)
+    ctx.W.add(x0, h - 0.25, z - hw - 0.08, x1, h + 0.05, z + hw + 0.08, 'metal', W.BLOCK, 'conveyor');
+    ctx.W.add(x0, 0, z - hw - 0.08, x1, h - 0.25, z + hw + 0.08, 'metal', W.SOLID, 'conveyor');
+    ctx.W.add(x1 - 0.6, 0.2, z + hw + 0.08, x1 - 0.1, 0.65, z + hw + 0.5, 'metal', W.BLOCK, 'conveyor');
   }
   function hopper(ctx, x, z, o = {}) {
     const b = ctx.lm, ob = ctx.obj, s = 1.5, y0 = 2.3, y1 = 3.7, y2 = 5.0;
@@ -1043,7 +1047,9 @@ const PROP = (() => {
     }
     ob.box(x - s, 1.4, z - s - 0.06, x + s, 1.5, z - s + 0.06); ob.box(x - s, 1.4, z + s - 0.06, x + s, 1.5, z + s + 0.06);
     ctx.W.add(x - s, y1, z - s, x + s, y2, z + s, 'metal', W.BLOCK, 'hopper');
-    ctx.W.add(x - 0.8, y0 - 0.5, z - 0.8, x + 0.8, y1, z + 0.8, 'metal', W.BLOCK, 'hopper');
+    // the funnel narrows to the outlet: a stack of boxes that follows it (one box used to fill the air beside the funnel)
+    ctx.W.add(x - o_ - 0.05, y0 - 0.5, z - o_ - 0.05, x + o_ + 0.05, y0, z + o_ + 0.05, 'metal', W.BLOCK, 'hopper');
+    for (let k = 0; k < 4; k++) { const ya = lerp(y0, y1, k / 4), yb = lerp(y0, y1, (k + 1) / 4), w = lerp(o_, s, (k + 0.5) / 4); ctx.W.add(x - w, ya, z - w, x + w, yb, z + w, 'metal', W.BLOCK, 'hopper'); }
   }
   // noisy salt or gravel heap; collision is a short stack of boxes
   function heap(ctx, x, z, r, h, seed = 1, o = {}) {

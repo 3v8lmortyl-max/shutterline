@@ -7,7 +7,7 @@
 //    folder (it holds several shots per recording, separated by silence): the cleanest unclipped shot of each recording.
 // Needs ffmpeg on the PATH. usage: node tools/sfx.mjs [--firearms <Prepared SFX Library dir>]
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -168,7 +168,8 @@ const S2 = strip(near, 44100, 128), S3 = strip(far, 24000, 48);
 // recorded foley (Freesound, CC0): reloads, bolts, the dry click, brass on concrete, bullets into bodies. Every take of a name
 // (name.ogg, name_2.ogg, ...) goes in as a variant.
 const FS = join(root, 'assets', 'sfx', 'freesound'), foley = {};
-for (const k of ['ak_magout', 'ak_magin', 'ak_bolt', 'rifle_magout', 'rifle_magin', 'rifle_bolt', 'dry', 'brass_hard', 'flesh', 'hit']) {
+const FNAMES = [...new Set(readdirSync(FS).filter(f => f.endsWith('.ogg')).map(f => f.replace(/\.ogg$/, '').replace(/_\d+$/, '')))].sort();
+for (const k of FNAMES) {
   const list = []; if (existsSync(join(FS, k + '.ogg'))) list.push(pcmOf(join(FS, k + '.ogg'), 44100));
   for (let i = 2; existsSync(join(FS, `${k}_${i}.ogg`)); i++) list.push(pcmOf(join(FS, `${k}_${i}.ogg`), 44100));
   if (list.length) foley[k] = list.map(y => { const g = 0.89 / peakOf(y); return y.map(v => v * g); });
