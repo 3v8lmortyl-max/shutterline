@@ -7,7 +7,8 @@ tex/: scanned materials from Poly Haven (https://polyhaven.com), CC0 1.0 public 
 (https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; it is given anyway.
 Each was downloaded as its 2K JPG maps (diffuse, OpenGL normal, and AO/roughness/metal) and converted by
 tools/hd/tex.mjs: resized to 1024 pixels, colour matched to the generated material it replaces, and GPU-compressed
-(.bc.bin for desktops, .etc.bin for phones).
+(.bc.bin for desktops, .etc.bin for phones). The game uses these scans on every map (Ferrous Sidings too); the light in
+light.bin is only for Saltworks. hessian_230 was 2048 x 2036 pixels and was stretched to 2048 x 2048 first.
 
 | File prefix          | Poly Haven page                                | Replaces the generated layer          |
 |----------------------|------------------------------------------------|---------------------------------------|
@@ -25,3 +26,6 @@ tools/hd/tex.mjs: resized to 1024 pixels, colour matched to the generated materi
 | gravel_floor         | https://polyhaven.com/a/gravel_floor           | gravel                                |
 | plywood              | https://polyhaven.com/a/plywood                | plywood                               |
 | dense_sand           | https://polyhaven.com/a/dense_sand             | salt (salt piles and crust)           |
+| metal_plate          | https://polyhaven.com/a/metal_plate            | tread (diamond tread plate on stairs and landings; used as greyscale) |
+| metal_plate_02       | https://polyhaven.com/a/metal_plate_02         | plate (steel plate on roofs and decks)  |
+| hessian_230          | https://polyhaven.com/a/hessian_230            | sandbag (sandbag walls)                 |

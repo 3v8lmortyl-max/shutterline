@@ -754,7 +754,7 @@
     player: () => { const P = MT.player; return P ? { pos: P.pos.slice(), yaw: P.yaw, pitch: P.pitch, hp: P.hp, alive: P.alive, ammo: P.w && P.w.ammo, weapon: P.w && P.w.s.id, k: P.st.k, d: P.st.d } : null; },
     pause, resume, home, prefs: PREF, CAM, fs: FS,
     // the modules themselves, for tests and debugging
-    mod: { GFX, TG, BK, HD, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
+    mod: { GFX, TG, BK, HD, SCAN, W, MAP, SC, MD, AN, WP, FX, AU, IN, TUI, SO, NAV, BOT, MT, HUD, EV, RP, CR },
   };
   boot();
 })();

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { icon } from './icons.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const ORDER = ['util', 'glsl', 'gfx', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'bake', 'hd', 'models', 'anim', 'weapons', 'fx', 'sfxdata', 'skydata', 'audio', 'input', 'touchui', 'soldier', 'nav', 'bots', 'match', 'replay', 'career', 'scene', 'hud', 'main'];
+export const ORDER = ['util', 'glsl', 'gfx', 'texgen', 'geo', 'world', 'props', 'map', 'yard', 'bake', 'hd', 'scan', 'models', 'anim', 'weapons', 'fx', 'sfxdata', 'skydata', 'audio', 'input', 'touchui', 'soldier', 'nav', 'bots', 'match', 'replay', 'career', 'scene', 'hud', 'main'];
 // Windows checkouts may turn LF into CRLF; normalise so the build is the same on every machine.
 const src = n => readFileSync(join(here, 'src', n + '.js'), 'utf8').replace(/\r\n/g, '\n');
 let js = ORDER.map(n => `// ==== ${n}.js ====\n` + src(n)).join('\n');

@@ -304,8 +304,16 @@ const PROP = (() => {
     ctx.col(-s - 0.04, 0, -s - 0.04, s + 0.04, h, s + 0.04, 'salt', W.BLOCK, 'bag');
     ctx.end();
   }
-  function barrel(ctx, x, y, z, o = {}) {
-    const b = ctx.obj; ctx.at(x, y, z, o.yaw || 0);
+  // the scanned barrel whose paint is nearest to a tint (all four are 0.88 m drums, like the procedural one)
+  const DRUMS = [['barrelBlue', C.blue], ['barrelGreen', C.green], ['barrelYellow', C.yellow], ['barrelRed', C.oxide], ['barrelRed', C.red], ['barrelGreen', C.olive]];
+  const drumFor = t => { let best = DRUMS[3][0], bd = 1e9; for (const [id, c] of DRUMS) { const d = (c[0] - t[0]) ** 2 + (c[1] - t[1]) ** 2 + (c[2] - t[2]) ** 2; if (d < bd) { bd = d; best = id; } } return best; };
+  // turn of a scan placed at (x, z): fixed for a spot, different between spots
+  const spin = (x, z, k = 0) => hash3(Math.round(x * 31), Math.round(z * 31), 77 + k) * TAU;
+  // (map helpers pass a yaw before the options: barrel(ctx, x, y, z, yaw, o) works too)
+  function barrel(ctx, x, y, z, o = {}, o2) {
+    if (typeof o === 'number') o = Object.assign({ yaw: o }, o2 || {});
+    const b = ctx.rep; ctx.at(x, y, z, o.yaw || 0);
+    ctx.dress(drumFor(o.tint || C.blue), 0, 0, 0, spin(x, z));
     const r = 0.29, h = 0.88;
     b.mat('paint', o.tint || C.blue);
     const prof = [[r - 0.01, 0], [r, 0.03], [r, 0.28], [r + 0.012, 0.29], [r + 0.012, 0.31], [r, 0.32], [r, 0.56], [r + 0.012, 0.57], [r + 0.012, 0.59], [r, 0.6], [r, h - 0.03], [r - 0.012, h]];
@@ -317,7 +325,10 @@ const PROP = (() => {
     ctx.end();
   }
   function jersey(ctx, x, y, z, yaw, len = 3, o = {}) {
-    const b = ctx.lm; ctx.at(x, y, z, yaw);
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    // scanned: precast road barriers end to end (1.55 m each, scaled to the run), every other one turned around
+    { const n = Math.max(1, Math.round(len / 1.5)), seg = len / n;
+      for (let i = 0; i < n; i++) ctx.dress('barrier', -len / 2 + seg * (i + 0.5), 0, 0, (i & 1 ? PI : 0) + (hash3(i, Math.round(x * 7 + z * 13), 5) - 0.5) * 0.04, { s: seg / 1.55 }); }
     b.mat('concrete', o.tint || [0.95, 0.93, 0.88]);
     const prof = [[-0.3, 0], [0.3, 0], [0.3, 0.08], [0.17, 0.33], [0.1, 0.85], [-0.1, 0.85], [-0.17, 0.33], [-0.3, 0.08]];
     // profile is in (z, y); extrude along x
@@ -382,8 +393,10 @@ const PROP = (() => {
     ctx.end();
   }
   function tires(ctx, x, y, z, n = 4) {
-    const b = ctx.obj; ctx.at(x, y, z, 0);
+    const b = ctx.rep; ctx.at(x, y, z, 0);
     b.mat('rubber');
+    // scanned: worn car tyres scaled up to these truck tyres (0.6 m -> 0.84 m)
+    for (let i = 0; i < n; i++) ctx.dress('tyre', Math.sin(i * 2.1) * 0.05, i * 0.226, Math.cos(i * 1.7) * 0.05, i * 0.7 + spin(x, z), { s: 1.4 });
     for (let i = 0; i < n; i++) {
       b.pushT(Math.sin(i * 2.1) * 0.05, i * 0.24, Math.cos(i * 1.7) * 0.05, i * 0.7);
       b.lathe([[0.25, 0], [0.38, 0.01], [0.42, 0.12], [0.38, 0.23], [0.25, 0.24], [0.24, 0.12], [0.25, 0]], 14);
@@ -756,9 +769,145 @@ const PROP = (() => {
     cb.uv();
   }
 
+
+  // ------------------------------------------------ scanned dressing (HD pack, see scan.js) and the clutter of a worn site
+  // Props with bulk get a procedural stand-in (ctx.rep) and collision, so the game is the same with or without the pack;
+  // small dressing that you walk over (stones, rocks, twigs, manhole covers) has neither and only shows with the pack.
+  // A wall-mounted electrical cabinet; its back is on local -z (put it with that side to the wall)
+  function utilityBox(ctx, x, y, z, yaw, o = {}) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('paint', o.tint || [0.42, 0.48, 0.4]).box(-0.46, 0, -0.21, 0.46, 1.12, 0.21);
+    b.mat('galv').box(-0.44, 0.08, 0.21, -0.01, 1.04, 0.225).box(0.01, 0.08, 0.21, 0.44, 1.04, 0.225);
+    ctx.col(-0.46, 0, -0.21, 0.46, 1.12, 0.21, 'metal', W.BLOCK, 'ubox');
+    ctx.dress('ubox', 0, 0, 0, o.face || 0);
+    ctx.end();
+  }
+  // black rubbish bags heaped against something
+  function trashBags(ctx, x, y, z, yaw, n = 3) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('tarp', [0.09, 0.09, 0.1]);
+    for (let i = 0; i < n; i++) {
+      const lx = (i - (n - 1) / 2) * 0.46 + Math.sin(i * 2.3) * 0.06, lz = Math.cos(i * 1.9) * 0.1;
+      b.pushT(lx, 0, lz, i * 1.3, 0, 0, 1).lathe([[0.001, 0], [0.2, 0.03], [0.26, 0.2], [0.22, 0.42], [0.1, 0.52], [0.04, 0.56], [0.001, 0.57]], 9).pop();
+      ctx.dress('trash', lx, 0, lz, i * 1.3 + spin(x, z, i), { s: 0.95 + (i % 2) * 0.1 });
+    }
+    ctx.col(-n * 0.23 - 0.05, 0, -0.27, n * 0.23 + 0.05, 0.55, 0.27, 'cloth', W.BLOCK, 'bags');
+    ctx.end();
+  }
+  // wooden crate with a lid (1.17 x 0.47 x 0.53 m), long along local z
+  function woodCrate(ctx, x, y, z, yaw) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('wood', [0.8, 0.7, 0.6]).box(-0.26, 0, -0.58, 0.26, 0.44, 0.58);
+    ctx.col(-0.27, 0, -0.59, 0.27, 0.46, 0.59, 'wood', W.BLOCK, 'crate');
+    ctx.dress('crate', 0, 0.03, 0, 0);
+    ctx.end();
+  }
+  // cardboard boxes, stacked and knocked about
+  function cartons(ctx, x, y, z, yaw, n = 3) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('cardboard');
+    const at = [[-0.2, 0, 0, 0], [0.22, 0, 0.05, 0.2], [-0.02, 0.34, 0.02, -0.25], [-0.25, 0.34, -0.06, 0.6]].slice(0, n);
+    for (const [lx, ly, lz, r] of at) { b.pushT(lx, ly, lz, r).box(-0.19, 0, -0.26, 0.19, 0.34, 0.26).pop(); ctx.dress('carton', lx, ly, lz, r); }
+    ctx.col(-0.5, 0, -0.35, 0.5, n > 2 ? 0.68 : 0.34, 0.35, 'cloth', W.BLOCK, 'cartons');
+    ctx.end();
+  }
+  // tall precast barrier blocks (1.57 x 1.11 x 0.44 m) end to end along local x
+  function blockRow(ctx, x, y, z, yaw, n = 2) {
+    const b = ctx.rep; ctx.at(x, y, z, yaw);
+    b.mat('concrete', [0.85, 0.83, 0.78]);
+    const prof = [[-0.22, 0], [0.22, 0], [0.22, 0.12], [0.1, 0.45], [0.08, 1.11], [-0.08, 1.11], [-0.1, 0.45], [-0.22, 0.12]];
+    for (let i = 0; i < n; i++) {
+      const cx = (i - (n - 1) / 2) * 1.6;
+      b.pushT(cx, 0, 0).prism(prof, -0.78, 0.78).pop();
+      ctx.dress('barrier2', cx, 0, 0, (i & 1 ? PI : 0) + (hash3(i, Math.round(x * 5 + z * 3), 9) - 0.5) * 0.05);
+    }
+    ctx.col(-n * 0.8, 0, -0.22, n * 0.8, 1.11, 0.22, 'concrete', W.BLOCK, 'blocks');
+    ctx.end();
+  }
+  // a dead tree grown up in a neglected corner: bare trunk, h metres tall
+  function deadTree(ctx, x, z, h = 5, yaw = 0) {
+    const b = ctx.rep; ctx.at(x, 0, z, yaw);
+    const k = h / 2;
+    b.mat('wood', [0.55, 0.52, 0.48]).tube([[0, -0.1, 0], [0.03 * k, h * 0.5, 0.02 * k], [-0.02 * k, h * 0.95, 0.04 * k]], [0.15 * k, 0.1 * k, 0.04 * k], 7);
+    b.tube([[0.02 * k, h * 0.55, 0], [0.25 * k, h * 0.75, 0.1 * k]], [0.05 * k, 0.015 * k], 5);
+    b.tube([[0, h * 0.7, 0.02 * k], [-0.2 * k, h * 0.85, -0.12 * k]], [0.04 * k, 0.012 * k], 5);
+    ctx.col(-0.11 * k, 0, -0.11 * k, 0.11 * k, h * 0.9, 0.11 * k, 'wood', W.BLOCK, 'tree');
+    // scanned: a broken dead trunk stood upright (3 m, scaled), with bundles of dry branches near its top
+    ctx.dress('snag', 0, 0, 0, 0, { s: h / 3.0 });
+    ctx.dress('branches', 0.05 * k, h * 0.6, 0, 0.3, { pitch: -0.95, s: 0.85 * Math.min(1.3, k), noContact: true });
+    ctx.dress('branches', -0.04 * k, h * 0.76, 0.03 * k, 2.4, { pitch: -1.15, s: 0.7 * Math.min(1.3, k), noContact: true });
+    ctx.end();
+  }
+  // a fallen trunk lying along local x (4 m)
+  function log(ctx, x, z, yaw) {
+    const b = ctx.rep; ctx.at(x, 0, z, yaw);
+    b.mat('wood', [0.5, 0.45, 0.4]).tube([[-2.0, 0.32, 0], [0, 0.36, 0.05], [2.0, 0.3, 0.02]], [0.34, 0.36, 0.3], 8);
+    ctx.col(-1.9, 0, -0.38, 1.9, 0.66, 0.38, 'wood', W.BLOCK, 'log');
+    ctx.dress('log', 0, 0, 0, 0);
+    ctx.end();
+  }
+  function stump(ctx, x, z, yaw) {
+    const b = ctx.rep; ctx.at(x, 0, z, yaw);
+    b.mat('wood', [0.5, 0.45, 0.4]).can(0.42, -0.05, 0.42, 9);
+    ctx.col(-0.45, 0, -0.45, 0.45, 0.45, 0.45, 'wood', W.BLOCK, 'stump');
+    ctx.dress('stump', 0, 0, 0, 0);
+    ctx.end();
+  }
+  // stones, gravel and the odd rock along a wall base from a to b (no collision: they are ankle high)
+  function stonesAlong(ctx, ax, az, bx, bz, seed) {
+    const r = RNG(seed), len = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(-(bz - az), bx - ax), n = Math.max(1, Math.round(len / 1.5));
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5 + r.r(-0.2, 0.2)) / n, px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
+      if (r.f() < 0.25) continue;
+      ctx.dress('stones', px, 0, pz, yaw + r.r(-0.15, 0.15) + (r.f() < 0.5 ? PI : 0), { s: r.r(0.9, 1.2) });
+      if (r.f() < 0.35) ctx.dress('rock', px + r.r(-0.4, 0.4), 0, pz + r.r(-0.4, 0.4), r.r(0, TAU), { s: r.r(0.8, 1.8) });
+    }
+  }
+  // loose rocks and lumps of broken concrete scattered around a point (the concrete is procedural and always there)
+  function rubble(ctx, x, z, rad, n, seed, o = {}) {
+    const r = RNG(seed), ob = ctx.obj;
+    for (let i = 0; i < n; i++) {
+      const a = r.r(0, TAU), d = Math.sqrt(r.f()) * rad, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      const k = r.f();
+      if (k < 0.45) {
+        const sx = r.r(0.06, 0.2), sy = r.r(0.04, 0.11), sz = r.r(0.05, 0.18);
+        ob.mat('concrete', [r.r(0.7, 0.9), r.r(0.7, 0.88), r.r(0.68, 0.84)]);
+        ob.pushT(px, sy * 0.35, pz, r.r(0, TAU), r.r(-0.35, 0.35), r.r(-0.35, 0.35)).box(-sx, -sy, -sz, sx, sy, sz).pop();
+      } else if (k < 0.8) ctx.dress('rock', px, 0, pz, r.r(0, TAU), { s: r.r(0.7, 2.0) });
+      else if (!o.noBoulders) ctx.dress('boulders', px, 0, pz, r.r(0, TAU), { s: r.r(0.6, 1.1) });
+    }
+  }
+  // electrical cable sagging between clips; pts in world space along a wall
+  function cable(ctx, pts, o = {}) {
+    const ob = ctx.obj, path = [];
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const a = pts[k], b = pts[k + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), sag = (o.sag === undefined ? 0.06 : o.sag) * Math.min(1, L / 1.5);
+      for (let i = 0; i < 6; i++) { const t = i / 6; path.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t) - Math.sin(t * PI) * sag, lerp(a[2], b[2], t)]); }
+    }
+    path.push(pts[pts.length - 1]);
+    ob.mat('rubber', o.tint || [0.6, 0.6, 0.62]).tube(path, o.r || 0.012, 4);
+    ob.mat('galv', [0.5, 0.5, 0.5]);
+    for (const p of pts) ob.cbox(p[0], p[1], p[2], 0.025, 0.02, 0.025);
+  }
+  // an irregular patch lying flat on the ground (gravel, dirt), centred on x, z; flat, so the bake treats it as ground
+  function patch(ctx, x, z, rx, rz, mat, seed, o = {}) {
+    const r = RNG(seed), g = ctx.gnd, n = 14, pts = [];
+    for (let i = n - 1; i >= 0; i--) { const a = i / n * TAU, k = 0.72 + r.f() * 0.38; pts.push([x + Math.cos(a) * rx * k, o.y || 0.012, z + Math.sin(a) * rz * k]); }
+    g.mat(mat, o.tint || [1, 1, 1]); g.uv(r.f(), r.f(), 1);
+    qd(g, pts, [0, 1, 0]);
+    g.uv();
+  }
+  // a shallow rain puddle: a flat sheet of water just above the ground
+  function puddle(ctx, x, z, rx, rz, seed) {
+    const r = RNG(seed), w = ctx.wat, n = 12, pts = [];
+    for (let i = n - 1; i >= 0; i--) { const a = i / n * TAU, k = 0.7 + r.f() * 0.35; pts.push([x + Math.cos(a) * rx * k, 0.014, z + Math.sin(a) * rz * k]); }
+    w.mat('water'); qd(w, pts, [0, 1, 0]);
+    ctx.decal(x, 0, z, [0, 1, 0], TG.D.stain, Math.max(rx, rz) * 2.6, [1, 1, 1], 0.55, r.r(0, TAU));
+  }
   return {
     C, qd, axesFor, wall, slab, stairs, railing, catwalk, column, beam, container, crate, pallet, palletStack, bigBag, barrel, jersey, tWall, sandbags, dumpster,
     cabinet, acUnit, tires, cableReel, gasBottles, lockers, bench, desk, chair, console: console_, fluoro, bulkhead, lampPost, bollard, fence, sign, pipe,
     pipeRack, conveyor, hopper, heap, wheel, boxTruck, pickup, forklift, loader, weeds,
+    utilityBox, trashBags, woodCrate, cartons, blockRow, deadTree, log, stump, stonesAlong, rubble, cable, patch, puddle,
   };
 })();

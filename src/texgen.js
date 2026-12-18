@@ -460,6 +460,8 @@ vec3 lum3(vec3 c, float k) { return c * k; }
   DEF.forEach(([n, tile, ns], i) => { L[n] = i; TILE[n] = tile; LIST.push({ n, tile, ns }); });
   SIGNS.forEach((n, i) => { L[n] = DEF.length + i; TILE[n] = 1; LIST.push({ n, tile: 1, ns: 0.4, sign: true }); });
   const COUNT = LIST.length;
+  // vertex layer numbers past the generated ones, up to the 64 the HD table holds: atlas pages of the scanned props (scan.js)
+  const SPARE = []; for (let i = COUNT; i < 64; i++) SPARE.push(i);
 
   const FS_GEN = body => `
 uniform vec4 uTG;
@@ -737,5 +739,5 @@ void main() {
   // sprite and decal cell ids
   const S = { smoke: [0, 1, 2, 3], spark: 4, glow: 5, flash: [6, 7, 8], chips: 9, drops: 10, dust: 11, mist: 12, ring: 13, fire: 14, dot: 15 };
   const D = { holeC: [0, 1], holeM: 2, holeW: 3, scorch: 4, blood: 5, grime: 6, oil: 7, crack: 8, tyre: 9, stripe: 10, scuff: 11, splash: 12, stain: 13, salt: 14 };
-  return { generate, L, TILE, LIST, COUNT, SPR, S, D, get size() { return size; } };
+  return { generate, L, TILE, LIST, COUNT, SPARE, SPR, S, D, get size() { return size; } };
 })();

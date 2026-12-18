@@ -10,9 +10,11 @@ const MAP = (() => {
     const ctx = {
       lm: new GEO.Builder(true, 8192), cut: new GEO.Builder(true), gnd: new GEO.Builder(true), wat: new GEO.Builder(true),
       obj: new GEO.Builder(false, 8192), sea: new GEO.Builder(false), sky: new GEO.Builder(true), far: new GEO.Builder(false, 4096),
+      // rep: lightmapped stand-ins for props that the HD pack's scans replace; scan: where the scans go (see scan.js)
+      rep: new GEO.Builder(true, 4096), scan: [],
       W, lamps: [], rooms: [], decals: [], mm: [], cps: [], spawns: { blue: [], red: [] }, tf: null, stack: [],
     };
-    const placed = () => [ctx.lm, ctx.cut, ctx.obj];
+    const placed = () => [ctx.lm, ctx.cut, ctx.obj, ctx.rep];
     ctx.at = (x, y, z, yaw = 0) => {
       const M = M4.trs(new Float32Array(16), x, y, z, yaw);
       for (const b of placed()) b.push(M);
@@ -31,6 +33,12 @@ const MAP = (() => {
       const q = Math.abs(Math.sin(2 * t.yaw));
       if (q > 0.05) { const kx = (bx - ax) * 0.07 * q, kz = (bz - az) * 0.07 * q; ax += kx; bx -= kx; az += kz; bz -= kz; }
       return W.add(ax, t.y + y0, az, bx, t.y + y1, bz, mat, flags, tag);
+    };
+    // a scanned prop (cell id from hd/props/pack.json) at a local point, like ctx.col; o: pitch, roll, s (scale), tint
+    ctx.dress = (m, x, y, z, yaw = 0, o = {}) => {
+      const t = ctx.tf, P = { m, p: [x, y, z], yaw, pitch: o.pitch || 0, roll: o.roll || 0, s: o.s || 1, tint: o.tint || null, noContact: !!o.noContact };
+      if (t) { P.p = [t.x + t.c * x + t.s * z, t.y + y, t.z - t.s * x + t.c * z]; P.yaw += t.yaw; }
+      ctx.scan.push(P);
     };
     ctx.lamp = (x, y, z, c, r, room = -1) => ctx.lamps.push({ p: [x, y, z], c, r, room });
     ctx.room = (x0, y0, z0, x1, y1, z1, fill, name) => { ctx.rooms.push({ mn: [x0, y0, z0], mx: [x1, y1, z1], fill, name }); return ctx.rooms.length - 1; };
@@ -321,6 +329,59 @@ const MAP = (() => {
     P('sign', -38.2, 2.62, -7.68, PI, 'signExit', 0.6, 0.4);
     P('sign', -38.2, 2.62, 7.68, 0, 'signExit', 0.6, 0.4);
 
+    // ---- wear and dressing: what years of neglect leave around the walls (scans with the HD pack; see PROP and scan.js)
+    const S = (id, x, y, z, yaw, o) => ctx.dress(id, X(x), y, z, Yw(yaw), o);
+    const sd = 101 + (m > 0 ? 0 : 50);
+    // plaza: an electrical cabinet on the garage wall with its feed running up to the roof, bags by the dumpster
+    P('utilityBox', -32.78, 0, 5.4, PI / 2);
+    PROP.cable(ctx, [[X(-32.98), 1.1, 5.4], [X(-32.98), 2.4, 5.45], [X(-32.98), 3.7, 5.45], [X(-32.98), 4.75, 5.2], [X(-32.98), 4.75, 3.6]], { sag: 0.03 });
+    P('trashBags', -24.2, 0, -9.35, 0, 2);
+    S('manhole', -27.6, 0, -4.2, 0.3); S('manhole', -24.0, 0, 17.6, 1.1);
+    for (const [dx, dz, y, r] of [[-0.25, -0.02, 0.54, 0.1], [0.25, 0.05, 0.54, -0.05], [0.0, 0.0, 0.72, 0.25]]) S('cement', -30.2 + dx, y, 5.0 + dz, r);
+    PROP.stonesAlong(ctx, X(-32.88), -7.6, X(-32.88), -3.4, sd);
+    PROP.stonesAlong(ctx, X(-32.88), 6.1, X(-32.88), 7.7, sd + 1);
+    PROP.rubble(ctx, X(-32.4), -7.4, 0.6, 5, sd + 2, { noBoulders: true });
+    PROP.puddle(ctx, X(-22.6), 2.6, 1.3, 0.8, sd + 3);
+    // hall end wall, outside: cabinet, cable, stones, weeds
+    P('utilityBox', -20.22, 0, -7.2, -PI / 2);
+    PROP.cable(ctx, [[X(-20.02), 1.1, -7.2], [X(-20.02), 2.5, -7.2], [X(-20.02), 3.6, -7.4], [X(-20.02), 3.6, -8.8], [X(-20.02), 3.6, -9.6]]);
+    PROP.stonesAlong(ctx, X(-20.12), -9.6, X(-20.12), -3.6, sd + 4);
+    PROP.stonesAlong(ctx, X(-20.12), 3.6, X(-20.12), 5.8, sd + 5);
+    PROP.weeds(ctx, X(-20.4), -8.9, 0.7, 6, sd + 6);
+    // garage and hall interiors: cable runs along the walls
+    PROP.cable(ctx, [-7.4, -5.6, -3.8, -2.0, 0, 2.0, 3.8, 5.6, 7.4].map(zz => [X(-40.98), 3.3, zz]), { sag: 0.07 });
+    PROP.cable(ctx, [-9.5, -8.0, -6.5, -5.0, -3.6].map(zz => [X(-19.68), 3.1, zz]));
+    P('cartons', -35.6, 0, 7.33, PI, 3);
+    // north flank: a dead tree, a fallen trunk along the wall, a stump and twigs on bare dirt
+    PROP.patch(ctx, X(-40.4), -19.8, 2.2, 3.4, 'dirt', sd + 7, { tint: [0.8, 0.74, 0.66] });
+    P('deadTree', -41.0, -18.6, 5.2, 0.4);
+    P('log', -41.35, -21.9, PI / 2);
+    P('stump', -39.3, -16.2, 1.3);
+    S('branches', -40.0, 0, -19.9, 0.7); S('branches', -39.0, 0, -22.6, 2.2); S('branches', -38.2, 0, -16.9, 4.0, { s: 0.8 });
+    PROP.rubble(ctx, X(-38.4), -23.2, 1.2, 8, sd + 8);
+    P('woodCrate', -39.0, 0, -28.4, 0);
+    // along the sea wall: gravel, stones, weeds and two precast blocks
+    for (let k = 0; k < 4; k++) PROP.patch(ctx, X(-35.5 + k * 4.4), -31.25, 2.6, 0.8, 'gravel', sd + 9 + k);
+    PROP.stonesAlong(ctx, X(-37.4), -31.82, X(-20.6), -31.82, sd + 13);
+    PROP.weeds(ctx, X(-29.0), -31.5, 1.3, 9, sd + 14);
+    PROP.weeds(ctx, X(-21.5), -31.6, 0.9, 6, sd + 15);
+    P('blockRow', -35.0, 0, -31.72, 0, 2);
+    PROP.rubble(ctx, X(-31.75), -24.5, 0.6, 5, sd + 16);
+    PROP.rubble(ctx, X(-16.9), -19.4, 0.7, 6, sd + 17);
+    PROP.puddle(ctx, X(-23.0), -16.7, 1.1, 0.7, sd + 18);
+    // south flank and truck yard: another dead tree, bags by the container, gravel and stones at the wall
+    PROP.patch(ctx, X(-40.6), 25.0, 1.8, 2.6, 'dirt', sd + 19, { tint: [0.8, 0.74, 0.66] });
+    P('deadTree', -41.1, 24.6, 4.6, 2.0);
+    S('branches', -39.9, 0, 26.1, 1.2); S('branches', -40.6, 0, 22.6, 3.4, { s: 0.9 });
+    P('trashBags', -30.45, 0, 29.0, PI / 2, 3);
+    for (const [x0, x1] of [[-41.0, -39.4], [-33.0, -30.6], [-23.4, -9.2]]) {
+      PROP.stonesAlong(ctx, X(x0), 31.84, X(x1), 31.84, sd + 20 + Math.round(-x0));
+      PROP.patch(ctx, X((x0 + x1) / 2), 31.35, (x1 - x0) / 2 + 0.4, 0.75, 'gravel', sd + 21 + Math.round(-x0));
+    }
+    PROP.weeds(ctx, X(-32.0), 31.6, 0.9, 6, sd + 22);
+    PROP.puddle(ctx, X(-28.4), 16.3, 1.6, 1.0, sd + 23);
+    PROP.rubble(ctx, X(-41.3), 19.5, 0.8, 6, sd + 24);
+
     // control points for bots
     ctx.cps.push({ p: [X(-24), 0, -22], lane: 'N' }, { p: [X(-14.5), 0, -17], lane: 'N' }, { p: [X(-26), 0, 0], lane: 'M' }, { p: [X(-12), 0, -4.5], lane: 'M' },
       { p: [X(-12), 4, -8], lane: 'U' }, { p: [X(-12), 4, 8], lane: 'U' }, { p: [X(-24), 0, 22], lane: 'S' }, { p: [X(-14), 0, 25], lane: 'S' }, { p: [X(-36), 0, -18], lane: 'N' }, { p: [X(-36), 0, 16], lane: 'S' });
@@ -559,7 +620,7 @@ const MAP = (() => {
     return ctx;
   }
   function stats(ctx) {
-    return { lmVerts: ctx.lm.nv, cutVerts: ctx.cut.nv, gndVerts: ctx.gnd.nv, objVerts: ctx.obj.nv, farVerts: ctx.far.nv, boxes: W.count, lamps: ctx.lamps.length, rooms: ctx.rooms.length, decals: ctx.decals.length };
+    return { lmVerts: ctx.lm.nv, repVerts: ctx.rep.nv, scans: ctx.scan.length, cutVerts: ctx.cut.nv, gndVerts: ctx.gnd.nv, objVerts: ctx.obj.nv, farVerts: ctx.far.nv, boxes: W.count, lamps: ctx.lamps.length, rooms: ctx.rooms.length, decals: ctx.decals.length };
   }
   return { build, stats, register, DEFS, get ids() { return IDS.slice(); }, get current() { return cur; }, BOUNDS, PONDS, POND_WATER };
 })();

@@ -1,8 +1,9 @@
 // Encodes the HD pack's scanned materials: Poly Haven PBR maps (CC0) become GPU-compressed mip chains in two families,
 // BC for desktop GPUs and ETC2/EAC for phones, written to hd/<map>/tex/<id>.<bc|etc>.bin and listed in hd/<map>/pack.json.
-// usage: node build.mjs && node tools/hd/tex.mjs [map] [--src <folder>] [--synthetic]
+// usage: node build.mjs && node tools/hd/tex.mjs [map] [--src <folder>] [--synthetic] [--only id,id]
 //   --src: folder with <id>_diff_2k.jpg, <id>_nor_gl_2k.jpg and <id>_arm_2k.jpg per material (default: hd-src/, not in git)
 //   --synthetic: test maps (grid, arrow pointing up, domes) instead of scans, to check scale, orientation and lighting
+//   --only: encode just these materials and keep the files already written for the others
 // Reading JPGs needs ffmpeg on the PATH. Each scan's mean colour is matched to the game's own texture for its layer
 // (measured in headless Edge), so tints, light and the baked bounce stay as they were; only the detail changes.
 import { spawn, execFileSync } from 'node:child_process';
@@ -33,6 +34,11 @@ const MATS = [
   { id: 'gravel_floor', layer: 'gravel', size: 2.25 },
   { id: 'plywood', layer: 'plywood', size: 1.2 },
   { id: 'dense_sand', layer: 'salt', size: 1.8 },
+  // added Dec 2026 (round 4): two of the darker metal scans with a higher gain limit (gainMax); metal_plate is a
+  // diamond tread plate, so it goes to tread (stair treads, landings) rather than plate; hessian for the sandbags
+  { id: 'metal_plate', layer: 'tread', size: 0.5, neutral: true, gainMax: 9 },
+  { id: 'metal_plate_02', layer: 'plate', size: 2, gainMax: 9 },
+  { id: 'hessian_230', layer: 'sandbag', size: 0.27 },
 ];
 
 // ---------- image processing (runs in the workers)
@@ -109,7 +115,7 @@ function encode(job) {
   for (let s = SIZE; s > 1; s >>= 1) { aL.push(box(aL[aL.length - 1], s, 3, 2)); nL.push(boxN(nL[nL.length - 1], s, 2)); }
   for (let s = RSIZE; s > 1; s >>= 1) rL.push(box(rL[rL.length - 1], s, 1, 2));
   // match the mean colour of the game's own texture for this layer
-  const top = aL[aL.length - 1], gain = [0, 1, 2].map(c => Math.min(5, Math.max(0.2, target.alb[c] / Math.max(1e-4, top[c]))));
+  const top = aL[aL.length - 1], gain = [0, 1, 2].map(c => Math.min(M.gainMax || 5, Math.max(0.2, target.alb[c] / Math.max(1e-4, top[c]))));
   const parts = { bc: [], etc: [] };
   let s = SIZE;
   for (const lv of aL) {
@@ -135,10 +141,12 @@ if (!isMainThread) {
   catch (e) { parentPort.postMessage({ error: e.message }); }
 } else {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-  const args = process.argv.slice(2), map = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--src') || 'saltworks';
+  const args = process.argv.slice(2), map = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--src' && args[i - 1] !== '--only') || 'saltworks';
   const synth = args.includes('--synthetic'), si = args.indexOf('--src'), src = si >= 0 ? args[si + 1] : join(root, 'hd-src');
+  const oi = args.indexOf('--only'), only = oi >= 0 ? args[oi + 1].split(',') : null;
+  const keep = M => only && !only.includes(M.id) && existsSync(join(root, 'hd', map, 'tex', `${M.id}.bc.bin`)) && existsSync(join(root, 'hd', map, 'tex', `${M.id}.etc.bin`));
   const t0 = Date.now(), say = m => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)} s] ${m}`);
-  if (!synth) for (const M of MATS) for (const k of ['diff', 'nor_gl', 'arm']) {
+  if (!synth) for (const M of MATS) for (const k of keep(M) ? [] : ['diff', 'nor_gl', 'arm']) {
     const f = join(src, `${M.id}_${k}_2k.jpg`);
     if (!existsSync(f)) { console.error(`missing ${f} (download the 2K JPG maps from polyhaven.com, or use --synthetic)`); process.exit(1); }
   }
@@ -151,7 +159,7 @@ if (!isMainThread) {
   try {
     await B.go(`http://127.0.0.1:${port}/?q=high&hd=0`);
     means = await B.eval(`
-      for (let i = 0; i < 1500 && !(window.__sl && __sl.ready); i++) await new Promise(r => setTimeout(r, 100));
+      for (let i = 0; i < 6000 && !(window.__sl && __sl.ready); i++) await new Promise(r => setTimeout(r, 100));
       if (!window.__sl || !__sl.ready) throw new Error('the game did not start');
       const { GFX, TG } = __sl.mod, gl = GFX.gl, n = TG.LIST.length;
       const t = GFX.tex2D(n, 1, { internal: gl.RGBA32F, type: gl.FLOAT, filter: 'nearest' }), f = GFX.fbo([t], null);
@@ -170,6 +178,7 @@ if (!isMainThread) {
   await Promise.all(Array.from({ length: pool }, async () => {
     while (next < MATS.length) {
       const i = next++, M = MATS[i];
+      if (keep(M)) { const t = join(root, 'hd', map, 'tex'); results[i] = { bc: readFileSync(join(t, `${M.id}.bc.bin`)), etc: readFileSync(join(t, `${M.id}.etc.bin`)), gain: ['kept'], rough: '-' }; continue; }
       results[i] = await new Promise((res, rej) => {
         const w = new Worker(fileURLToPath(import.meta.url), { workerData: { M, src, synth, index: i, target: means[M.layer] } });
         w.once('message', m => (m.error ? rej(new Error(M.id + ': ' + m.error)) : res(m))); w.once('error', rej);
