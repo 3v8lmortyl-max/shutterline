@@ -50,6 +50,7 @@ const SO = (() => {
       this.setLoadout(this.loadout);
       this.nades = WP.GRENADE.count; this.equip = 0; this.swT = 0; this.swTo = -1;
       this.dmgLog.length = 0; this.lastAttacker = null;
+      if (this.pose.rag && typeof TP !== 'undefined') TP.keepBody(this); // round 5: the body stays on the ground after respawn (visual)
       this.pose.rag = null; this.pose.first = true;
       this.eyeCalc();
       EV.emit('spawn', { so: this });
@@ -245,10 +246,11 @@ const SO = (() => {
       AN.pose(this.pose, {
         pos: this.pos, yaw: this.yaw, pitch: this.pitch, vel: this.vel, ground: this.body.ground, crouch: this.crouch, lean: this.lean, sprint: this.sprint,
         ads: this.ads, wk: s.kind, pts: s.pts, reload: sl.reload, throwT: this.throwT >= 0 ? this.throwT : (this.cook >= 0 ? 0.05 : -1), equip: this.equip, flinch: this.flinch,
+        kick: this.kick, hitDir: this.hitDir, hitZone: this.hitZone, // round 5: third-person recoil and flinch direction (visual)
       }, dt);
     }
     hurt(dmg, dir) {
-      this.hp -= dmg; this.lastHurt = this.time;
+      this.hp -= dmg; this.lastHurt = this.time; this.hitDir = dir; // hitDir, hitZone: only shape the flinch pose
       this.flinch = Math.min(1, this.flinch + dmg / 40);
       // aim punch, smaller when aiming down sights
       const k = (dmg / 100) * (1 - this.ads * 0.5);
@@ -261,9 +263,11 @@ const SO = (() => {
       this.alive = false; this.hp = 0; this.cook = -1; this.throwT = -1; this.mantle = null;
       const imp = info && info.dir ? info.dir.map(v => v * (info.blast ? 6 : 3.2)) : [0, 0, 0];
       if (info && info.blast) imp[1] += 3.5;
-      AN.ragStart(this.pose, this.vel, imp, info ? info.bone : 0);
+      AN.ragStart(this.pose, this.vel, imp, info ? info.bone : 0, info);
       this.vel[0] = this.vel[1] = this.vel[2] = 0;
     }
   }
+  // the zone of the latest hit, for the flinch pose (the hit event carries it; hurt() only gets the direction)
+  if (typeof EV !== 'undefined') EV.on('hit', e => { if (e.v && e.info) e.v.hitZone = e.info.zone; });
   return { Soldier, HW, H_STAND, H_CROUCH, EYE_STAND, EYE_CROUCH, SPD, PROTECT };
 })();
