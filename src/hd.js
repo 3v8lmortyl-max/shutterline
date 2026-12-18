@@ -198,7 +198,7 @@ const HD = (() => {
   // pre-baked light for this map, if it has arrived
   const lightFor = id => (st.want && light && light.map === id ? light : null);
   // download size in MB for this device (filled in by the tools in tools/hd)
-  const SIZE = { light: 2.9, bc: 36.8, etc: 36.8, pbc: 11.1, petc: 11.1 };
+  const SIZE = { light: 3.0, bc: 36.8, etc: 36.8, pbc: 11.1, petc: 11.1 };
   const MB = () => { const f = GFX.gl && family(), v = SIZE.light + (f ? SIZE[f.id] + SIZE['p' + f.id] : 0); return v < 10 ? +v.toFixed(1) : Math.round(v); };
   const hasTex = () => SIZE.bc > 0 || SIZE.etc > 0;
   return { st, ev, want, setMap, light: lightFor, family, MB, hasTex, MAPS };
