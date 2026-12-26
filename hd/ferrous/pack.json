@@ -1,0 +1,20 @@
+{
+ "map": "ferrous",
+ "light": {
+  "file": "light.bin",
+  "probes": "probes.bin",
+  "v": "ce08811354af",
+  "bytes": 2776265,
+  "probeBytes": 480072,
+  "W": 2048,
+  "H": 1188,
+  "charts": 4869,
+  "hash": 1851968977,
+  "lmMax": 2048,
+  "density": 9,
+  "lo": -11,
+  "hi": 3,
+  "spp": 384,
+  "bounces": 3
+ }
+}

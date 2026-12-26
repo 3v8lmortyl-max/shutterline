@@ -1,0 +1,32 @@
+HD pack for Saltworks
+
+light.bin and probes.bin: light path-traced by tools/hd/bake.mjs from the game's own map. No outside material.
+(Last baked in Dec 2026 at SPP=384.)
+
+tex/: scanned materials from Poly Haven (https://polyhaven.com), CC0 1.0 public domain
+(https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; it is given anyway.
+Each was downloaded as its 2K JPG maps (diffuse, OpenGL normal, and AO/roughness/metal) and converted by
+tools/hd/tex.mjs: resized to 1024 pixels, colour matched to the generated material it replaces, and GPU-compressed
+(.bc.bin for desktops, .etc.bin for phones). The colours of dirty_concrete and worn_corrugated_iron were corrected
+afterwards by tools/hd/retouch.mjs (wide stains and coloured stripes weakened). The game uses these scans on every map (Ferrous Sidings too); the light in
+light.bin is only for Saltworks. hessian_230 was 2048 x 2036 pixels and was stretched to 2048 x 2048 first.
+
+| File prefix          | Poly Haven page                                | Replaces the generated layer          |
+|----------------------|------------------------------------------------|---------------------------------------|
+| dirty_concrete       | https://polyhaven.com/a/dirty_concrete         | concrete (floors and slabs)           |
+| worn_corrugated_iron | https://polyhaven.com/a/worn_corrugated_iron   | corrugated (corrugated iron)          |
+| green_metal_rust     | https://polyhaven.com/a/green_metal_rust       | paint (painted metal, tinted per object; used as greyscale) |
+| dry_ground_01        | https://polyhaven.com/a/dry_ground_01          | dirt                                  |
+| asphalt_02           | https://polyhaven.com/a/asphalt_02             | asphalt                               |
+| concrete_wall_006    | https://polyhaven.com/a/concrete_wall_006      | concreteWall (concrete walls)         |
+| factory_brick        | https://polyhaven.com/a/factory_brick          | brick                                 |
+| container_side       | https://polyhaven.com/a/container_side         | container (shipping containers; used as greyscale) |
+| wood_planks          | https://polyhaven.com/a/wood_planks            | wood                                  |
+| grey_plaster_02      | https://polyhaven.com/a/grey_plaster_02        | plaster                               |
+| rusty_metal_02       | https://polyhaven.com/a/rusty_metal_02         | rust                                  |
+| gravel_floor         | https://polyhaven.com/a/gravel_floor           | gravel                                |
+| plywood              | https://polyhaven.com/a/plywood                | plywood                               |
+| dense_sand           | https://polyhaven.com/a/dense_sand             | salt (salt piles and crust)           |
+| metal_plate          | https://polyhaven.com/a/metal_plate            | tread (diamond tread plate on stairs and landings; used as greyscale) |
+| metal_plate_02       | https://polyhaven.com/a/metal_plate_02         | plate (steel plate on roofs and decks)  |
+| hessian_230          | https://polyhaven.com/a/hessian_230            | sandbag (sandbag walls)                 |

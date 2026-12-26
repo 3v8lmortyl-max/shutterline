@@ -1,0 +1,32 @@
+Soldier models: the Microsoft Rocketbox avatar library
+https://github.com/microsoft/Microsoft-Rocketbox
+
+Eight avatars are used: military-male-01 to military-male-06, military-female-01 and military-female-02. They were taken
+from the GLB conversion in the Hugging Face dataset codepawl/rocketbox-avatars-glb and changed for this game by
+tools/hd/humans.mjs: re-skinned onto the game's skeleton, simplified into three levels of detail, the combat knife left
+out, textures packed into atlases, and a detail map added so the uniforms can be recoloured per team.
+
+Please cite: M. Gonzalez-Franco et al., "The Rocketbox library and the utility of freely available rigged avatars",
+Frontiers in Virtual Reality 1 (2020), doi:10.3389/frvir.2020.561558
+
+MIT License
+
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

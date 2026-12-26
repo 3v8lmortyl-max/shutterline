@@ -1,0 +1,172 @@
+{
+ "map": "saltworks",
+ "light": {
+  "file": "light.bin",
+  "probes": "probes.bin",
+  "v": "bac00f73b0f9",
+  "bytes": 2895501,
+  "probeBytes": 464918,
+  "W": 2048,
+  "H": 1064,
+  "charts": 5493,
+  "hash": 2766585298,
+  "lmMax": 2048,
+  "density": 9,
+  "lo": -12,
+  "hi": 2,
+  "spp": 384,
+  "bounces": 3
+ },
+ "tex": {
+  "size": 1024,
+  "rsize": 512,
+  "mats": [
+   {
+    "id": "dirty_concrete",
+    "layer": "concrete",
+    "size": 3,
+    "metal": 0,
+    "fix": 1
+   },
+   {
+    "id": "worn_corrugated_iron",
+    "layer": "corrugated",
+    "size": 1.8,
+    "metal": 0.173,
+    "fix": 1
+   },
+   {
+    "id": "green_metal_rust",
+    "layer": "paint",
+    "size": 1,
+    "metal": 0.016
+   },
+   {
+    "id": "dry_ground_01",
+    "layer": "dirt",
+    "size": 4,
+    "metal": 0
+   },
+   {
+    "id": "asphalt_02",
+    "layer": "asphalt",
+    "size": 3,
+    "metal": 0
+   },
+   {
+    "id": "concrete_wall_006",
+    "layer": "concreteWall",
+    "size": 2,
+    "metal": 0
+   },
+   {
+    "id": "factory_brick",
+    "layer": "brick",
+    "size": 1.5,
+    "metal": 0
+   },
+   {
+    "id": "container_side",
+    "layer": "container",
+    "size": 1.94,
+    "metal": 0.098
+   },
+   {
+    "id": "wood_planks",
+    "layer": "wood",
+    "size": 1.5,
+    "metal": 0
+   },
+   {
+    "id": "grey_plaster_02",
+    "layer": "plaster",
+    "size": 1.5,
+    "metal": 0
+   },
+   {
+    "id": "rusty_metal_02",
+    "layer": "rust",
+    "size": 1,
+    "metal": 0.227
+   },
+   {
+    "id": "gravel_floor",
+    "layer": "gravel",
+    "size": 2.25,
+    "metal": 0
+   },
+   {
+    "id": "plywood",
+    "layer": "plywood",
+    "size": 1.2,
+    "metal": 0
+   },
+   {
+    "id": "dense_sand",
+    "layer": "salt",
+    "size": 1.8,
+    "metal": 0
+   },
+   {
+    "id": "metal_plate",
+    "layer": "tread",
+    "size": 0.5,
+    "metal": 0.714
+   },
+   {
+    "id": "metal_plate_02",
+    "layer": "plate",
+    "size": 2,
+    "metal": 0.149
+   },
+   {
+    "id": "hessian_230",
+    "layer": "sandbag",
+    "size": 0.27,
+    "metal": 0
+   }
+  ],
+  "bc": {
+   "bytes": [
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968
+   ]
+  },
+  "etc": {
+   "bytes": [
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968,
+    2271968
+   ]
+  }
+ }
+}

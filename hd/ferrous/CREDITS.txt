@@ -1,0 +1,5 @@
+HD pack for Ferrous Sidings
+
+light.bin and probes.bin: light path-traced by tools/hd/bake.mjs from the game's own map, at SPP=384. No outside material.
+
+The scanned materials and props this map uses are shared with Saltworks: see hd/saltworks/CREDITS.txt and hd/props/CREDITS.txt.

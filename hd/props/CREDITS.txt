@@ -1,0 +1,39 @@
+Scanned props for the HD pack
+
+Models from Poly Haven (https://polyhaven.com), CC0 1.0 public domain
+(https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; it is given anyway.
+Each was downloaded as its glTF with 1K JPG maps (diffuse, OpenGL normal, AO/roughness/metal) and converted by
+tools/hd/props.mjs: simplified to two levels of detail (tools/hd/simplify.mjs), quantised into geo.bin, and its maps
+packed into 1024-pixel atlas pages of four cells (ambient occlusion folded into the colour), GPU-compressed
+(.bc.bin for desktops, .etc.bin for phones). src/scan.js places them; src/props.js and the maps say where.
+
+| Cell          | Poly Haven page                                        | Used for                                  |
+|---------------|--------------------------------------------------------|-------------------------------------------|
+| barrelRed     | https://polyhaven.com/a/Barrel_01 (explosive maps)     | oil drums painted red or oxide            |
+| barrelGreen   | https://polyhaven.com/a/Barrel_01 (oxide_green maps)   | green drums                               |
+| barrelYellow  | https://polyhaven.com/a/Barrel_01 (radiation maps)     | yellow drums                              |
+| barrelBlue    | https://polyhaven.com/a/barrel_03                      | blue drums                                |
+| tyre          | https://polyhaven.com/a/old_tyre                       | tyre stacks (scaled to truck tyres)       |
+| barrier       | https://polyhaven.com/a/concrete_road_barrier          | the jersey barriers                       |
+| barrier2      | https://polyhaven.com/a/concrete_road_barrier_02       | taller precast blocks along walls         |
+| cement        | https://polyhaven.com/a/cement_bag                     | cement bags on pallets                    |
+| ubox          | https://polyhaven.com/a/utility_box_02                 | electrical cabinets on walls              |
+| log           | https://polyhaven.com/a/dead_tree_trunk_02             | a fallen trunk                            |
+| snag          | https://polyhaven.com/a/dead_tree_trunk                | dead trees (the trunk stood upright)      |
+| stump         | https://polyhaven.com/a/tree_stump_01                  | a tree stump                              |
+| branches      | https://polyhaven.com/a/dry_branches_medium_01         | twigs on the ground and on the dead trees |
+| boulders      | https://polyhaven.com/a/namaqualand_boulders_01        | loose rocks                               |
+| stones        | https://polyhaven.com/a/namaqualand_stones_01          | stones along wall bases                   |
+| rock          | https://polyhaven.com/a/rock_07                        | single rocks                              |
+| manhole       | https://polyhaven.com/a/water_manhole_cover            | manhole covers                            |
+| trash         | https://polyhaven.com/a/trashbag                       | rubbish bags                              |
+| crate         | https://polyhaven.com/a/wooden_crate_02                | a wooden crate                            |
+| carton        | https://polyhaven.com/a/cardboard_box_01               | cardboard boxes                           |
+| secLight      | https://polyhaven.com/a/security_light                 | security lights over doors                |
+| alarm         | https://polyhaven.com/a/fire_alarm                     | fire alarm bells on walls                 |
+| camera        | https://polyhaven.com/a/security_camera_01             | CCTV cameras on building corners          |
+| powerBox      | https://polyhaven.com/a/power_box_01                   | distribution boards inside the spawns     |
+| ubox1         | https://polyhaven.com/a/utility_box_01                 | floor cabinets beside small buildings     |
+| hydrant       | https://polyhaven.com/a/fire_hydrant (aged maps)       | fire hydrants by the buildings            |
+
+The six fixtures (and the rubbish bags and cardboard boxes) sit in 256-pixel quarter cells of page 4.
